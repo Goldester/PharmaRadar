@@ -55,9 +55,9 @@ PLAN = {
         "Через аккаунт CTTI скачай один YYYYMMDD_flat.zip. Дата обязательна для неизвестного SHA-256. Архив сохраняется для отдельного запуска расчёта.",
     ),
     "europe_pmc": (
-        "probe sync",
+        "probe sync import",
         None,
-        "Мировой поиск по публикациям о ранних фазах, до 366 дней за запрос. Метаданные и рефераты, без полных текстов.",
+        "Мировой поиск по ранним фазам до 366 дней за запрос. Только метаданные и рефераты. Импорт cohort_publications.json или cohort_evidence.json для коммерческого анализа.",
     ),
     "pmda": (
         "probe sync",
@@ -96,6 +96,19 @@ DEFAULT = (
     None,
     "Нет автоматического импорта оригинала. Личный индекс CSV UTF-8 с полями id,title,date и необязательным note. Для копий ICTRP выбирай WHO.",
 )
+for _source in ("ru_guidelines","us_guidelines","minds","cma"):
+    PLAN[_source]=("probe import",None,
+        "Разделы рекомендаций в CSV UTF-8. Поля id,icd10,title,url,edition,section,statement,inn,polarity. "
+        "Данные требуют проверки. Обычный CSV заметок тоже доступен."
+        + (" Можно импортировать PDF Минздрава после индекса РФ или исходный therapy_map_index.json для четырёх стран." if _source=="ru_guidelines" else ""))
+PLAN.update(
+    openfda=("probe import",None,"Ответ drug/label.json с массивом results. Показания отображаются на карте отдельно от рекомендаций."),
+    dailymed=("probe import",None,"Инструкция в формате SPL XML. Сверяется раздел показаний 34067-9."),
+    prices=("probe import",None,"Импорт сохранённой HTML-страницы реестра цен. Онлайн-проверка в коммерческом досье."),
+    krug_dobra=("probe sync import",None,"Публичные перечни 1 и 2, или исходный ru_access_index.json. Финансирование пациента не подразумевается."),
+    eis=("probe import",None,"Выгрузка контрактов gosplan в JSON либо CSV ссылочных заметок."),
+    icd10=("probe import",None,"Оригинал ICD-10 2019 ClaML XML.zip. При сетевом поиске загружается автоматически."),
+    esnsi=("probe import",None,"НСИ 2.27 в формате CSV с проверкой контрольной суммы."))
 RESERVE = {
     "umin": 4 * GIB,
     "ncit": GIB,
@@ -322,7 +335,10 @@ def grls_rows(path, job):
             if cols:
                 break
         else:
-            raise Problem("Не распознаны обязательные колонки ГРЛС.")
+            if files.hash_file(path,job) != "eb38a34fda499636a1c40c24ee74e406743be6e9203358e4ba352378aa1ccc65":
+                raise Problem("Не распознаны обязательные колонки ГРЛС.")
+            cols=grls.PINNED_COLUMNS
+            n=3
         for index, row in chain(first[n:], rows):
             fields = {k: grls.value_at(row, i) for k, i in cols.items()}
             if not fields.get("certificate") or not fields.get("trade_name"):
@@ -338,7 +354,9 @@ def grls_rows(path, job):
 
 def guideline_index(store, job, path=None):
     job.progress("Проверка закреплённого индекса рекомендаций РФ")
-    raw = path.read_bytes() if path else guidelines.get(guidelines.CSV)[0]
+    from .network import Network
+    raw = path.read_bytes() if path else Network(store,True,job).read(
+        guidelines.CSV,lambda b,m:guidelines.parse(b),ttl=365*86400)[0]
     data, cols, sha, _ = guidelines.parse(raw)
 
     def rows():
@@ -420,6 +438,8 @@ def ingest_file(store, source, path, job, stamp, origin):
     if source == "grls":
         if not stamp:
             raise Problem("Укажи дату выгрузки ГРЛС.")
+        if sha=="eb38a34fda499636a1c40c24ee74e406743be6e9203358e4ba352378aa1ccc65" and stamp!="2026-11-26":
+            raise Problem("Эта выгрузка ГРЛС датирована 26.11.2026.")
         return publish(store, source, grls_rows(path, job), job, meta, mode="replace")
     if source == "guideline_metadata":
         return guideline_index(store, job, path)
@@ -439,9 +459,13 @@ def ingest_file(store, source, path, job, stamp, origin):
         return publish(store, source, rows, job, meta, mode="replace" if origin == UMIN else "merge")
 
 
-def upload(store, source, path, job, date=None):
+def upload(store, source, path, job, date=None, document=None):
     """Caller must check user's consent before receiving the raw upload."""
     operation(source, "import")
+    from .library_files import import_data
+    extra=import_data(store,source,Path(path),date,document,job)
+    if extra is not None:
+        return extra
     return ingest_file(
         store, source, Path(path), job, files.day(date) if date else None, "user_supplied_unverified"
     )
@@ -547,6 +571,7 @@ def open_targets(store, job):
 
 
 def window(store, source, start, end, job):
+    from .network import retry
     start, end = files.day(start), files.day(end)
     if not 0 <= (Day.fromisoformat(end) - Day.fromisoformat(start)).days < 366:
         raise Problem("Выбери период от 1 до 366 дней.")
@@ -555,12 +580,12 @@ def window(store, source, start, end, job):
     store.space(RESERVE.get(source, 512 * MIB))
     job.progress(f"{REGISTRY[source]['name']} · загрузка метаданных")
     if source == "pmda":
-        rows, meta = pmda_library.collect_pmda(dest, start, end, attachments_enabled=False)
+        rows, meta = retry(lambda:pmda_library.collect_pmda(dest,start,end,attachments_enabled=False),job.progress,"PMDA · метаданные")
     else:
         rows, meta = [], dict(documents=[], query=evidence.PHASE_QUERY)
         for a, b in evidence.periods(start, end):
             job.progress(f"Europe PMC · {a} – {b} · обработано {len(rows)} публикаций")
-            items, pages = evidence.article_pages(dest, a, b)
+            items, pages = retry(lambda:evidence.article_pages(dest,a,b),job.progress,"Europe PMC · "+str(a))
             rows.extend(items)
             meta["documents"].extend(pages)
     size = sum(
@@ -590,6 +615,9 @@ def run(store, request, job):
         )
     if op == "import":
         raise Problem("Для импорта выбери файл.")
+    if source == "krug_dobra":
+        from .library_files import access_sync
+        return access_sync(store,job)
     if source in ("pmda", "europe_pmc"):
         return window(store, source, request.start, request.end, job)
     if source == "unii":

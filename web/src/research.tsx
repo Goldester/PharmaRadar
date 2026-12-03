@@ -28,26 +28,33 @@ import type { Page } from "./types"
 
 const countries: Record<string, string> = { RU: "Россия", US: "США", JP: "Япония", CN: "Китай" }
 function Group({ title, rows }: { title: string; rows: Obj[] }) {
+  const [limit,setLimit]=useState(12)
+  if (!rows.length) return null
+  const sorted=rows.slice().sort((a,b)=>Number(!!b.original)-Number(!!a.original))
   return (
     <div className="my-4">
       <h3>
         {title} · {rows.length}
       </h3>
-      {!rows.length && <p className="caption mt-1">В проверенных источниках сведений нет.</p>}
-      {rows.map((v, i) => (
+      {sorted.slice(0,limit).map((v, i) => (
         <div className="line" key={i}>
           <div className="actions">
-            <strong>{str(v.original || v.name || array(v.inns).join(", ") || v.doc_id)}</strong>
+            <strong>{str(v.original || v.name || array(v.inns).join(", ") || "Назначение требует разбора")}</strong>
             {v.polarity === "negative" && <span className="badge danger">Не рекомендовано</span>}
             {v.source_status === "source_unavailable" && <span className="badge warn">Источник недоступен</span>}
             {!!v.source_url && (
               <External url={str(v.source_url)}>Документ {str(object(v.timing).edition, "")}</External>
             )}
           </div>
-          <p className="my-1">{str(v.statement || v.excerpt, "")}</p>
+          <p className="my-1">{object(v.locator).pdf_page
+            ? `Страница ${str(object(v.locator).pdf_page)} · ${str(v.doc_id)} · УУР ${str(object(v.strength).uur)}`
+            : str(v.statement || v.fragment || v.excerpt, "")}</p>
+          <p className="caption">{str(v.section,"Раздел не указан")}</p>
+          {array(v.catalog_links).map(object).map((a,j)=>!!a.molecule_id && <a key={j} className="inline-link mr-2" href={link("molecule",{id:str(a.molecule_id)})}>{str(a.name)}{a.basis==="transliteration_candidate" ? " · кандидат" : ""}</a>)}
           <Evidence label="Когорта, основания и история включения" value={v} />
         </div>
       ))}
+      {rows.length>limit && <button className="btn" onClick={()=>setLimit(limit+24)}>Показать ещё · осталось {rows.length-limit}</button>}
     </div>
   )
 }
@@ -95,6 +102,14 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
           {page && (
             <div key={index} className="tree">
               <span className="badge">{term(page.status)}</span>
+              <span className="badge ml-2">Ручной разбор · {recs.filter(r=>r.review_status==="indexed_verified").length}</span>
+              <span className="badge ml-2">Инструкции · {array(page.therapy_evidence).length}</span>
+              <p className="caption mt-2">{number(array(page.documents).length)} документов · {str(r.updated,"").slice(0,10)} {r.mode==="personal_cache" && "· сохранённая карта"}</p>
+              {typeof page.scope==="string" && <p className="caption">{page.scope}</p>}
+              {typeof page.gap_reason==="string" && <p className="caption">{page.gap_reason}</p>}
+              {array(object(page.discovery).sources).map(object).some(x=>x.grls===false) &&
+                <p className="notice warn">Для распознавания российских МНН в тексте загрузи выгрузку ГРЛС в разделе «Источники».</p>}
+              {typeof r.language_warning==="string" && <p className="notice warn">{r.language_warning}</p>}
               <p className="caption my-2">
                 Карта неполная. Отсутствие записи не означает, что терапию не применяют. Извлечение из инструкции
                 само по себе не подтверждает действующую регистрацию.
@@ -115,21 +130,39 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
                   ...array(page.modality_evidence).map(object),
                 ]}
               />
+              {!!array(page.related_document_evidence).length && <details className="line" open>
+                <summary>Разделы документов по нескольким кодам · {number(array(page.related_document_evidence).length)}</summary>
+                <Group title="Применимость к выбранному коду требует проверки" rows={array(page.related_document_evidence).map(object)}/>
+              </details>}
+              {!!array(page.guideline_candidates).length && <details className="line"><summary>Другие извлечённые разделы · {number(array(page.guideline_candidates).length)}</summary>
+                <Group title="Не классифицированы" rows={array(page.guideline_candidates).map(object)}/>
+              </details>}
+              <details className="line" open={!recs.length}>
+                <summary>Найденные документы</summary>
+                {array(page.documents).map(object).map((d,i)=><div className="line" key={i}>
+                  <External url={str(d.url)}>{str(d.title || d.organization || d.id)}</External>
+                  <p className="caption">{str(d.edition)} · {term(d.status)} {str(object(d.official_pdf_check).reason,"")}</p>
+                  <Evidence label="Редакция и проверка документа" value={d}/>
+                </div>)}
+              </details>
               <Evidence label="Документы, кандидаты и границы поиска" value={page} />
             </div>
           )}
         </>
       )}
       <Evidence label="Идентификация заболевания" value={resolution} />
+      <Evidence label="Запросы, даты и ошибки источников" value={r.sources}/>
     </>
   )
 }
 export function Therapy({ status }: { status?: Status }) {
   const state = useJob("therapy")
   const [live, setLive] = useState(false)
+  const [full,setFull]=useState(false)
+  const [verify, setVerify]=useState(false)
   const q = params().q || ""
   function submit(query: string, selection?: string) {
-    state.submit(query, { kind: "therapy", query, selection, live, icd_consent: live })
+    state.submit(query, { kind: "therapy", query, selection, live, icd_consent: live, full_text:full,operation:verify ? "check-documents" : "" })
   }
   return (
     <section className="dossier">
@@ -150,7 +183,7 @@ export function Therapy({ status }: { status?: Status }) {
           </div>
           <button
             className="btn primary"
-            disabled={!q.trim() || state.busy || (!live && status?.reviewed_index === false)}
+            disabled={!q.trim() || state.busy}
           >
             Открыть карту
           </button>
@@ -162,10 +195,14 @@ export function Therapy({ status }: { status?: Status }) {
             к внешним источникам для личного исследования.
           </span>
         </label>
+        {live && <details className="mt-2"><summary>Дополнительные проверки</summary>
+          <label className="row my-2"><input type="checkbox" checked={full} onChange={e=>setFull(e.target.checked)}/>Разрешаю загрузку открытых полных текстов рекомендаций в этом поиске</label>
+          <label className="row my-2"><input type="checkbox" checked={verify} onChange={e=>setVerify(e.target.checked)}/>Проверить адреса исходного индекса</label>
+        </details>}
         {!live && (
           <p className="caption mt-2">
             {status?.reviewed_index === false
-              ? "Локальный индекс не установлен. Для внешнего поиска требуется согласие."
+              ? "Карта будет собрана из локальных документов. Для поиска в сети нужно согласие."
               : "Без согласия поиск ограничен локальным индексом."}
           </p>
         )}
@@ -176,7 +213,8 @@ export function Therapy({ status }: { status?: Status }) {
         )}
       </form>
       <Progress state={state}>
-        {(r, id) => <TherapyReport key={id} r={r} select={(id) => submit(state.task!.title, id)} />}
+        {(r, id) => <><TherapyReport key={id} r={r} select={(id) => submit(state.task!.title, id)} />
+          {live && <button type="button" className="btn" onClick={()=>submit(state.task!.title,str(object(object(r.resolution).selected).id,"")||undefined)}>Повторить с кешем успешных запросов</button>}</>}
       </Progress>
     </section>
   )
@@ -349,6 +387,7 @@ function Library() {
   )
 }
 export function Sources() {
+  const check = useJob("coverage")
   const active = Number(params().tab) || 0
   return (
     <div className="dossier">
@@ -364,6 +403,13 @@ export function Sources() {
         active={active}
         select={(tab) => update({ tab })}
       />
+      {active===2 && <section className="line">
+        <button className="btn" disabled={check.busy} onClick={()=>check.submit("Сверка источников",{kind:"coverage"})}>Сверить библиотеку с каталогом</button>
+        <p className="caption my-2">Учитываются однозначные названия, упоминания NCT и кандидаты по транслитерации. Упоминание исследования само по себе не подтверждает связь с конкретным препаратом. Остальные записи сохраняются в библиотеке. Привязка по МКБ-10 выполняется отдельно на карте терапии.</p>
+        <Progress state={check}>{r=><><p>{str(r.catalog,"Сначала собери каталог")}</p>
+          <table><thead><tr><th>Источник</th><th>Записей</th><th>Есть связь</th><th>Без связи</th></tr></thead>
+            <tbody>{array(r.sources).map(object).map((s,i)=><tr key={i}><td>{str(s.name)}</td><td>{str(s.total)}</td><td>{str(s.linked)}</td><td>{str(s.remaining)}</td></tr>)}</tbody></table></>}</Progress>
+      </section>}
       {active === 0 ? (
         <>
           <p className="notice mb-4">

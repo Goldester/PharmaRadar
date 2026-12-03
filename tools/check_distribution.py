@@ -34,6 +34,7 @@ SUFFIXES = {
     ".safetensors",
 }
 JSON = {
+    "pharmaradar/mira-files.json",
     "pharmaradar/sources.json",
     "pharmaradar/packages.json",
     "phase_rank/archives.json",

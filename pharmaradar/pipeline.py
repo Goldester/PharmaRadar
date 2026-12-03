@@ -406,10 +406,10 @@ def execute(store, base, previous, stage, kind, keys, auto, emit, use_ct=False):
     folder = stage / "workspace"
     if kind == "update":
         folder.mkdir()
-        if use_ct in ("ctgov-direct", "ctgov-mira"):
+        if use_ct in ("ctgov-direct", "ctgov-mira","ctgov-local"):
             from .portable import build
 
-            info = build(store, base, previous, folder, emit, auto, extend=use_ct == "ctgov-mira")
+            info = build(store, base, previous, folder, emit, auto, extend=use_ct == "ctgov-mira",local=use_ct=="ctgov-local")
             if "unchanged" in info:
                 return info
         else:

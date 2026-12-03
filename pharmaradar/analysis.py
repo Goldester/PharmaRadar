@@ -5,7 +5,7 @@ import json
 import math
 import re
 
-from . import catalog, credentials
+from . import catalog
 from .packages import Problem
 
 
@@ -71,11 +71,24 @@ def explain(folder, mid, model_id):
 
 
 def task(store, request, job):
-    from radar.commercial.sources import SourceClient
+    from .network import Client, Network
 
     kind, query = request.kind, request.query.strip()
-    cache = store.home / "cache"
-    client = SourceClient(cache / "clinicaltrials", offline=not request.live)
+    if kind == "normalizer-install":
+        from . import engine, normalizer
+        if not request.consent:
+            raise Problem("Подтверди установку зависимостей и условия поставщиков.")
+        receipt = normalizer.install(store,job)
+        cfg = engine.state(store)
+        if cfg["data_series"]=="ctgov-direct-v2" and not cfg["extended"]:
+            receipt["update"]=engine.run(store,request.model_copy(update={"kind":"update","source":"ctgov-local"}),job)
+        return receipt
+    if kind == "normalizer-query":
+        from .full_identity import inspect
+        return inspect(store,query,job)
+    if kind in ("coverage","related"):
+        from . import connections
+        return connections.coverage(store,job) if kind=="coverage" else connections.related(store,query,job.progress)
     if kind == "backup":
         from .transfer import backup
 
@@ -89,69 +102,17 @@ def task(store, request, job):
 
         return run(store, request, job)
     if kind in {"literature", "protocol"}:
-        from datetime import date
-        from tempfile import TemporaryDirectory
-
-        job.progress("Получаю первичную запись")
-        if kind == "protocol":
-            with TemporaryDirectory(dir=store.home) as work:
-                snap = SourceClient(work).trial(query)
-        else:
-            snap = SourceClient(cache / "references" / date.today().isoformat()).literature(query)
-        record = public_record(snap.payload)
+        client=Client(store,Network(store,True,job))
+        snap=client.trial(query) if kind=="protocol" else client.literature(query)
+        record=public_record(snap.payload)
         return dict(source=snap.reference(), redacted=record != snap.payload, record=record)
     if kind == "therapy":
-        from radar import therapy_map, icd_reference
-
-        icd_reference.CACHE = cache / "icd-reference"
-        job.progress("Проверяю нозологию и документы")
-        index = (
-            None if therapy_map.DATA.is_file() else dict(diseases=[], ambiguities={}, documents=[], rows=[])
-        )
-
-        def loader(url):
-            job.progress("Проверяю документы США")
-            return credentials.discovery_loader(url)
-
-        return therapy_map.build(
-            query,
-            index=index,
-            live=request.live,
-            selection=request.selection,
-            discover_missing=request.live and request.icd_consent,
-            discovery_loader=loader,
-        )
-    if kind == "commercial":
-        from radar.commercial.molecule_dossier import auto_collect_molecule
-
-        stages = {
-            "identity": "Проверяю идентификаторы",
-            "registry": "Ищу исследования",
-            "alternatives": "Проверяю альтернативы",
-            "market": "Проверяю цены",
-            "indication": "Проверяю показание",
-        }
-        return auto_collect_molecule(
-            client,
-            query,
-            cache=cache,
-            offline=not request.live,
-            indication=request.indication or None,
-            nct=request.nct or None,
-            progress=lambda e: job.progress(stages.get(e.get("stage"), "Собираю досье")),
-        )
+        from . import therapy
+        return therapy.build(store,request,job)
+    if kind in ("commercial","review"):
+        from . import commerce
+        return commerce.run(store,request,job)
     packet = json.loads(request.payload) if isinstance(request.payload, str) else request.payload
-    if kind == "review":
-        from radar.commercial.direct_review import prepare_direct_review
-
-        client.offline = True
-        job.progress("Сверяю доказательства с локальными снимками")
-        try:
-            return prepare_direct_review(packet, client, request.indication, request.nct)
-        except ValueError:
-            raise Problem(
-                "Не удалось подтвердить исходное досье. Проверь NCT, точное показание и сохранённые ответы источников."
-            ) from None
     if kind == "finance":
         from radar.commercial.dossier import build_dossier
 

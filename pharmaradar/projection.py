@@ -66,6 +66,9 @@ def project(folder, raw, archive, links, maximum, day, paths, emit, pending=None
                 if term:
                     owners[term.casefold()].add(mid)
                     aliases[mid][term] = [None, origin + " " + nct]
+            for term in r.get("title_codes") or []:
+                owners[term.casefold()].add(mid)
+                aliases[mid][term]=[None,origin+" · заголовок и лекарственная форма · "+nct]
             db.execute("INSERT INTO link VALUES(?,?,?)", (mid, nct, catalog.dump(r)))
         studies = pl.read_parquet(raw / "studies.parquet")
         for i, rec in enumerate(studies.iter_rows(named=True), 1):

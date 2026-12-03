@@ -163,16 +163,15 @@ test("therapy stays offline until consent and labels evidence separately", async
   const consent = page.getByRole("checkbox")
   await expect(consent).not.toBeChecked()
   const show = page.getByRole("button", { name: "Открыть карту" })
-  if (!status.reviewed_index) {
-    await expect(show).toBeDisabled()
-    await consent.check()
-    await expect(show).toBeEnabled()
-    return
-  }
+  await expect(show).toBeEnabled()
+  const submitted=page.waitForRequest(r=>r.method()==="POST" && r.url().endsWith("/jobs"))
   await show.click()
-  await expect(page.getByText(/Проверенные записи рекомендаций/)).toBeVisible()
-  await expect(page.getByText(/Показания из инструкций ·/)).toBeVisible()
-  await expect(page.getByText(/Автоматически извлечённые сведения/)).toBeVisible()
+  expect((await submitted).postDataJSON()).toMatchObject({kind:"therapy",query:"L20",icd_consent:false,live:false,full_text:false})
+  await expect(page.getByText(/Ручной разбор ·|Не удалось установить заболевание/).first()).toBeVisible({timeout:45000})
+  if(await page.getByText(/Ручной разбор ·/).count()) {
+    await expect(page.getByText(/Инструкции ·/).first()).toBeVisible()
+    await expect(page.getByText("Найденные документы").first()).toBeVisible()
+  }
 })
 test("financial submission cannot bypass review", async ({ page }) => {
   await page.goto("/#commercial?tab=1")

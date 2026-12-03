@@ -45,7 +45,7 @@ export function Flags({ model: m }: { model: Model }) {
     <>
       {m.data_series === "ctgov-overlay-v1" && <span className="badge warn">Экспериментальные данные</span>}
       {m.data_series === "ctgov-direct-v2" && <span className="badge">ClinicalTrials.gov</span>}
-      {!!m.overlay?.pending && <span className="badge warn">Ожидают MIRA · {number(m.overlay.pending)}</span>}
+      {m.overlay?.encoder_date && !m.overlay?.extended && !m.overlay?.runtime && <a href="#settings" className="badge warn">Ожидают MIRA · {number(m.overlay.pending || 0)} названий · {number(m.overlay.pending_studies || 0)} исследований</a>}
       {m.risk ? (
         <span className="badge danger">
           <TriangleAlert size={13} />

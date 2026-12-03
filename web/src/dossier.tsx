@@ -355,6 +355,7 @@ function Back({ href }: { href: string }) {
 export function MoleculePage() {
   const { id, tab } = params()
   const url = path("molecule", { id })
+  const refs = useJob("related:"+id)
   const state = useData<Molecule>(url)
   const active = Number(tab) || 0
   const labels = ["Оценки моделей", "Исследования", "Идентификация", "Терапия и рынок", "Источники"]
@@ -419,7 +420,7 @@ export function MoleculePage() {
                 Предварительное досье ищет препараты сравнения, когорты и ценовые ориентиры по каждому показанию.
                 Баллы моделей в расчёт не переносятся.
               </p>
-              <a href={link("commercial", { q: v.display })} className="btn primary">
+              <a href={link("commercial", { q: v.display,mid:id })} className="btn primary">
                 Подготовить досье
                 <ArrowRight size={16} />
               </a>
@@ -461,6 +462,8 @@ export function MoleculePage() {
                 }}
               />
               <Evidence value={v.identity} label="Основания идентификации" />
+              <button className="btn my-2" disabled={refs.busy} onClick={()=>refs.submit("Связанные источники",{kind:"related",query:id})}>Найти записи в локальной библиотеке</button>
+              <Progress state={refs}>{r=><Tree value={r}/>}</Progress>
             </div>
           )}
         </>

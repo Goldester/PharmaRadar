@@ -183,7 +183,7 @@ def sync(store, previous, emit):
     root.mkdir(exist_ok=True)
     baseline = None
     old = previous.get("overlay") or {}
-    if previous.get("data_series") == SERIES and previous["score_date"] > stamp[:10]:
+    if previous.get("data_series") == SERIES and old.get("source_timestamp",previous["score_date"])[:10] > stamp[:10]:
         raise Problem("Дата ClinicalTrials.gov раньше даты текущего среза.")
     if old.get("series") == SERIES and old.get("adapter_sha256") == adapter:
         raw = root / ct.key([adapter, old["source_timestamp"], old["previous"]])

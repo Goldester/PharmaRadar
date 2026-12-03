@@ -34,6 +34,7 @@ export function SourceActions({ s }: { s: Source }) {
   const action = useJob("source:" + s.id)
   const [agree, set] = useState(false)
   const [when, setDate] = useState("")
+  const [doc,setDoc] = useState("")
   const ops = s.operations || []
   const has = (k: string) => ops.includes(k)
   const datedSync = has("sync") && ["pmda", "europe_pmc"].includes(s.id)
@@ -85,7 +86,7 @@ export function SourceActions({ s }: { s: Source }) {
               if (file instanceof File)
                 action.start(
                   "Импорт · " + s.name,
-                  path("source-import", { source: s.id, consent: "true", date: when }),
+                  path("source-import", { source: s.id, consent: "true", date: when,document:doc }),
                   file,
                 )
             }}
@@ -103,12 +104,15 @@ export function SourceActions({ s }: { s: Source }) {
                 }}
               />
             </label>
+            {s.id==="ru_guidelines" && <label className="field caption">Код редакции для PDF
+              <input className="input" placeholder="290_2" value={doc} onChange={e=>setDoc(e.target.value)}/>
+            </label>}
             <label className="field caption">
               Дата среза
               <input
                 type="date"
                 className="input"
-                required={s.id.toLowerCase() === "aact"}
+                required={["aact","unii","grls"].includes(s.id)}
                 value={when}
                 onChange={(e) => setDate(e.target.value)}
               />
@@ -259,6 +263,10 @@ interface EngineState {
   bundled_date: string | null
   data_series?: string
   pending: number
+  pending_studies: number
+  normalizer: { ready: boolean; version: string; assets: number; files: unknown; dependencies: string[]; receipt: unknown }
+  runtime?: string
+  identity_audit?: unknown
   can_train: boolean
   reason: string
   auto_score: boolean
@@ -282,6 +290,9 @@ export function Engine() {
   const [connection, setConnection] = useState<{ connected: boolean; missing: string[]; message: string }>()
   const [error, setError] = useState("")
   const task = useJob("engine")
+  const trial = useJob("normalizer-query")
+  const [probe, setProbe] = useState("")
+  const [install, showInstall] = useState(false)
   async function connect() {
     setError("")
     setConnection(undefined)
@@ -335,10 +346,42 @@ export function Engine() {
               }}
             />
             {s.reason && <p className="notice my-2">{s.reason}</p>}
+            <section className="line">
+              <h3>Полный нормализатор MIRA + V2</h3>
+              <p className="muted my-2">{s.normalizer.ready
+                ? "Установлен на этом компьютере. При обновлении новые названия разбираются локально."
+                : "Без полной установки доступны решения MIRA для известных написаний. Незнакомые названия ждут обработки."}</p>
+              <button className="btn" disabled={task.busy || !s.can_direct} onClick={()=>showInstall(true)}>
+                <Download size={16}/>{s.normalizer.ready ? "Проверить и восстановить MIRA + V2" : "Скачать полный нормализатор MIRA + V2"}
+              </button>
+              {install && <Dialog title="Установка полного нормализатора" close={()=>showInstall(false)} wide>
+                <p className="muted mb-3">Отдельная среда Python 3.12, Java и Spark. Ориентир для компьютера — 16 ГиБ памяти, 9 ГиБ свободного места. Работает на CPU. Аккаунты, GPU и исторические архивы не нужны.</p>
+                <p>Скачивание около 2–3 ГБ, в том числе {number(Math.round(s.normalizer.assets/1e6))} МБ закреплённых ресурсов. После проверки приложение обработает активный прямой срез и очередь. Автопересчёт следует настройке ниже.</p>
+                <p className="my-3">Проверь условия <a className="inline-link" href="https://github.com/opentargets/mira" target="_blank" rel="noreferrer">MIRA</a>, <a className="inline-link" href="https://platform-docs.opentargets.org/licence" target="_blank" rel="noreferrer">Open Targets</a>, моделей <a className="inline-link" href="https://huggingface.co/alvaroalon2/biobert_chemical_ner" target="_blank" rel="noreferrer">BioBERT</a> и <a className="inline-link" href="https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist" target="_blank" rel="noreferrer">DrugTEMIST</a>, FDA UNII и NCI Thesaurus. Используются уже загруженные словари из библиотеки.</p>
+                <details><summary>Версия {s.normalizer.version}, файлы и зависимости</summary><Tree value={s.normalizer}/></details>
+                <div className="actions my-3"><button className="btn primary" onClick={()=>{
+                  showInstall(false)
+                  task.submit("Установка MIRA + V2",{kind:"normalizer-install",consent:true})
+                }}>Принимаю условия и разрешаю установку</button>
+                <button className="btn" onClick={()=>showInstall(false)}>Отмена</button></div>
+              </Dialog>}
+              {s.normalizer.ready && <details className="my-3">
+                <summary>Проверить название в локальной MIRA</summary>
+                <form className="actions my-3" onSubmit={e=>{e.preventDefault();trial.submit(probe,{kind:"normalizer-query",query:probe})}}>
+                  <input className="input" aria-label="Название для MIRA" value={probe} onChange={e=>setProbe(e.target.value)} required maxLength={200}/>
+                  <button className="btn" disabled={trial.busy}>Разобрать название</button>
+                </form>
+                <Progress state={trial}>{r=><><p>{String(r.display || "Нет однозначного решения")} · {String(r.method)} · {r.in_pack ? "известное написание" : "отсутствует в исходном комплекте"}</p><Tree value={r}/></>}</Progress>
+                <Tree value={s.normalizer.receipt}/>
+              </details>}
+              {s.runtime && <details><summary>Результаты нормализации текущего среза</summary><Tree value={s.identity_audit}/></details>}
+              {s.normalizer.ready && s.data_series==="ctgov-direct-v2" && <button className="btn my-2" disabled={task.busy}
+                onClick={()=>task.submit("Локальная обработка среза",{kind:"update",source:"ctgov-local",consent:true})}>Применить к локальному срезу</button>}
+            </section>
             {!!s.pending && (
               <p className="notice warn my-2">
                 {number(s.pending)} написаний ожидают решения MIRA. Эти вмешательства пока исключены.
-                Подключи локальную MIRA или обнови комплект решений.
+                Затронуто исследований · {number(s.pending_studies)}. Установи полный нормализатор выше.
                 <a className="inline-link" download href={api + "engine/pending"}>Скачать список с NCT</a>
               </p>
             )}
@@ -391,6 +434,7 @@ export function Engine() {
                     Первая загрузка — около 110 МБ в сжатом виде. Оставь 3 ГиБ свободными.
                     Затем загружаются изменения. Раз в 90 дней при обновлении выполняется полная сверка.
                     {source === "ctgov-mira" ? " Будет запущена подключённая MIRA."
+                      : s.normalizer.ready ? " Новые записи обработает полный локальный нормализатор."
                       : " Вмешательства с неизвестными MIRA написаниями останутся на проверке."}
                   </p>
                 ) : (

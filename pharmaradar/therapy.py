@@ -1,0 +1,436 @@
+"""Build, persist and query the personal therapy map with independent country coverage."""
+
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import partial
+import json
+import re
+from urllib.parse import urlencode
+from radar import (
+    therapy_map as engine,
+    therapy_discovery as us,
+    guideline_discovery as guide,
+    icd_reference as icd,
+)
+from radar.registries.regulatory_refresh import atomic
+from . import credentials, connections as links, guidelines, library_files as library, labels as spl
+from .network import Network, now
+
+INPUTS = [
+    *library.COUNTRY,
+    "grls",
+    "guideline_metadata",
+    "icd10",
+    "esnsi",
+    "europe_pmc",
+    "pmda",
+    "cde",
+    "fda",
+    "openfda",
+    "dailymed",
+]
+FIELDS = (
+    "recommendations",
+    "therapy_evidence",
+    "guideline_evidence",
+    "modality_evidence",
+    "guideline_candidates",
+    "related_document_evidence",
+)
+NATIONS = {"US": ("American", "United States"), "JP": ("Japanese", "Japan"), "CN": ("Chinese", "China")}
+
+
+def reference(store, net):
+    data, info = {}, {}
+    for lang, source, url, parse, legacy in (
+        ("en", "icd10", icd.WHO, icd.parse_who, "who2019.zip"),
+        ("ru", "esnsi", icd.RU, icd.parse_ru, "nsi227.csv"),
+    ):
+        data[lang] = {}
+        personal = list(links.records(store, source, "icd_reference"))
+        old = store.home / "cache" / "icd-reference" / legacy
+        try:
+            if personal:
+                raw = library.file(store, personal[-1]).read_bytes()
+                ref = dict(origin="user_import", receipt=personal[-1]["receipt"])
+            elif old.is_file():
+                raw = old.read_bytes()
+                ref = dict(origin="personal_cache")
+            else:
+                raw, ref = net.read(url, lambda b, m: parse(b), ttl=365 * 86400)
+            data[lang] = parse(raw)
+            info[lang] = dict(ref, status="found")
+        except (OSError, ValueError) as exc:
+            info[lang] = dict(status="source_unavailable", error=str(exc)[:180])
+    return data["en"], data["ru"], info
+
+
+def resolve(store, net, request, index):
+    resolved = engine.resolve(request.query, index, selection=request.selection)
+    if resolved["status"] != "needs_manual_review":
+        return resolved
+    ref = reference(store, net)
+    resolved = icd.resolve(
+        request.query,
+        reference=ref,
+        selection=request.selection,
+        catalog_loader=lambda: library.catalog_loader(store, net),
+    )
+    if resolved["status"] != "needs_manual_review":
+        return resolved
+    # Russian/locally supplied identifiers remain usable if WHO is unavailable.
+    from radar.ru_guideline_discovery import ICD
+
+    codes = {}
+    for r in links.records(store, "guideline_metadata"):
+        for c in ICD.findall(r["details"].get("mkb", "")):
+            codes.setdefault(c, r["title"])
+            codes.setdefault(c.split(".")[0], r["title"])
+    for row in links.records(store, kind="therapy"):
+        codes[row["details"]["icd10"]] = row["title"]
+    for c, names in ref[1].items():
+        codes[c] = names[0]
+    chosen = [
+        dict(
+            id="local:" + c,
+            code=c,
+            codes=[c],
+            family_code=c.split(".")[0],
+            name_ru=n,
+            name_en="",
+            family_name_ru=codes.get(c.split(".")[0], n),
+            family_name_en="",
+            code_reference="Локальный справочник. Соответствие WHO не проверено.",
+        )
+        for c, n in codes.items()
+        if (c == request.query.upper() or icd.key(n) == icd.key(request.query))
+        and request.selection in (None, c, "local:" + c)
+    ]
+    if chosen:
+        return dict(
+            input=request.query,
+            candidates=chosen,
+            selected=chosen[0] if len(chosen) == 1 else None,
+            status="resolved" if len(chosen) == 1 else "ambiguous",
+            classification={"sources": ref[2]},
+        )
+    return resolved
+
+
+def loader(net, url):
+    if url.startswith(us.FDA + "?") and net.live and credentials.current()[0]:
+
+        def get():
+            payload, _ = credentials.discovery_loader(url)
+            return json.dumps(payload).encode(), url
+
+        snap = net.json(url, load=get)
+    else:
+        snap = net.json(url)
+    return snap.payload, snap.sha256
+
+
+def labels(selected, net):
+    phrases = us.terms(selected["family_name_en"])
+    q = (
+        "("
+        + " OR ".join('indications_and_usage:"' + p.replace('"', "") + '"' for p in phrases)
+        + ") AND (openfda.application_number:NDA* OR openfda.application_number:BLA* OR openfda.application_number:ANDA*)"
+    )
+    data, rec = us.source_call(
+        us.FDA + "?" + urlencode(dict(search=q, limit=50)), partial(loader, net), "openFDA"
+    )
+    rows = (data or {}).get("results", [])
+    documents, items = us.label_records(rows, phrases)
+    rec.update(checked=len(rows), total=(data or {}).get("meta", {}).get("results", {}).get("total"))
+    return dict(documents=documents, therapy_evidence=items, discovery=dict(sources=[rec]))
+
+
+def primary(selected, net, full):
+    def xml(pmc):
+        if not full:
+            raise ValueError("Полные тексты отключены.")
+        url = guide.EPMC + pmc + "/fullTextXML"
+        raw, ref = net.read(url, ttl=30 * 86400, load=lambda: (guide.get_xml(pmc)[0], url))
+        return raw, ref["sha256"], url
+
+    docs, rows, sources = guide.discover_guidelines(selected, partial(loader, net), xml_loader=xml)
+    if not full:
+        for doc in docs:
+            if doc.get("pmcid"):
+                doc["full_text_status"] = "not_requested"
+                doc.pop("full_text_error", None)
+    return dict(documents=docs, guideline_evidence=rows, discovery=dict(sources=sources))
+
+
+def regional(country, selected, net, store, full=False):
+    phrases = guide.search_terms(selected["family_name_en"])
+    regions = NATIONS[country]
+    query = (
+        "("
+        + " OR ".join('TITLE:"' + s.replace('"', "") + '"' for s in phrases)
+        + ') AND (TITLE:guideline* OR TITLE:recommendation* OR TITLE:consensus OR TITLE:"standards of care") AND ('
+        + " OR ".join('TITLE:"' + s + '" OR AUTH:"' + s + '"' for s in regions)
+        + ")"
+    )
+    url = us.EPMC + "?" + urlencode(dict(query=query, format="json", resultType="core", pageSize=60))
+    data, receipt = us.source_call(url, partial(loader, net), "Europe PMC · " + country)
+    docs = []
+    candidates = []
+    items = {str(x.get("pmid")): x for x in (data or {}).get("resultList", {}).get("result", [])}
+    for row in links.records(store, "europe_pmc", "article"):
+        info = row["details"]
+        if info.get("pmid") and guide.has(row["title"], phrases) and guide.GUIDE.search(row["title"]):
+            items.setdefault(
+                str(info["pmid"]),
+                dict(
+                    info,
+                    title=row["title"],
+                    abstractText=row["body"],
+                    pubYear=row["since"][:4],
+                    library_receipt=row["receipt"],
+                ),
+            )
+    dictionary = {
+        k: [dict(name=k, id=v)]
+        for k, v in links._search_terms(store.active()).items()
+        if v.startswith("CHEMBL") and re.fullmatch("[a-z]{6,40}", k)
+    }
+    for article in items.values():
+        title = guide.norm(article.get("title"))
+        authors = guide.norm(article.get("authorString"))
+        pmid = str(article.get("pmid", ""))
+        if not (pmid.isdigit() and guide.has(title, phrases) and guide.has(title + " " + authors, regions)):
+            continue
+        if guide.SECONDARY.search(title) or re.search(
+            r"chatbot|adherence to|compliance with|impact of", title, re.I
+        ):
+            continue
+        docs.append(
+            dict(
+                id=country + ":PMID:" + pmid,
+                country=country,
+                title=title,
+                url="https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/",
+                edition=article.get("pubYear"),
+                section="Реферат",
+                authors=authors,
+                access="publisher_abstract_index",
+                status="needs_manual_review",
+                scope="кандидат по названию или авторству",
+                coverage="partial",
+                receipt=article.get("library_receipt") or receipt.get("sha256"),
+            )
+        )
+        doc = docs[-1]
+        sections = [("Реферат", guide.norm(article.get("abstractText")))]
+        pmc = article.get("pmcid") or ""
+        if (
+            full
+            and country in {"JP", "CN"}
+            and len(docs) <= 5
+            and re.fullmatch(r"PMC\d+", pmc)
+            and article.get("isOpenAccess") == "Y"
+        ):
+            from xml.etree import ElementTree as ET
+
+            try:
+                raw, meta = net.read(guide.EPMC + pmc + "/fullTextXML", ttl=30 * 86400)
+                xml = ET.fromstring(raw)
+                if not any(el.text == pmid for el in xml.findall(".//front//article-id[@pub-id-type='pmid']")):
+                    raise ValueError("Не совпал PMID.")
+                doc["full_text_source"] = meta
+                for sec in xml.findall(".//body//sec"):
+                    head = " ".join(sec.findtext("title", "").split()) or sec.get("id")
+                    if head:
+                        sections.extend((head, " ".join(p.itertext())) for p in sec.findall("p"))
+            except (OSError, ValueError, ET.ParseError) as exc:
+                doc["full_text_error"] = str(exc)[:120]
+        mentioned = set()
+        for area, body in sections:
+            for pos, sentence in enumerate(us.sentences(body)):
+                found = guide.extract(
+                    sentence, title + " " + area, us.terms(selected["family_name_en"]), dictionary
+                )
+                if not found:
+                    continue
+                names = [x["name"] for x in found["drug_mentions"]]
+                mentioned.update(names)
+                candidates.append(
+                    dict(
+                        doc_id=doc["id"],
+                        section=area,
+                        source_url=doc["url"],
+                        original=" / ".join(names),
+                        inns=names,
+                        polarity=None,
+                        review_status="needs_manual_review",
+                        timing=dict(edition=doc["edition"]),
+                        consumer_drug_projection_allowed=False,
+                        locator=dict(pmid=pmid, sentence=pos + 1),
+                        statement="Совпадение с каталогом V2 в формулировке назначения. Страна, когорта и применимость требуют проверки.",
+                    )
+                )
+        doc["candidate_medicines"] = sorted(mentioned)
+    receipt.update(candidates=len(docs), total=(data or {}).get("hitCount"))
+    return dict(documents=docs, guideline_candidates=candidates, discovery=dict(sources=[receipt]))
+
+
+def personal(store, code, pages):
+    for r in links.records(store, kind="therapy"):
+        d = r["details"]
+        if d["icd10"] != code:
+            continue
+        page = pages[d["country"]]
+        ident = r["source"] + ":" + r["id"]
+        page["documents"].append(
+            dict(
+                id=ident,
+                title=r["title"],
+                country=d["country"],
+                edition=d["edition"],
+                url=r["url"],
+                status="needs_manual_review",
+                access="user_import",
+            )
+        )
+        page["recommendations"].append(
+            dict(
+                doc_id=ident,
+                original=d.get("inn") or r["title"],
+                section=d["section"],
+                statement=d["statement"],
+                receipt=r["receipt"],
+                country=d["country"],
+                review_status="needs_manual_review",
+                polarity=d.get("polarity") or None,
+                inns=[d["inn"]] if d.get("inn") else [],
+                source_url=r["url"],
+                timing=dict(edition=d["edition"]),
+                consumer_drug_projection_allowed=False,
+            )
+        )
+
+
+def attach(page, store):
+    folder = store.active()
+    for field in FIELDS:
+        for r in page.get(field, []):
+            names = r.get("inns") or r.get("regimen_mentions") or r.get("active_substances") or []
+            r["catalog_links"] = [links.links_for(folder, name) for name in names if isinstance(name, str)]
+    page["documents"] = list({d["id"]: d for d in page["documents"]}.values())
+    checks = page.get("discovery", {}).get("sources", [])
+    good = sum(len(page.get(k, [])) for k in FIELDS[:4])
+    status = (
+        "found"
+        if good
+        else (
+            "needs_manual_review"
+            if page["documents"]
+            else "source_unavailable"
+            if any(x.get("status") == "source_unavailable" for x in checks)
+            else "not_found_in_checked_search"
+        )
+    )
+    page.update(
+        status=status,
+        coverage="partial" if page["documents"] or good else "none",
+        status_counts={
+            k: sum(d.get("status") == k for d in page["documents"])
+            for k in ("found", "needs_manual_review", "source_unavailable")
+        },
+        gap_reason=None if good else "Подтверждённых назначений в проверенной части источников нет.",
+    )
+    if page["country"] in ("CN", "JP"):
+        page["scope"] = (
+            "Поиск публикаций по названию и авторам, локальные разделы рекомендаций. Национальный каталог целиком не проверяется."
+        )
+
+
+def read_index(store):
+    path = store.home / "therapy_map_index.json"
+    return json.loads(path.read_bytes()) if path.exists() else {}
+
+
+def build(store, request, job):
+    net = Network(store, request.live and request.icd_consent, job)
+    version = links.fingerprint(store, INPUTS)
+    personal_index = read_index(store)
+    index = library.team_index(store)
+    resolution = resolve(store, net, request, index)
+    s = resolution.get("selected")
+    result = engine.build(request.query, index=index, selection=request.selection, discover_missing=False)
+    if not s:
+        result.update(resolution=resolution, sources=list(net.log.values()))
+        return result
+    if "family_code" not in s:
+        s = result["resolution"]["selected"]
+    else:
+        result["resolution"] = resolution
+    code = s["code"]
+    old = personal_index.get("maps", {}).get(code)
+    if old and not net.live and old.get("version") == version:
+        return dict(old, mode="personal_cache", resolution=result["resolution"])
+    pages = {p["country"]: p for p in result["countries"]}
+    personal(store, code, pages)
+    jobs = [("RU", "Рекомендации Минздрава", lambda: guidelines.russian(store, s, net))]
+    if s.get("family_name_en"):
+        jobs.extend(
+            [
+                ("US", "openFDA", lambda: labels(s, net)),
+                ("US", "DailyMed", lambda: spl.discover(store, s, net)),
+                ("US", "Рекомендации США", lambda: primary(s, net, request.full_text)),
+            ]
+        )
+        jobs.extend(
+            (country, "Europe PMC", partial(regional, country, s, net, store, request.full_text))
+            for country in NATIONS
+        )
+    else:
+        result["language_warning"] = (
+            "Без английского названия из МКБ-10 внешний поиск США, Японии и Китая не выполнен."
+        )
+    # Optional access verification of the original indexed pages stays separate.
+    if net.live and request.operation == "check-documents":
+        for p in pages.values():
+            for doc in p["documents"]:
+                if doc.get("access") == "user_import":
+                    continue
+                job.progress("Проверяю документ " + doc["id"])
+                markers = [
+                    r.get("live_marker", r["original"])
+                    for r in p["recommendations"]
+                    if r["doc_id"] == doc["id"]
+                ]
+                doc["live_check"] = engine.probe(doc["url"], markers)
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        tasks = {pool.submit(fn): (country, label) for country, label, fn in jobs}
+        for f in as_completed(tasks):
+            country, label = tasks[f]
+            page = pages[country]
+            try:
+                found = f.result()
+            except (ValueError, OSError, KeyError, TypeError) as exc:
+                found = dict(
+                    discovery=dict(
+                        sources=[dict(source=label, status="source_unavailable", error=str(exc)[:180])]
+                    )
+                )
+            for name in (*FIELDS, "documents"):
+                page.setdefault(name, []).extend(found.get(name, []))
+            page.setdefault("discovery", {}).setdefault("sources", []).extend(
+                found.get("discovery", {}).get("sources", [])
+            )
+            job.preview(country + " · " + label, found)
+    for p in pages.values():
+        attach(p, store)
+    result.update(
+        mode="local_and_discovery",
+        catalog=links.series(store),
+        version=version,
+        updated=now(),
+        sources=list(net.log.values()),
+    )
+    personal_index.update(index)
+    personal_index.setdefault("maps", {})[code] = result
+    job.commit(lambda: atomic(store.home / "therapy_map_index.json", personal_index))
+    return result

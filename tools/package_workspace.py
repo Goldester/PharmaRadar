@@ -93,6 +93,7 @@ def package(out):
             "--paths", str(ROOT), "--hidden-import", "pharmaradar.__main__",
             "--collect-data", "pharmaradar", "--collect-data", "radar",
             "--collect-data", "phase_rank",
+            "--add-data", str(ROOT/"pharmaradar/mira_worker.py")+":pharmaradar",
             "--collect-submodules", "uvicorn", str(entry)
         ], cwd=ROOT, check=True)
         app = tmp / "dist/PharmaRadar"

@@ -39,6 +39,10 @@ class Filters(BaseModel):
 
 class Operation(BaseModel):
     kind: Literal[
+        "normalizer-install",
+        "normalizer-query",
+        "coverage",
+        "related",
         "therapy",
         "commercial",
         "finance",
@@ -58,6 +62,7 @@ class Operation(BaseModel):
     selection: str | None = Field(None, max_length=200)
     live: bool = False
     icd_consent: bool = False
+    full_text: bool = False
     payload: dict | str | None = None
     source: str = Field("", max_length=64)
     operation: str = Field("", max_length=64)
@@ -171,7 +176,7 @@ def create_app(home=None, bundle=None):
             active=folder.name if folder else None,
             packages=store.packages(),
             free_bytes=shutil.disk_usage(store.home).free,
-            reviewed_index=DATA.is_file(),
+            reviewed_index=DATA.is_file() or (store.home/'therapy_map_index.json').exists(),
             molecules=counts[0],
             studies=counts[1],
             shap=analysis.shap_available(),
@@ -444,7 +449,7 @@ def create_app(home=None, bundle=None):
         return await upload(request, 6 * 1024**3, lambda file, job: restore(store, file, sha256.lower(), job))
 
     @app.post(API + "/source-import")
-    async def source_import(request: Request, source: str, consent: bool = False, date: Day | None = None):
+    async def source_import(request: Request, source: str, consent: bool = False, date: Day | None = None, document: str = Query("",max_length=32)):
         from . import ingest
 
         if not consent or not any(s["id"] == source and "import" in s["operations"] for s in sources()):
@@ -453,7 +458,7 @@ def create_app(home=None, bundle=None):
             request,
             (6 if source == "aact" else 2) * 1024**3,
             lambda file, job: ingest.upload(
-                store, source, file, job, date=date.isoformat() if date else None
+                store, source, file, job, date=date.isoformat() if date else None,document=document
             ),
         )
 

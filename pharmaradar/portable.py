@@ -138,13 +138,16 @@ def normalize_rows(blob, raw, studies, emit, quoted=None):
     return links, pending, counts["identity_routes"]["decisions"].get("awaiting_mira", 0)
 
 
-def build(store, base, previous, folder, emit, auto, extend=False):
+def build(store, base, previous, folder, emit, auto, extend=False, local=False):
+    from . import full_identity, normalizer
     emit("Сверяю веса, схему признаков и версию MIRA + V2")
     spec = modelpack.manifest(verify=True)
     if spec["pipeline"] != pipeline.pipeline_id():
         raise Problem("Версия кода анализа отличается от пакета моделей.")
     old = load(previous / "installed.json") if previous else {}
-    revision = scoring.fingerprint([spec["files"]["encoder.json.gz"], digest(Path(__file__)), extend])
+    installed = not extend and normalizer.state(store)["ready"]
+    runtime = full_identity.signature(store) if installed else None
+    revision = scoring.fingerprint([spec["files"]["encoder.json.gz"], digest(Path(__file__)), extend, runtime])
     compatible = (
         old.get("pipeline") == spec["pipeline"]
         and old.get("cohort") == spec["cohort"]
@@ -153,10 +156,20 @@ def build(store, base, previous, folder, emit, auto, extend=False):
     )
     if compatible:
         pipeline.verify_input(previous, old)
-    raw, receipt = live_registry.sync(store, old, emit)
+    if local:
+        overlay = old["overlay"]
+        raw = store.home / "ct-live" / live_registry.ct.key(
+            [overlay["adapter_sha256"], overlay["source_timestamp"], overlay["previous"]])
+        if not raw.is_dir():
+            raise Problem("Нормализатор установлен. Исходного среза нет на устройстве. Обнови ClinicalTrials.gov.")
+        receipt = live_registry.verified(raw, overlay["adapter_sha256"])
+        if receipt["sha256"] != old["archive"]:
+            raise Problem("Выбранный срез не соответствует исходной базе.")
+    else:
+        raw, receipt = live_registry.sync(store, old, emit)
     if receipt["date"] < spec["score_date"]:
         raise Problem("Дата реестра предшествует пакету MIRA. Обновление отклонено.")
-    if compatible and old["archive"] == receipt["sha256"]:
+    if not local and compatible and old["archive"] == receipt["sha256"]:
         if not auto or len(old["models"]) == len(TITLES):
             return dict(unchanged=old["version"])
         shutil.copytree(previous, folder, dirs_exist_ok=True, ignore=shutil.ignore_patterns("installed.json"))
@@ -167,7 +180,16 @@ def build(store, base, previous, folder, emit, auto, extend=False):
     with gzip.open(modelpack.ROOT / "encoder.json.gz") as f:
         blob = json.load(f)
     quoted = unquoted_terms(blob, pl.read_parquet(raw / "arms.parquet", columns=["name"])["name"].unique())
-    if extend:
+    audit = {}
+    if installed:
+        # A recently acquired undated dictionary may only be used as of retrieval.
+        acquired = max(s.get("date") or s["checked_at"][:10] for s in full_identity.dictionaries(store).values())
+        if acquired > str(day):
+            day = date.fromisoformat(acquired)
+        links, audit = full_identity.normalize_registry(store, blob, raw, studies, day, emit, quoted)
+        pending = pl.DataFrame(schema={"nct_id": pl.String, "name": pl.String})
+        unresolved = 0
+    elif extend:
         links, identity = pipeline.normalize(
             engine.paths(base), store.home / "mira-cache", raw, raw / "aliases.parquet", day, emit, quoted
         )
@@ -191,7 +213,10 @@ def build(store, base, previous, folder, emit, auto, extend=False):
         {"category": sorted({v.strip().lower() for v in categories if token(v.strip().lower()) in terms})},
         schema={"category": pl.String},
     )
-    if compatible:
+    if (old.get("data_series")==live_registry.SERIES and old.get("cohort")==spec["cohort"]
+            and old.get("score_date","")<=str(day)):
+        if not compatible:
+            pipeline.verify_input(previous,old)
         maximum = pl.read_parquet(previous / "maximum.parquet")
         kinds = pl.read_parquet(previous / "categories.parquet")
     else:
@@ -232,6 +257,8 @@ def build(store, base, previous, folder, emit, auto, extend=False):
         )
     }
     overlay.update(
+        runtime=runtime, identity_audit=audit,
+        references=full_identity.dictionaries(store) if installed else {},
         encoder=revision,
         encoder_date=spec["score_date"],
         extended=extend,
@@ -239,8 +266,9 @@ def build(store, base, previous, folder, emit, auto, extend=False):
         pending=pending["name"].n_unique(),
         pending_studies=pending["nct_id"].n_unique(),
         pending_interventions=unresolved,
-        warning="Прямой срез ClinicalTrials.gov. Незнакомые MIRA написания ожидают проверки. "
-        "Исправления без смены даты, статуса или спонсоров могут быть пропущены.",
+        warning="Прямой срез ClinicalTrials.gov. "
+        + ("Полная локальная MIRA + V2. " if installed or extend else "Незнакомые MIRA написания ожидают проверки. ")
+        + "Исправления без смены даты, статуса или спонсоров могут быть пропущены.",
     )
     return dict(
         models=[],

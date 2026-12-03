@@ -2,10 +2,12 @@ import { createContext, useContext, useState, useEffect, useRef, type ReactNode 
 import { LoaderCircle, Download, Square, Check } from "lucide-react"
 import { api, request, Problem, Dialog, number } from "./shared"
 import type { Obj } from "./types"
+import { Tree } from "./evidence"
 export interface Job {
   id: string
   status: "queued" | "running" | "failed" | "cancelled" | "done"
   progress: string
+  partial?: Obj
   result: Obj
   error: string
 }
@@ -70,7 +72,7 @@ export function JobManager({ changed, children }: { changed: () => void; childre
   }
   function accept(slot: string, job: Job) {
     patch(slot, { job, error: undefined })
-    if (job.status === "done" && (slot === "packages" || slot === "engine" || slot === "source:aact"))
+    if (job.status === "done" && (slot === "packages" || slot === "engine" || slot.startsWith("source:")))
       reload.current()
   }
   const start: Begin = (slot, title, url, body) => {
@@ -194,6 +196,9 @@ export function Progress({
             · {Math.floor((Date.now() - task.started) / 1000)} с
           </div>
           {task.upload && <progress value={task.bytes} max={task.size} aria-label="Передано" className="w-full" />}
+          {Object.entries(job?.partial || {}).map(([key,value])=><details key={key} className="mt-2">
+            <summary>{key}</summary><Tree value={value}/>
+          </details>)}
         </div>
         {(job || (task.upload && task.bytes !== task.size)) && (
           <button className="btn" onClick={state.stop}>

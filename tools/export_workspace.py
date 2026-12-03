@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 from pharmaradar import modelpack
 
 MODULES = {
-    "pharmaradar": "__main__ api catalog analysis credentials ct_delta engine ingest ingest_files inspector jobs lineage packages pipeline projection refresh scoring september setup supplement training transfer",
+    "pharmaradar": "__main__ api catalog analysis commerce connections market guidelines network therapy library_files credentials ct_delta engine ingest ingest_files inspector jobs lineage packages pipeline projection refresh scoring september setup supplement training transfer",
     "radar": "guideline_discovery icd_reference ru_access ru_guideline_discovery ru_guideline_extract ru_pdf_identity ru_registration therapy_discovery therapy_map",
     "radar/editions": "locking registry_cards release_history",
     "radar/registries": "pmda_library regulatory_refresh regulatory_refresh_fetch",
@@ -29,7 +29,7 @@ MODULES = {
 FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitignore .env.example pyproject.toml setup.py DATA_LICENSES.md THIRD_PARTY_NOTICES Dockerfile .dockerignore
     .github/workflows/workspace.yml tools/python_notices.py tools/package_workspace.py tools/export_workspace.py tools/client_bundle.py
     tools/check_distribution.py tools/test_installed.py
-    docs/packaging.md docs/engine-setup.md docs/workspace.md
+    docs/packaging.md docs/engine-setup.md docs/workspace.md docs/sources.md
     pharmaradar/sources.json pharmaradar/packages.json phase_rank/archives.json phase_rank/FEATURES.md
     radar/commercial/templates/cashflow_model.template.json radar/commercial/templates/patient_forecast.template.json
     radar/commercial/templates/commercial_dossier.template.json
@@ -44,6 +44,11 @@ def files():
         "pharmaradar/modelpack.py",
         "pharmaradar/portable.py",
         "pharmaradar/live_registry.py",
+        "pharmaradar/mira-files.json",
+        "pharmaradar/labels.py",
+        "pharmaradar/normalizer.py",
+        "pharmaradar/mira_worker.py",
+        "pharmaradar/full_identity.py",
     ):
         yield Path(name), Path(name)
     spec = modelpack.manifest(verify=True)

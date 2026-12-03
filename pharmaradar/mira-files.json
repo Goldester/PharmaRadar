@@ -1,0 +1,86 @@
+[
+  {
+    "path": "OnToma.zip",
+    "url": "https://codeload.github.com/opentargets/OnToma/zip/e4680ec99b5ae4ec50ffc41533cc8c6367786dbd",
+    "sha256": "47ac9076cf1ac111c21b54127cd1beb5e473c2607bea3e13f21c30401567580e",
+    "size": 118797
+  },
+  {
+    "path": "mira.zip",
+    "url": "https://codeload.github.com/opentargets/mira/zip/30f505a4bcba6f039ba3ecf3f7860cc38441f85b",
+    "sha256": "6fd29c12fef7cadd7cb29a0baff260b47f862f8fcd2a7449628147f0b673db0c",
+    "size": 443747
+  },
+  {
+    "url": "https://s3.amazonaws.com/auxdata.johnsnowlabs.com/public/jars/spark-nlp-assembly-6.1.5.jar",
+    "path": "spark-nlp-assembly-6.1.5.jar",
+    "sha256": "ce694be43064f6a5caf1b97ef75ae6fa326f5e2566e88d9f6c399f4a5fa17862",
+    "size": 659531652
+  },
+  {
+    "url": "https://huggingface.co/alvaroalon2/biobert_chemical_ner/resolve/b57181cea10a3943c35cf31bb375ff9217886730/config.json",
+    "path": "models/alvaroalon2/biobert_chemical_ner/config.json",
+    "sha256": "8cf6c63b20769ec7d211e751170b5ad3b88ae0e8f4a247322a2b68edbc34627e",
+    "size": 750
+  },
+  {
+    "url": "https://huggingface.co/alvaroalon2/biobert_chemical_ner/resolve/b57181cea10a3943c35cf31bb375ff9217886730/pytorch_model.bin",
+    "path": "models/alvaroalon2/biobert_chemical_ner/pytorch_model.bin",
+    "sha256": "d33a0abdf138c713c38f9333abafea255e5a0a50ed0390a0ab43f95b86f8ae85",
+    "size": 430926282
+  },
+  {
+    "url": "https://huggingface.co/dmis-lab/biobert-base-cased-v1.1/resolve/924f12e0c3db7f156a765ad53fb6b11e7afedbc8/config.json",
+    "path": "models/dmis-lab/biobert-base-cased-v1.1/config.json",
+    "sha256": "f11dfb757bea16339a33e1bf327b0aade6e57fd9c29dc6b84f7ddb20682f48bc",
+    "size": 313
+  },
+  {
+    "url": "https://huggingface.co/dmis-lab/biobert-base-cased-v1.1/resolve/924f12e0c3db7f156a765ad53fb6b11e7afedbc8/vocab.txt",
+    "path": "models/dmis-lab/biobert-base-cased-v1.1/vocab.txt",
+    "sha256": "eeaa9875b23b04b4c54ef759d03db9d1ba1554838f8fb26c5d96fa551df93d02",
+    "size": 213450
+  },
+  {
+    "url": "https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/resolve/8cd97116de5fdc911817166df8cb41a022874b10/config.json",
+    "path": "models/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/config.json",
+    "sha256": "4fefc6fef222e5e18b8e7b49d57b0ac67c60e3f61bed8829e89fca3b6299c025",
+    "size": 883
+  },
+  {
+    "url": "https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/resolve/8cd97116de5fdc911817166df8cb41a022874b10/merges.txt",
+    "path": "models/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/merges.txt",
+    "sha256": "fae3c6ec1bc4f943d03a0ec6b030df849d3f32d78ea2369a78fae85c4baabc59",
+    "size": 520851
+  },
+  {
+    "url": "https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/resolve/8cd97116de5fdc911817166df8cb41a022874b10/model.safetensors",
+    "path": "models/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/model.safetensors",
+    "sha256": "0c132cd4562660778cac5dadc1aa31b83edfd1b1f6a3e3d1e71674c3f979b74e",
+    "size": 496248308
+  },
+  {
+    "url": "https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/resolve/8cd97116de5fdc911817166df8cb41a022874b10/special_tokens_map.json",
+    "path": "models/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/special_tokens_map.json",
+    "sha256": "8293ae960b0a0852d4d3813118030a1149a3ed9fe37bc2e1e7b3c2e62eb2d4b7",
+    "size": 957
+  },
+  {
+    "url": "https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/resolve/8cd97116de5fdc911817166df8cb41a022874b10/tokenizer.json",
+    "path": "models/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/tokenizer.json",
+    "sha256": "6073b9ddfcb90d1c197bb7a339cb4cb07b0e21a293d550ad4f02b949cca18204",
+    "size": 2237225
+  },
+  {
+    "url": "https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/resolve/8cd97116de5fdc911817166df8cb41a022874b10/tokenizer_config.json",
+    "path": "models/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/tokenizer_config.json",
+    "sha256": "e0703f418e2f02774ae47df14fbd27dc75c0a7963f8a142b39b01324f4412ac1",
+    "size": 1354
+  },
+  {
+    "url": "https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/resolve/8cd97116de5fdc911817166df8cb41a022874b10/vocab.json",
+    "path": "models/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/vocab.json",
+    "sha256": "0eb614ce56e2fa46b9b84edae10e3ff9a99f92bcf32966433b52167be1216ccb",
+    "size": 862565
+  }
+]

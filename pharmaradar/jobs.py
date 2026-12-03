@@ -22,6 +22,12 @@ class Job:
         with self.lock:
             return self.state.copy()
 
+    def preview(self, title, value):
+        with self.lock:
+            if self.state["status"] == "cancelled":
+                raise Cancelled
+            self.state["partial"] = {**self.state.get("partial", {}), title: value}
+
     def progress(self, stage):
         with self.lock:
             if self.state["status"] == "cancelled":
@@ -48,14 +54,16 @@ class Job:
             json.dumps(result, allow_nan=False)
             with self.lock:
                 if self.state["status"] != "cancelled":
+                    self.state.pop("partial",None)
                     self.state.update(status="done", progress="Готово", result=result)
         except Cancelled:
             pass
         except Exception as exc:
+            from .network import reason,SourceError
             message = (
                 str(exc)
-                if isinstance(exc, Problem)
-                else "Проверь доступность источника, полноту данных и повтори запрос."
+                if isinstance(exc, (Problem,SourceError))
+                else self.state["progress"]+" · "+reason(exc)+". Проверь доступность источника и повтори запрос."
             )
             with self.lock:
                 if self.state["status"] != "cancelled":

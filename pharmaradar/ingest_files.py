@@ -62,6 +62,15 @@ def copy(source, target, limit, job, stage, offset=0):
 
 
 def download(store, url, job, limit):
+    from .network import retry, reason
+    from http.client import HTTPException
+    try:
+        return retry(lambda: download_once(store,url,job,limit),job.progress,urlsplit(url).hostname)
+    except (OSError,HTTPException) as exc:
+        raise Problem(urlsplit(url).hostname+" · "+reason(exc)) from None
+
+
+def download_once(store, url, job, limit):
     """Resume only with a strong validator. Never splice two different releases."""
     cache = store.home / "ingest-cache"
     cache.mkdir(exist_ok=True)

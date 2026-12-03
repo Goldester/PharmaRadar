@@ -63,6 +63,7 @@ def history_root(base):
 
 
 def state(store):
+    from . import normalizer
     base = root(store)
     p = paths(base)
     folder = store.active()
@@ -117,6 +118,10 @@ def state(store):
         bundled_date=bundled.get("score_date"),
         data_series=active.get("data_series"),
         pending=active.get("overlay", {}).get("pending", 0),
+        pending_studies=active.get("overlay", {}).get("pending_studies",0),
+        normalizer=normalizer.state(store),
+        runtime=active.get("overlay", {}).get("runtime"),
+        identity_audit=active.get("overlay", {}).get("identity_audit",{}),
         can_train=can_train,
         reason=" ".join(missing),
         available=available,
@@ -278,12 +283,14 @@ def stop_worker(process):
 
 def run(store, op, job):
     kind = op.kind
-    direct = op.source in {"ctgov-direct", "ctgov-mira"}
+    direct = op.source in {"ctgov-direct", "ctgov-mira", "ctgov-local"}
     if op.use_ct and direct:
         raise Problem("Выбери один источник обновления.")
     if (direct or op.use_ct) and (kind != "update" or not op.consent):
         raise Problem("Подтверди условия ClinicalTrials.gov для сетевого обновления.")
     cfg = state(store)
+    if op.source=="ctgov-local" and cfg["data_series"]!="ctgov-direct-v2":
+        raise Problem("Нужен прямой локальный срез ClinicalTrials.gov.")
     if op.source == "ctgov-mira" and not cfg["can_extend"]:
         raise Problem("Сначала подключи проверенную локальную среду MIRA.")
     if not cfg[

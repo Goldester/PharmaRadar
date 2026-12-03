@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
-import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem } from "./shared"
+import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
 import { Progress, original, useJob } from "./jobs"
 import type { Obj } from "./types"
@@ -27,6 +27,29 @@ export function Warnings({ report }: { report: Obj }) {
       </Fold>
     </div>
   ) : null
+}
+
+function Prices({data}:{data:Obj}) {
+  const [page,setPage]=useState(0)
+  const [term,setTerm]=useState("")
+  const observations=array(data.observations ?? data.rows).map(object)
+  const rows=observations.filter(x=>[x.brand,x.registration,x.decision,x.presentation].join(" ").toLowerCase().includes(term.toLowerCase()))
+  if(!observations.length)return null
+  return <>
+    <p className="caption my-2">Номеров в выдаче · {str(data.registry_numbers, String(array(data.rows).length))}. Разные версии под одним номером · {str(data.conflicting_versions,"0")}. Для них автоматический выбор цены выключен.</p>
+    <input className="input w-full" aria-label="Поиск по ценам" placeholder="Бренд, дозировка, номер РУ или решение" value={term} onChange={e=>{setPage(0);setTerm(e.target.value)}}/>
+    {rows.slice(page*12,page*12+12).map((x,i)=><div className="line" key={i}>
+      <div className="between"><strong>{str(x.brand)}</strong><strong>{str(x.ceiling_raw)} ₽</strong></div>
+      <p>{str(x.presentation)}</p>
+      <p className="caption">{str(x.status_label)} · {str(x.effective_raw)} · РУ {str(x.registration)} · {str(x.decision)}</p>
+      <External url={str(x.registry_url)}>Запись {str(x.registry_id)}</External>
+    </div>)}
+    <div className="actions my-2">
+      <button className="btn" disabled={!page} onClick={()=>setPage(page-1)}>Назад</button>
+      <span>{Math.min(rows.length,page*12+1)}–{Math.min(rows.length,(page+1)*12)} из {rows.length}</span>
+      <button className="btn" disabled={rows.length<=(page+1)*12} onClick={()=>setPage(page+1)}>Далее</button>
+    </div>
+  </>
 }
 
 function Draft({
@@ -76,6 +99,20 @@ function Draft({
         </>
       )}
       <Evidence label="Идентификация и синонимы" value={r.identity_resolution} open={choice} />
+      {!!identity.molecule_id && <p className="caption">Каталог · {str(identity.catalog)} · {str(identity.molecule_id)} · протоколов {array(identity.local_studies).length}</p>}
+      {identity.russian_inn_basis==="transliteration_search_only" && <p className="caption">Русское написание для поиска предположительное. Совпадение с российским МНН не подтверждено.</p>}
+      {typeof identity.reason==="string" && <p>{identity.reason}</p>}
+      {!!r.library && <Evidence label="Связанные записи локальной библиотеки" value={r.library}/>}
+      {!!r.access && <Evidence label="Круг добра · проверка перечней" value={r.access}/>}
+      {!!r.sources && <Evidence label="Запросы, даты и ошибки источников" value={r.sources}/>}
+      {array(r.russian_market_evidence).map(object).map((m,i)=>{
+        const prices=object(object(m.result).price_registry)
+        return <details className="line" key={i}><summary>{m.role==="target" ? "Вещество" : "Препарат сравнения"} · {str(m.query)} · строк цен {str(prices.observed ?? array(prices.rows).length)}</summary>
+          <p className="caption">{str(prices.reason || prices.error,"Реестр предельных цен без НДС. Сопоставление формы и упаковки требует проверки.")}</p>
+          <Prices data={prices}/>
+          <Evidence label="Квитанции, привязка к ГРЛС и импортированные страницы" value={m}/>
+        </details>
+      })}
       {!choice && !row && (
         <p className="notice">
           В проверенных записях нет протокола, подходящего для досье. Проверь охват поиска и ошибки источников.
@@ -99,6 +136,7 @@ function Draft({
             ) : (
               <>
                 <Evidence label="Когорта и клинические данные" value={row.discovery} />
+                <Evidence label="Разделы локальной карты терапии" value={row.local_therapy_maps}/>
                 <Fold label="Терапевтические альтернативы">
                   <p className="caption my-2">
                     Роли относятся к конкретной когорте. Совпадение показания или регистрация не подтверждают
@@ -331,7 +369,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 nct = String(data.get("nct") || "").trim()
               draft.submit(q, {
                 kind: "commercial",
-                query: q,
+                  query: params().mid || q,
                 live: data.has("live"),
                 indication: indication || undefined,
                 nct: nct || undefined,
@@ -347,7 +385,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 placeholder="МНН, название, код или ChEMBL ID"
                 required
                 value={params().q || ""}
-                onChange={(e) => update({ q: e.target.value })}
+                onChange={(e) => update({ q: e.target.value,mid:"" })}
               />
               <button className="btn primary" disabled={draft.busy || !params().q?.trim()}>
                 Собрать досье
@@ -378,7 +416,13 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             </details>
           </form>
           <Progress state={draft}>
-            {(r, id) => <Draft key={id} r={r} id={id} disabled={busy || review.busy} prepare={prepare} />}
+            {(r, id) => <>
+              <Draft key={id} r={r} id={id} disabled={busy || review.busy} prepare={prepare}/>
+              {array(r.sources).some(x=>!!object(x).error) && <button className="btn my-3" disabled={busy} type="button"
+                onClick={()=>draft.submit(str(r.molecule), {kind:"commercial",query:object(r.identity_resolution).query,
+                    indication:r.requested_indication,nct:r.requested_nct,live:true,operation:"retry-missing"})}>
+                Повторить неудавшиеся сетевые запросы</button>}
+            </>}
           </Progress>
           <Progress state={review}>
             {(_, id) => (

@@ -62,6 +62,7 @@ def add(db, studies, molecules):
             posted=status.get("studyFirstPostDateStruct", {}).get("date", ""),
             url="https://clinicaltrials.gov/study/" + nct,
             record={
+                "arms": arms,
                 "last_update_posted_date": status.get("lastUpdatePostDateStruct", {}).get("date"),
                 "results_first_posted_date": status.get("resultsFirstPostDateStruct", {}).get("date"),
                 "hasResults": item.get("hasResults"),
@@ -72,7 +73,7 @@ def add(db, studies, molecules):
 
 FIELDS = (
     "NCTId,BriefTitle,OverallStatus,StudyFirstPostDate,LastUpdatePostDate,ResultsFirstPostDate,"
-    "Phase,LeadSponsorName,Condition,InterventionName,InterventionType,InterventionArmGroupLabel,"
+    "Phase,LeadSponsorName,Condition,InterventionName,InterventionType,InterventionOtherName,InterventionDescription,InterventionArmGroupLabel,"
     "ArmGroupLabel,ArmGroupType,HasResults"
 )
 API = "https://clinicaltrials.gov/api/v2/"
@@ -133,6 +134,8 @@ def aggregate(db, previous, fresh, job, references):
         name = fresh[mid]["name"] if mid in fresh else previous[mid]
         phase = max((levels[p] for p in phases if p in levels), default=None)
         card = dict(identity)
+        if "v2" in fresh.get(mid,{}):
+            card=fresh[mid]["v2"]
         if name in references:
             card["name_reference"] = references[name]
         catalog.insert_molecule(db, mid, name, phase, count, sponsors, conditions, card)
@@ -252,6 +255,10 @@ def refresh(store, query, job, *, incremental=False, resume=True):
                 raise Problem("В ответе нет лекарственных вмешательств. База осталась прежней.")
             if not parent:
                 references = name_references(store, {r["name"] for r in molecules.values()}, stamp, job)
+            from . import modelpack,analysis
+            if analysis.shap_available() and stamp[:10]>=modelpack.manifest()["score_date"]:
+                from .full_identity import sample
+                sample(store,db,molecules,Path(work),stamp[:10],job.progress)
             aggregate(db, old_names, molecules, job, references)
             count = db.execute("SELECT count(*) FROM study").fetchone()[0]
             db.commit()
