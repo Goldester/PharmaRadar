@@ -1,5 +1,6 @@
 export interface Model {
   data_series?: string
+  overlay?: { pending?: number; warning?: string; source_timestamp?: string; encoder_date?: string; extended?: boolean }
   model_id: string
   target: string
   title: string

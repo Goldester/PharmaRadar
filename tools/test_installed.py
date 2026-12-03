@@ -56,6 +56,7 @@ def exercise(python, home, backup):
         assert not call("status")["active"]
         assert not call("status")["reviewed_index"]
         assert not call("models")
+        assert len(call("engine")["available"]) == 11
         assert len(call("sources")) >= 35
         print("Isolated application and UI ready", flush=True)
         if backup:

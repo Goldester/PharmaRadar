@@ -314,6 +314,22 @@ def create_app(home=None, bundle=None):
 
         return state(store)
 
+    @app.get(API + "/engine/pending")
+    def pending_mira():
+        from fastapi.responses import JSONResponse
+
+        with catalog.read(active()) as db:
+            rows = db.execute(
+                "SELECT id, json_extract(data,'$.record.awaiting_mira') AS names "
+                "FROM study WHERE names IS NOT NULL ORDER BY id"
+            )
+            import json
+
+            items = [{"nct_id": r[0], "names": json.loads(r[1])} for r in rows]
+        return JSONResponse(
+            items, headers={"Content-Disposition": 'attachment; filename="awaiting-mira.json"'}
+        )
+
     @app.post(API + "/engine/setup")
     async def connect():
         from .setup import connect

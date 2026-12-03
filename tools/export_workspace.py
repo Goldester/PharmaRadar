@@ -5,8 +5,13 @@ import argparse
 import json
 import re
 import shutil
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT))
+from pharmaradar import modelpack
+
 MODULES = {
     "pharmaradar": "__main__ api catalog analysis credentials ct_delta engine ingest ingest_files inspector jobs lineage packages pipeline projection refresh scoring september setup supplement training transfer",
     "radar": "guideline_discovery icd_reference ru_access ru_guideline_discovery ru_guideline_extract ru_pdf_identity ru_registration therapy_discovery therapy_map",
@@ -33,6 +38,18 @@ FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitigno
 
 def files():
     yield from ((Path(p), Path(p)) for p in FIXED.split())
+    for name in (
+        "tools/compile_v2.py",
+        "radar/catalog/catalog_identity.py",
+        "pharmaradar/modelpack.py",
+        "pharmaradar/portable.py",
+        "pharmaradar/live_registry.py",
+    ):
+        yield Path(name), Path(name)
+    spec = modelpack.manifest(verify=True)
+    for name in ["manifest.json", *spec["files"]]:
+        p = Path("pharmaradar/v2") / name
+        yield p, p
     for pkg, names in MODULES.items():
         for name in ["__init__", *names.split()]:
             p = Path(pkg) / (name + ".py")
@@ -67,7 +84,8 @@ def stage(out):
     paths = list(files())
     for src, _ in paths:
         path = ROOT / src
-        if path.resolve() != path or not path.is_file() or path.stat().st_size > 5 * 1024**2:
+        limit = 20 if src.as_posix() == "pharmaradar/v2/encoder.json.gz" else 5
+        if path.resolve() != path or not path.is_file() or path.stat().st_size > limit * 1024**2:
             raise ValueError("Missing or unexpected input: " + str(src))
     out.mkdir(parents=True, exist_ok=False)
     for src, dst in paths:

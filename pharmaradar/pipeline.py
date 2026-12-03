@@ -180,7 +180,7 @@ def prior(history, folder, day, emit):
     return pl.concat(maxima), pl.concat(kinds), cohort
 
 
-def normalize(p, cache, raw, alias, day, emit):
+def normalize(p, cache, raw, alias, day, emit, quoted=None):
     # Do the expensive supplementary mapping before opening the identity DB.
     # A Spark heap, CUDA and the historical dictionaries need not coexist.
     from .supplement import decisions
@@ -191,6 +191,8 @@ def normalize(p, cache, raw, alias, day, emit):
         raise Problem("Квитанция исторических написаний не совпала.")
     known = pl.read_parquet(known_names, columns=["raw", "label"])
     names = set()
+    if quoted:
+        names.update(quoted.values())
     for file in (raw / "arms.parquet", alias):
         names.update(pl.read_parquet(file, columns=["name"])["name"].drop_nulls().unique().to_list())
     missing = {s: s.lower() for s in names - set(known["raw"]) if s and s.strip()}
@@ -209,6 +211,8 @@ def normalize(p, cache, raw, alias, day, emit):
     ids.use_registry_date(day)
     studies = pl.read_parquet(raw / "studies.parquet")
     arms = pl.read_parquet(raw / "arms.parquet")
+    if quoted:
+        arms = arms.with_columns(pl.col("name").replace(quoted))
     aliases = pl.read_parquet(alias)
     if ids.provenance["receipt"]["engine"] != reference["engine"]:
         raise Problem("Разные поколения MIRA.")
@@ -402,7 +406,14 @@ def execute(store, base, previous, stage, kind, keys, auto, emit, use_ct=False):
     folder = stage / "workspace"
     if kind == "update":
         folder.mkdir()
-        info = update(store, base, previous, folder, emit, use_ct)
+        if use_ct in ("ctgov-direct", "ctgov-mira"):
+            from .portable import build
+
+            info = build(store, base, previous, folder, emit, auto, extend=use_ct == "ctgov-mira")
+            if "unchanged" in info:
+                return info
+        else:
+            info = update(store, base, previous, folder, emit, use_ct)
     else:
         old = load(previous / "installed.json")
         verify_input(previous, old)
@@ -414,7 +425,12 @@ def execute(store, base, previous, stage, kind, keys, auto, emit, use_ct=False):
             bound["pipeline"] = scoring.fingerprint(
                 [info["pipeline"], info["data_series"], info["overlay"]["adapter_sha256"]]
             )
-        info["models"] = scoring.score(base, folder, bound, keys, emit)
+        from .modelpack import inference_weights
+
+        runtime = inference_weights(base, stage, folder, info, keys)
+        if info.get("overlay", {}).get("encoder"):
+            bound["pipeline"] = scoring.fingerprint([bound["pipeline"], info["overlay"]["encoder"]])
+        info["models"] = scoring.score(runtime, folder, bound, keys, emit)
         if info.get("overlay"):
             from .catalog import models, dump
 

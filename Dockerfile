@@ -3,7 +3,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PHARMARADAR_HOME=/workspace
 WORKDIR /app
 COPY . .
 RUN test -f pharmaradar/static/THIRD_PARTY_NOTICES.txt \
-    && python -m pip install --no-cache-dir . \
+    && apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && python -m pip install --no-cache-dir '.[explain]' \
     && python tools/python_notices.py /app/PYTHON_NOTICES.txt \
     && mkdir /workspace && chown 10001:10001 /workspace
 USER 10001:10001

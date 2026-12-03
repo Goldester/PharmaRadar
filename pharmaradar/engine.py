@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 from .analysis import shap_available
-from . import catalog
+from . import catalog, modelpack
 from .packages import Problem, digest
 from .training import TITLES, load
 
@@ -71,6 +71,14 @@ def state(store):
     capable = shap_available()
     dates = sorted(archive_paths(store, base))
     available = [k for k, v in weights(base).items() if (v / "validated.json").is_file()]
+    try:
+        bundled = modelpack.manifest()
+        pack_error = ""
+    except (Problem, OSError) as exc:
+        bundled = {}
+        pack_error = str(exc) if isinstance(exc, Problem) else "Пакет весов недоступен."
+    if bundled and active.get("cohort", bundled["cohort"]) == bundled["cohort"]:
+        available = list(TITLES)
     has_archive = bool(dates)
     has_history = (history_root(base) / "panel/cohort.json").is_file()
     assets = (
@@ -91,14 +99,10 @@ def state(store):
     missing = []
     if not capable:
         missing.append("Нужно дополнение explain для CatBoost.")
-    if not has_input:
-        missing.append("Для пересчёта нужен полный локальный срез V2. Выборка ClinicalTrials.gov неполна.")
+    if pack_error:
+        missing.append(pack_error)
     if not available and not active.get("models"):
         missing.append("Нет проверенных весов V2.")
-    if not assets:
-        missing.append("Для нормализации нужны локальные ресурсы MIRA и закреплённый каталог.")
-    if not has_archive:
-        missing.append("Для обновления импортируй полный архив AACT.")
     return dict(
         root=str(base),
         targets=[
@@ -107,10 +111,16 @@ def state(store):
         ],
         ready=capable and has_input and bool(available or active.get("models")),
         can_update=capable and assets and has_archive and (has_history or has_input),
+        can_direct=capable and bool(bundled),
+        can_extend=capable and bool(bundled) and assets and p["mira_python"].is_file(),
+        extended=active.get("overlay", {}).get("extended", False),
+        bundled_date=bundled.get("score_date"),
+        data_series=active.get("data_series"),
+        pending=active.get("overlay", {}).get("pending", 0),
         can_train=can_train,
         reason=" ".join(missing),
         available=available,
-        auto_score=auto.exists() and auto.read_text() == "1",
+        auto_score=auto.read_text() == "1" if auto.exists() else not assets,
         data_date=active.get("score_date"),
         latest_archive=dates[-1] if dates else None,
     )
@@ -123,7 +133,12 @@ def validation(store, model_id):
         raise LookupError
     key = model["artifact"]
     base = root(store)
-    candidates = [weights(base)[key], base / "models" / key, *base.glob(f"fit-*/models/{key}")]
+    candidates = [
+        weights(base)[key],
+        base / "models" / key,
+        *base.glob(f"fit-*/models/{key}"),
+        modelpack.ROOT / key,
+    ]
     for folder in candidates:
         if (folder / "validated.json").is_file():
             valid = load(folder / "validated.json")
@@ -138,7 +153,7 @@ def validation(store, model_id):
         return dict(
             available=False, reason="Локальной проверки именно этих весов нет.", folds=[], comparison=None
         )
-    result = base / "results.json"
+    result = (modelpack.ROOT if folder.parent == modelpack.ROOT else base) / "results.json"
     old = load(result).get("models", {}).get(key, {}) if result.exists() else {}
     comparison = None
     if (
@@ -263,10 +278,17 @@ def stop_worker(process):
 
 def run(store, op, job):
     kind = op.kind
-    if op.use_ct and (kind != "update" or not op.consent):
+    direct = op.source in {"ctgov-direct", "ctgov-mira"}
+    if op.use_ct and direct:
+        raise Problem("Выбери один источник обновления.")
+    if (direct or op.use_ct) and (kind != "update" or not op.consent):
         raise Problem("Подтверди условия ClinicalTrials.gov для сетевого обновления.")
     cfg = state(store)
-    if not cfg[{"update": "can_update", "score": "ready", "train": "can_train"}[kind]]:
+    if op.source == "ctgov-mira" and not cfg["can_extend"]:
+        raise Problem("Сначала подключи проверенную локальную среду MIRA.")
+    if not cfg[
+        {"update": "can_direct" if direct else "can_update", "score": "ready", "train": "can_train"}[kind]
+    ]:
         raise Problem(cfg["reason"] or "Нужен полный исторический корпус.")
     keys = op.targets or list(TITLES)
     if not set(keys) <= TITLES.keys() or len(set(keys)) != len(keys):
@@ -281,7 +303,17 @@ def run(store, op, job):
         parent, child = ctx.Pipe(duplex=False)
         process = ctx.Process(
             target=worker,
-            args=(child, kind, base, store.home, store.active(), stage, keys, cfg["auto_score"], op.use_ct),
+            args=(
+                child,
+                kind,
+                base,
+                store.home,
+                store.active(),
+                stage,
+                keys,
+                cfg["auto_score"],
+                op.source if direct else op.use_ct,
+            ),
         )
         process.start()
         child.close()
@@ -313,6 +345,8 @@ def run(store, op, job):
             tmp.write_text(catalog.dump(mapping), encoding="utf8")
             job.commit(lambda: tmp.replace(base / "weights.json"))
             return dict(generation=name, models=data)
+        if "unchanged" in data:
+            return {"version": data["unchanged"], "message": "Реестр не изменился. Текущая версия сохранена."}
         folder = stage / "workspace"
         now = datetime.now(timezone.utc)
         files = {p.name: dict(sha256=digest(p), bytes=p.stat().st_size) for p in folder.iterdir()}
@@ -321,7 +355,12 @@ def run(store, op, job):
             schema=catalog.SCHEMA,
             normalizer_version=2,
             created=now.isoformat(),
-            sources=["ClinicalTrials.gov / AACT", "MIRA 26.09 + V2"],
+            sources=[
+                "ClinicalTrials.gov"
+                if data.get("data_series") == "ctgov-direct-v2"
+                else "ClinicalTrials.gov / AACT",
+                "MIRA 26.09 + V2",
+            ],
             license="Личные исследовательские данные. Действуют условия первоисточников.",
             bytes=0,
             files=files,

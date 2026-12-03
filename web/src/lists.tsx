@@ -44,6 +44,8 @@ export function Flags({ model: m }: { model: Model }) {
   return (
     <>
       {m.data_series === "ctgov-overlay-v1" && <span className="badge warn">Экспериментальные данные</span>}
+      {m.data_series === "ctgov-direct-v2" && <span className="badge">ClinicalTrials.gov</span>}
+      {!!m.overlay?.pending && <span className="badge warn">Ожидают MIRA · {number(m.overlay.pending)}</span>}
       {m.risk ? (
         <span className="badge danger">
           <TriangleAlert size={13} />
@@ -74,6 +76,7 @@ export function Passport({ m }: { m: Model }) {
           "Как читать балл": m.score_interpretation,
         }}
       />
+      {m.overlay?.warning && <p className="notice my-2">{m.overlay.warning}</p>}
       <ValidationDetails id={m.model_id} />
       {m.model_sha256 && (
         <details>
@@ -158,7 +161,7 @@ function Snapshot({ m }: { m: Model }) {
           {choices.map((v) => (
             <option key={v.version} value={v.version}>
               {date(v.version === state.data?.active ? m.score_date : v.score_date)} ·{" "}
-              {v.data_series === "ctgov-overlay-v1" ? "эксп. · " : ""}
+              {v.data_series === "ctgov-overlay-v1" ? "эксп. · " : v.data_series === "ctgov-direct-v2" ? "CT.gov · " : ""}
               {v.version}
             </option>
           ))}

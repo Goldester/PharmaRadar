@@ -253,6 +253,12 @@ interface EngineState {
   targets: { key: string; title: string }[]
   ready: boolean
   can_update: boolean
+  can_direct: boolean
+  can_extend: boolean
+  extended: boolean
+  bundled_date: string | null
+  data_series?: string
+  pending: number
   can_train: boolean
   reason: string
   auto_score: boolean
@@ -262,9 +268,14 @@ interface EngineState {
   latest_archive: string | null
 }
 export function Engine() {
-  const [useCT, setUseCT] = useState(false)
+  const [choice, choose] = useState<string>()
   const [consent, setConsent] = useState(false)
   const state = useData<EngineState>("engine")
+  const source = choice ?? (state.data?.extended && state.data?.can_extend ? "ctgov-mira"
+    : state.data?.data_series === "ctgov-overlay-v1" ? "ct"
+    : state.data?.can_update && !state.data?.data_series ? "aact" : "ctgov-direct")
+  const direct = source.startsWith("ctgov-")
+  const online = source !== "aact"
   const [selected, setTargets] = useState<string[]>([])
   const [confirm, setConfirm] = useState(false)
   const [connecting, setConnecting] = useState(false)
@@ -292,8 +303,9 @@ export function Engine() {
       kind,
       query: "",
       targets: kind === "update" ? [] : selected,
-      use_ct: kind === "update" && useCT,
-      consent: kind === "update" && consent && useCT,
+      source: kind === "update" && direct ? source : "",
+      use_ct: kind === "update" && source === "ct",
+      consent: kind === "update" && consent && online,
     })
   }
   async function preference(v: boolean) {
@@ -312,19 +324,28 @@ export function Engine() {
         {(s) => (
           <>
             <p className="muted mt-2">
-              Для рейтингов нужен полный срез AACT, обработанный MIRA и V2. Обновление данных, применение весов
-              CatBoost и обучение запускаются отдельно.
+              Для первого рейтинга подтверди условия ClinicalTrials.gov и нажми «Обновить данные».
+              Исследования сохранятся на этом устройстве. Все 11 моделей CatBoost уже обучены.
             </p>
             <Facts
               entries={{
-                "Папка моделей": <code>{s.root}</code>,
+                "Готовые модели V2": s.available.length + " из " + s.targets.length,
                 "Дата активного среза": s.data_date ? date(s.data_date) : "Нет данных",
-                "Последний архив AACT": s.latest_archive ? date(s.latest_archive) : "Не найден",
+                "Сохранённые решения MIRA на": s.bundled_date ? date(s.bundled_date) : "Нет данных",
               }}
             />
             {s.reason && <p className="notice my-2">{s.reason}</p>}
+            {!!s.pending && (
+              <p className="notice warn my-2">
+                {number(s.pending)} написаний ожидают решения MIRA. Эти вмешательства пока исключены.
+                Подключи локальную MIRA или обнови комплект решений.
+                <a className="inline-link" download href={api + "engine/pending"}>Скачать список с NCT</a>
+              </p>
+            )}
             <details className="mt-2">
-              <summary>Подключить ранее собранный корпус MIRA + V2</summary>
+              <summary>Локальная MIRA и архивы для переобучения</summary>
+              <Facts entries={{"Папка личных моделей": <code>{s.root}</code>,
+                "Последний архив AACT": s.latest_archive ? date(s.latest_archive) : "Не подключён"}} />
               <p className="caption mb-3">
                 Выбирай только доверенную исследовательскую копию. При работе могут запускаться программы из неё.
                 Подтверждение доверия появится в системном диалоге.
@@ -348,23 +369,37 @@ export function Engine() {
               <select
                 className="input"
                 disabled={task.busy}
-                value={useCT ? "ct" : "aact"}
+                value={source}
                 onChange={(e) => {
-                  setUseCT(e.target.value === "ct")
+                  choose(e.target.value)
                   setConsent(false)
                 }}
               >
+                <option value="ctgov-direct">ClinicalTrials.gov · без архивов</option>
+                {s.can_extend && <option value="ctgov-mira">ClinicalTrials.gov · запустить локальную MIRA</option>}
                 <option value="aact">Локальный архив AACT</option>
                 <option value="ct">AACT и изменения ClinicalTrials.gov</option>
               </select>
             </label>
-            {useCT && (
+            {!direct && !s.can_update && (
+              <p className="caption">Для этого источника нужны архив AACT и подключённый корпус MIRA + V2.</p>
+            )}
+            {online && (
               <div className="my-3">
+                {direct ? (
+                  <p className="caption">
+                    Первая загрузка — около 110 МБ в сжатом виде. Оставь 3 ГиБ свободными.
+                    Затем загружаются изменения. Раз в 90 дней при обновлении выполняется полная сверка.
+                    {source === "ctgov-mira" ? " Будет запущена подключённая MIRA."
+                      : " Вмешательства с неизвестными MIRA написаниями останутся на проверке."}
+                  </p>
+                ) : (
                 <p className="notice warn">
                   Экспериментальное обновление полного среза AACT запросит изменения в ClinicalTrials.gov (около
                   0,1–0,2 ГБ) и запустит локальную MIRA. При несовместимости данных обновление будет отклонено.
                   Новые рейтинги образуют отдельную пробную серию.
                 </p>
+                )}
                 <label className="row mt-3">
                   <input
                     type="checkbox"
@@ -415,8 +450,8 @@ export function Engine() {
             </details>
             <div className="actions my-3">
               <button
-                className="btn"
-                disabled={!s.can_update || task.busy || (useCT && !consent)}
+                className="btn primary"
+                disabled={!(direct ? s.can_direct : s.can_update) || task.busy || (online && !consent)}
                 onClick={() => run("update")}
               >
                 <RefreshCw size={16} />
@@ -431,6 +466,7 @@ export function Engine() {
                 {labels.train}
               </button>
             </div>
+            {!s.can_train && <p className="caption">24 исторических среза нужны только для переобучения.</p>}
             {confirm && (
               <Dialog title="Переобучение с проверкой" close={() => setConfirm(false)}>
                 <p className="notice warn">
@@ -452,7 +488,13 @@ export function Engine() {
           </>
         )}
       </Result>
-      <Progress state={task}>{(r) => <Tree value={r} />}</Progress>
+      <Progress state={task}>{(r) => (
+        <div>
+          {typeof r.message === "string" && <p>{r.message}</p>}
+          {!!r.version && <a className="inline-link" href="#radar">К рейтингам</a>}
+          <details><summary>Отчёт об операции</summary><Tree value={r} /></details>
+        </div>
+      )}</Progress>
     </section>
   )
 }

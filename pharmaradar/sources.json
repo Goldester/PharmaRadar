@@ -19,7 +19,7 @@
     "url": "https://aact.ctti-clinicaltrials.org/snapshots",
     "terms_url": "https://aact.ctti-clinicaltrials.org/",
     "access": "Снимки и SQL через личный аккаунт CTTI",
-    "coverage": "Датированные копии ClinicalTrials.gov и добавленные поля AACT. Модели используют 24 снимка.",
+    "coverage": "Датированные копии ClinicalTrials.gov и добавленные поля AACT. 24 снимка нужны для обучения. Рейтинги можно обновлять через ClinicalTrials.gov без доступа к AACT.",
     "redistribution": "Указывать CTTI, AACT и ClinicalTrials.gov. Отдельное разрешение на зеркало исторических снимков не установлено.",
     "commercial": "Проверять условия ClinicalTrials.gov и права на добавленные данные.",
     "checked_at": "2026-12-03",

@@ -48,6 +48,12 @@ JSON = {
 
 
 def check(source, wheel):
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    from pharmaradar import modelpack
+
+    spec = modelpack.manifest(source / "pharmaradar/v2", verify=True)
+    release = {"pharmaradar/v2/" + k for k in ["manifest.json", *spec["files"]]}
     expected = set()
     files = 0
     for file in source.rglob("*"):
@@ -58,8 +64,9 @@ def check(source, wheel):
         if (
             file.is_symlink()
             or FORBIDDEN.intersection(rel.parts)
-            or file.suffix in SUFFIXES
-            or (file.suffix == ".json" and name not in JSON)
+            or (name.startswith("pharmaradar/v2/") and name not in release)
+            or (file.suffix in SUFFIXES and name not in release)
+            or (file.suffix == ".json" and name not in JSON and name not in release)
             or (file.suffix == ".html" and name not in {"web/index.html", "pharmaradar/static/index.html"})
         ):
             raise ValueError("Unexpected data or file in source")

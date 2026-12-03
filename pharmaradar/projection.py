@@ -10,13 +10,19 @@ from . import catalog
 from .packages import digest
 
 
-def project(folder, raw, archive, links, maximum, day, paths, emit):
-    with ZipFile(archive) as z:
-        titles = dict(extract.table(z, "studies", "brief_title").iter_rows())
+def project(folder, raw, archive, links, maximum, day, paths, emit, pending=None):
+    needs_review = defaultdict(list)
+    if pending is not None:
+        for nct, name in pending.iter_rows():
+            needs_review[nct].append(name)
+    titles = {}
+    if archive:
+        with ZipFile(archive) as z:
+            titles = dict(extract.table(z, "studies", "brief_title").iter_rows())
     origin = "AACT"
     if (raw / "titles.parquet").is_file():
         titles.update(pl.read_parquet(raw / "titles.parquet").select("nct_id", "brief_title").iter_rows())
-        origin = "ClinicalTrials.gov + AACT"
+        origin = "ClinicalTrials.gov + AACT" if archive else "ClinicalTrials.gov"
     emit("Индексирую протоколы и доказательства идентификации")
     names, by_trial = {}, defaultdict(list)
     aliases = defaultdict(dict)
@@ -72,6 +78,8 @@ def project(folder, raw, archive, links, maximum, day, paths, emit):
                     summary[mid][2].update(conditions)
             if nct in transitions:
                 rec["identity_v2"] = transitions[nct]
+            if nct in needs_review:
+                rec["awaiting_mira"] = needs_review[nct]
             catalog.insert_study(
                 db,
                 dict(

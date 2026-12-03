@@ -6,6 +6,8 @@
 *.sqlite*
 *.zip
 *.cbm
+!pharmaradar/v2/*/model.cbm
+!pharmaradar/v2/phase_up_24m/molecule_phase_24m.cbm
 *.parquet
 .venv/
 node_modules/

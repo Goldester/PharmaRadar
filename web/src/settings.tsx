@@ -261,11 +261,12 @@ export function Packages({ s }: { s: Status }) {
         />
       )}
       <InitialSources />
+      <Engine />
       <Progress state={state} />
       <h2 className="mt-5">Свежая выборка ClinicalTrials.gov</h2>
       <p className="muted mt-2 mb-4">
         Быстрый старт без ключа. Сервер запросит до 1 000 записей (примерно 1–10 МБ) и создаст отдельный срез без
-        рейтингов. Оставь 200 МБ свободного места. Для рейтингов нужен полный корпус AACT.
+        рейтингов. Оставь 200 МБ свободного места. Для расчёта рейтингов используй «Обновить данные» выше.
       </p>
       <form
         className="actions mb-4"
@@ -294,12 +295,11 @@ export function Packages({ s }: { s: Status }) {
           placeholder="Поисковый запрос (необязательно)"
           maxLength={200}
         />
-        <button className={"btn " + (!s.active ? "primary" : "")} disabled={state.busy}>
+        <button className="btn" disabled={state.busy}>
           <Download size={16} />
           Получить выборку
         </button>
       </form>
-      <Engine />
       {!!s.packages.length && (
         <>
           <h2 className="mt-5">Локальные версии</h2>
@@ -352,7 +352,7 @@ export function Settings({
                 </details>
               ))
             ) : (
-              <Empty>В этом пакете нет рейтингов.</Empty>
+              <><Empty>Для этой базы рейтинги ещё не рассчитаны.</Empty><Engine /></>
             )
           }
         </Result>

@@ -13,7 +13,6 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 from zipfile import ZipFile
 
-from platformdirs import user_data_path
 from . import catalog
 
 ROOT = Path(__file__).parent
@@ -36,6 +35,8 @@ def check(path, expected):
 
 class Store:
     def __init__(self, home=None, bundle=None):
+        from platformdirs import user_data_path
+
         self.home = Path(
             home or os.getenv("PHARMARADAR_HOME") or user_data_path("PharmaRadar", appauthor=False)
         ).resolve()

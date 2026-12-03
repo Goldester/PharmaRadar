@@ -6,7 +6,10 @@ import type { Status } from "../src/settings"
 test("CT.gov overlay needs separate opt-in and resets consent", async ({ page }) => {
   await page.goto("/#settings")
   const source = page.getByRole("combobox", { name: "Источник обновления" })
-  await expect(source).toHaveValue("aact")
+  await source.selectOption("ctgov-direct")
+  await expect(page.getByRole("button", { name: "Обновить данные" })).toBeDisabled()
+  await page.getByRole("checkbox", { name: /условия ClinicalTrials.gov/ }).check()
+  await expect(page.getByRole("button", { name: "Обновить данные" })).toBeEnabled()
   await source.selectOption("ct")
   await expect(page.getByText(/отдельную пробную серию/)).toBeVisible()
   await expect(page.getByRole("button", { name: "Обновить данные" })).toBeDisabled()

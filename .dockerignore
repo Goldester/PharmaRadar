@@ -25,3 +25,11 @@
 **/*.parquet
 **/*.csv
 **/*.pdf
+!pharmaradar/v2/manifest.json
+!pharmaradar/v2/results.json
+!pharmaradar/v2/encoder.json.gz
+!pharmaradar/v2/*/model.json
+!pharmaradar/v2/*/validated.json
+!pharmaradar/v2/*/metrics.json
+!pharmaradar/v2/*/model.cbm
+!pharmaradar/v2/phase_up_24m/molecule_phase_24m.cbm
