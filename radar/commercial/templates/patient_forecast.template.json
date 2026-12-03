@@ -1,0 +1,57 @@
+{
+  "kind": "chronic",
+  "inputs": {
+    "base_year": {
+      "value": null,
+      "status": "missing"
+    },
+    "horizon_years": {
+      "value": null,
+      "status": "missing"
+    },
+    "existing_eligible": {
+      "value": null,
+      "status": "missing"
+    },
+    "new_eligible_annual": {
+      "value": null,
+      "status": "missing"
+    },
+    "access_fraction": {
+      "value": null,
+      "status": "missing"
+    },
+    "share_fraction": {
+      "value": null,
+      "status": "missing"
+    },
+    "units_per_month": {
+      "value": null,
+      "status": "missing"
+    },
+    "duration_months": {
+      "value": null,
+      "status": "missing"
+    },
+    "net_price_per_unit": {
+      "value": null,
+      "status": "missing"
+    },
+    "monthly_discontinuation_fraction": {
+      "value": null,
+      "status": "missing"
+    },
+    "variable_cost_per_unit": {
+      "value": null,
+      "status": "missing"
+    },
+    "royalty_fraction": {
+      "value": null,
+      "status": "missing"
+    },
+    "fixed_annual_cost": {
+      "value": null,
+      "status": "missing"
+    }
+  }
+}

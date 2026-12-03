@@ -1,0 +1,51 @@
+PharmaRadar v0.1
+
+Уведомления для локальной поставки
+
+Веб-клиент включает React, React DOM и Scheduler (Meta, MIT), Lucide
+(ISC и MIT для производных от Feather), скомпилированные стили Tailwind
+CSS (MIT) и вспомогательный код Vite (MIT). Тексты уведомлений конкретных
+версий создаются из установленных пакетов и находятся рядом со статическими
+ресурсами в THIRD_PARTY_NOTICES.txt.
+
+Для автономной поставки PYTHON_NOTICES.txt содержит лицензии CPython и
+пакетов отдельного окружения сборки, включая транзитивные зависимости.
+В нём могут быть указаны инструменты сборки и тестирования, которых нет
+в запускаемой программе. Для установки из wheel лицензии зависимостей
+сохраняются в отдельных установленных Python-пакетах. Каждый компонент
+сохраняет собственные условия. PyInstaller предусматривает исключение
+для включения загрузчика в программы. Перед выпуском автономного
+бинарного файла проверить также библиотеки ОС и нативные библиотеки,
+для которых уведомления могут отсутствовать в метаданных pip.
+https://pyinstaller.org/en/stable/license.html
+
+Отдельные исследовательские инструменты
+
+Open Targets, Apache License 2.0. Закреплённые версии кода
+https://github.com/opentargets/mira/tree/30f505a4bcba6f039ba3ecf3f7860cc38441f85b
+https://github.com/opentargets/OnToma/tree/e4680ec99b5ae4ec50ffc41533cc8c6367786dbd
+https://github.com/opentargets/pipeline/tree/ee0eb2f797ec90a25edca2eb5e2deb95614c6b4b
+
+Лицензии не распространяются на произвольные входы и результаты MIRA.
+При отдельной установке сохранять LICENSE и NOTICE поставщика, если они
+есть, и обозначать изменённые файлы. Для локальных компонентов MIRA
+проверять также Spark NLP и зависимости JAR, JVM, PyTorch, модели, словари
+и токенизаторы. В карточках закреплённых версий указаны
+Apache-2.0 для alvaroalon2/biobert_chemical_ner и CC BY 4.0 для
+BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist. В метаданных закреплённой
+версии dmis-lab/biobert-base-cased-v1.1 поле лицензии отсутствует.
+Эти сторонние веса и JAR не поставляются.
+
+https://huggingface.co/alvaroalon2/biobert_chemical_ner/tree/b57181cea10a3943c35cf31bb375ff9217886730
+https://huggingface.co/BSC-NLP4BIA/bsc-bio-ehr-es-carmen-drugtemist/tree/8cd97116de5fdc911817166df8cb41a022874b10
+https://huggingface.co/dmis-lab/biobert-base-cased-v1.1/tree/924f12e0c3db7f156a765ad53fb6b11e7afedbc8
+https://github.com/catboost/catboost/blob/master/LICENSE
+https://www.apache.org/licenses/LICENSE-2.0
+https://creativecommons.org/licenses/by/4.0/
+
+Реестры и данные
+
+Для клиентов с локально полученными материалами см. DATA_LICENSES.md
+и реестр в разделе «Источники». Указывать поставщика, прямую ссылку,
+выпуск и преобразования. Названия организаций идентифицируют источники
+и не подразумевают их одобрения продукта.

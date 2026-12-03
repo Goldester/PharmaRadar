@@ -1,0 +1,268 @@
+{
+  "currency": "RUB",
+  "base_year": 2026,
+  "horizon_years": 10,
+  "money_basis": "nominal",
+  "discount_rate_basis": "nominal",
+  "tax_treatment": {
+    "izvarino": "pre_tax",
+    "manufacturing_partner": "pre_tax"
+  },
+  "discount_rate": {
+    "izvarino": {
+      "value": null,
+      "status": "missing",
+      "missing_reason": "Finance has not supplied the Izvarino project discount rate"
+    },
+    "manufacturing_partner": {
+      "value": null,
+      "status": "missing",
+      "missing_reason": "Finance has not supplied the manufacturer's discount rate"
+    }
+  },
+  "routes": {
+    "izvarino": "license_in",
+    "manufacturing_partner": "contract_manufacturing"
+  },
+  "events": [
+    {
+      "id": "clinical_success",
+      "parent_event_id": null,
+      "year": 3,
+      "conditional_probability": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Program-specific clinical success probability has not been validated"
+      }
+    },
+    {
+      "id": "global_approval",
+      "parent_event_id": "clinical_success",
+      "year": 5,
+      "conditional_probability": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Global approval probability has not been validated"
+      }
+    },
+    {
+      "id": "ru_registration",
+      "parent_event_id": "global_approval",
+      "year": 6,
+      "conditional_probability": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Russian registration probability has not been validated"
+      }
+    },
+    {
+      "id": "commercial_launch",
+      "parent_event_id": "ru_registration",
+      "year": 7,
+      "conditional_probability": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Commercial launch probability has not been validated"
+      }
+    }
+  ],
+  "cash_flows": [
+    {
+      "id": "license_upfront",
+      "owner": "izvarino",
+      "category": "license_upfront",
+      "year": 0,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No term sheet / upfront amount"
+      },
+      "currency": "RUB",
+      "conditional_on": null,
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "early_development",
+      "owner": "izvarino",
+      "category": "clinical_development",
+      "year": 1,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No approved development budget"
+      },
+      "currency": "RUB",
+      "conditional_on": null,
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "clinical_milestone_cost",
+      "owner": "izvarino",
+      "category": "clinical_development",
+      "year": 3,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No phase-specific clinical budget"
+      },
+      "currency": "RUB",
+      "conditional_on": {
+        "event_id": "clinical_success",
+        "outcome": "success"
+      },
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "regulatory_cost",
+      "owner": "izvarino",
+      "category": "regulatory",
+      "year": 5,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No regulatory budget"
+      },
+      "currency": "RUB",
+      "conditional_on": {
+        "event_id": "global_approval",
+        "outcome": "success"
+      },
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "license_milestone",
+      "owner": "izvarino",
+      "category": "license_milestone",
+      "year": 6,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No milestone schedule / term sheet"
+      },
+      "currency": "RUB",
+      "conditional_on": {
+        "event_id": "ru_registration",
+        "outcome": "success"
+      },
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "product_sales",
+      "owner": "izvarino",
+      "category": "sales_revenue",
+      "year": 8,
+      "direction": "inflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No approved cohort, net price or uptake forecast"
+      },
+      "currency": "RUB",
+      "conditional_on": {
+        "event_id": "commercial_launch",
+        "outcome": "success"
+      },
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "manufacturing_service_fee",
+      "owner": "izvarino",
+      "category": "manufacturing_service",
+      "year": 8,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No manufacturing quote"
+      },
+      "currency": "RUB",
+      "conditional_on": {
+        "event_id": "commercial_launch",
+        "outcome": "success"
+      },
+      "internal_transfer": true,
+      "transaction_id": "manufacturing-contract-001"
+    },
+    {
+      "id": "partner_capex",
+      "owner": "manufacturing_partner",
+      "category": "capex",
+      "year": 0,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No equipment / facility CAPEX estimate"
+      },
+      "currency": "RUB",
+      "conditional_on": null,
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "partner_technology_transfer",
+      "owner": "manufacturing_partner",
+      "category": "technology_transfer",
+      "year": 1,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No partner-side technology transfer budget"
+      },
+      "currency": "RUB",
+      "conditional_on": null,
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "partner_materials",
+      "owner": "manufacturing_partner",
+      "category": "materials",
+      "year": 8,
+      "direction": "outflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No bill of materials / COGS"
+      },
+      "currency": "RUB",
+      "conditional_on": {
+        "event_id": "commercial_launch",
+        "outcome": "success"
+      },
+      "internal_transfer": false,
+      "transaction_id": null
+    },
+    {
+      "id": "partner_manufacturing_revenue",
+      "owner": "manufacturing_partner",
+      "category": "manufacturing_revenue",
+      "year": 8,
+      "direction": "inflow",
+      "amount": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "No contract manufacturing price"
+      },
+      "currency": "RUB",
+      "conditional_on": {
+        "event_id": "commercial_launch",
+        "outcome": "success"
+      },
+      "internal_transfer": true,
+      "transaction_id": "manufacturing-contract-001"
+    }
+  ]
+}

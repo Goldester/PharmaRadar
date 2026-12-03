@@ -1,0 +1,1 @@
+"""PharmaRadar registries."""

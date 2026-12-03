@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools==84.2.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pharmaradar"
+version = "0.1.0rc1"
+requires-python = ">=3.12,<3.13"
+description = "Local pharmaceutical research workspace"
+license-files = ["THIRD_PARTY_NOTICES", "DATA_LICENSES.md"]
+dependencies = [
+    "fastapi==0.165.1", "uvicorn==0.55.0", "keyring==25.7.0",
+    "platformdirs==4.14.9", "lxml==6.1.1", "openpyxl==3.1.5", "pypdf==6.21.4"
+]
+
+[project.optional-dependencies]
+test = ["httpx==0.29.0"]
+explain = ["catboost==1.2.8", "polars==1.43.2", "numpy==2.2.6", "scikit-learn==1.6.1", "pyarrow==19.0.1", "pandas==2.3.3"]
+
+[project.scripts]
+pharmaradar = "pharmaradar.__main__:main"
+
+[tool.setuptools]
+include-package-data = false
+packages = ["pharmaradar","radar","radar.catalog","radar.commercial","radar.evidence","radar.editions","radar.registries","phase_rank","phase_rank.multitarget"]
+
+[tool.setuptools.package-data]
+pharmaradar = ["sources.json","packages.json","static/index.html","static/THIRD_PARTY_NOTICES.txt","static/assets/*.js","static/assets/*.css"]
+"radar.commercial" = ["templates/*.template.json"]
+phase_rank = ["archives.json","FEATURES.md"]

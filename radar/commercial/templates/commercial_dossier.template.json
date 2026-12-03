@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "candidate": {
+    "nct": "NCT00000000",
+    "molecule_id": null,
+    "label": null,
+    "indication": null,
+    "ranking_provenance": {
+      "schema": "pharmaradar.commercial.catboost_manifest.v1",
+      "ranking_type": "catboost_phase_transition",
+      "ranking_source": null,
+      "ranking_sha256": null,
+      "ranking_date": null,
+      "rank": null,
+      "molecule_id": null,
+      "label": null,
+      "catboost_score": null,
+      "baseline_phase": null,
+      "model_event": null,
+      "score_interpretation": "Uncalibrated ranking score; not a probability."
+    },
+    "registry_match": {
+      "nct": "NCT00000000",
+      "exact_match": false,
+      "matched_search_terms": [],
+      "matched_interventions": [],
+      "matched_intervention_types": [],
+      "source": {
+        "url": null,
+        "retrieved_at": null,
+        "sha256": null
+      }
+    },
+    "identity_review": {
+      "status": "pending",
+      "reviewer": "",
+      "reviewed_at": "",
+      "rationale": "",
+      "evidence_locator": "",
+      "molecule_identity_confirmed": false,
+      "intervention_identity_confirmed": false,
+      "indication_match_confirmed": false,
+      "approved_evidence_sha256": ""
+    },
+    "review": {
+      "status": "pending",
+      "reviewer": "",
+      "reviewed_at": "",
+      "rationale": "",
+      "approved_input_sha256": ""
+    },
+    "discovery": {},
+    "review_decisions": {
+      "kind": null,
+      "nct": "NCT00000000",
+      "reviews": {},
+      "assumptions": {}
+    }
+  },
+  "patient_forecast": {
+    "inputs": {
+      "base_year": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Set the first full treatment calendar year; it must not precede commercial launch."
+      },
+      "horizon_years": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Set an explicit forecast horizon."
+      }
+    }
+  },
+  "integration": {
+    "currency": null,
+    "treatment_unit": null,
+    "price_basis": null,
+    "launch_event_id": "commercial_launch"
+  },
+  "cashflow_coverage": {
+    "izvarino": {
+      "status": "incomplete",
+      "reviewer": "",
+      "reviewed_at": "",
+      "rationale": "List every known and explicitly missing Izvarino cash-flow item."
+    },
+    "manufacturing_partner": {
+      "status": "not_modelled",
+      "reviewer": "",
+      "reviewed_at": "",
+      "rationale": "Use not_modelled only when the partner route is null and there are no partner cash-flow rows."
+    }
+  },
+  "cashflow_model": {
+    "currency": null,
+    "base_year": null,
+    "horizon_years": null,
+    "money_basis": null,
+    "discount_rate_basis": null,
+    "tax_treatment": {
+      "izvarino": null,
+      "manufacturing_partner": null
+    },
+    "discount_rate": {
+      "izvarino": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Supply a reviewed Izvarino discount rate or a specific missing reason."
+      },
+      "manufacturing_partner": {
+        "value": null,
+        "status": "missing",
+        "missing_reason": "Supply a reviewed partner discount rate or a specific missing reason."
+      }
+    },
+    "routes": {
+      "izvarino": null,
+      "manufacturing_partner": null
+    },
+    "events": [
+      {
+        "id": "commercial_launch",
+        "parent_event_id": null,
+        "year": null,
+        "conditional_probability": {
+          "value": null,
+          "status": "missing",
+          "missing_reason": "Supply a program-specific launch probability or explain why it is missing."
+        }
+      }
+    ],
+    "cash_flows": []
+  }
+}

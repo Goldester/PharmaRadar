@@ -1,0 +1,82 @@
+"""Stage a data-free source candidate in a NEW directory. Does not publish anything."""
+
+from pathlib import Path
+import argparse
+import json
+import re
+import shutil
+
+ROOT = Path(__file__).resolve().parents[1]
+MODULES = {
+    "pharmaradar": "__main__ api catalog analysis credentials ct_delta engine ingest ingest_files inspector jobs lineage packages pipeline projection refresh scoring september setup supplement training transfer",
+    "radar": "guideline_discovery icd_reference ru_access ru_guideline_discovery ru_guideline_extract ru_pdf_identity ru_registration therapy_discovery therapy_map",
+    "radar/editions": "locking registry_cards release_history",
+    "radar/registries": "pmda_library regulatory_refresh regulatory_refresh_fetch",
+    "radar/evidence": "indication_context source_library stop_reasons",
+    "radar/catalog": "build_molecule_crosswalk ingredient_names intervention_kind molecule_catalog molecule_normalization registry_alias_mapper registry_synonyms unii_aact unii_cards unii_dictionary update_registry_synonyms",
+    "radar/commercial": """__main__ cashflow_engine catboost catboost_dossier cohort_coverage cohort_estimate cohort_evidence
+         competitors direct_review discovery dossier evidence_triage funnel_applicability identity_resolution indication_funnel
+         manifest market market_reference molecule_dossier patient_cashflow_adapter patient_forecast preliminary_potential
+         presentation prices ranking_views report review source_catalog source_market_evidence sources therapeutic_alternatives valuation workflow""",
+    "phase_rank": "extract features historical_mira identity panel train verify",
+    "phase_rank/multitarget": "calendar_time condition_vocabulary registry_targets target_definitions targets train train_population train_report train_selection",
+}
+FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitignore .env.example pyproject.toml setup.py DATA_LICENSES.md THIRD_PARTY_NOTICES Dockerfile .dockerignore
+    .github/workflows/workspace.yml tools/python_notices.py tools/package_workspace.py tools/export_workspace.py tools/client_bundle.py
+    tools/check_distribution.py tools/test_installed.py
+    docs/packaging.md docs/engine-setup.md docs/workspace.md
+    pharmaradar/sources.json pharmaradar/packages.json phase_rank/archives.json phase_rank/FEATURES.md
+    radar/commercial/templates/cashflow_model.template.json radar/commercial/templates/patient_forecast.template.json
+    radar/commercial/templates/commercial_dossier.template.json
+    web/index.html web/notices.mjs web/package-lock.json web/package.json web/playwright.config.ts web/tsconfig.json web/vite.config.ts"""
+
+
+def files():
+    yield from ((Path(p), Path(p)) for p in FIXED.split())
+    for pkg, names in MODULES.items():
+        for name in ["__init__", *names.split()]:
+            p = Path(pkg) / (name + ".py")
+            yield p, p
+    for directory, pattern in [
+        ("workspace_tests", r"test_\w+\.py"),
+        ("web/src", r"[\w.-]+\.(tsx?|css)"),
+        ("web/tests", r"[\w.-]+\.(ts|mjs)"),
+    ]:
+        for src in sorted((ROOT / directory).iterdir()):
+            if re.fullmatch(pattern, src.name):
+                p = src.relative_to(ROOT)
+                yield p, p
+    dist = Path("web/dist")
+    for p in ("index.html", "THIRD_PARTY_NOTICES.txt"):
+        yield dist / p, Path("pharmaradar/static") / p
+    assets = sorted((ROOT / dist / "assets").iterdir())
+    if not assets or not any(p.suffix == ".js" for p in assets):
+        raise ValueError("Build the frontend first")
+    for item in assets:
+        if not re.fullmatch(r"[\w-]+\.(css|js)", item.name):
+            raise ValueError("Unexpected frontend asset")
+        yield item.relative_to(ROOT), Path("pharmaradar/static/assets") / item.name
+
+
+def stage(out):
+    if json.loads((ROOT / "pharmaradar/packages.json").read_bytes()) != []:
+        raise ValueError("Data packages cannot be distributed")
+    for row in (ROOT / ".env.example").read_text("utf8").splitlines():
+        if row.strip() and not row.startswith("#") and not re.fullmatch("[A-Z0-9_]+=", row):
+            raise ValueError("Non-empty sample setting")
+    paths = list(files())
+    for src, _ in paths:
+        path = ROOT / src
+        if path.resolve() != path or not path.is_file() or path.stat().st_size > 5 * 1024**2:
+            raise ValueError("Missing or unexpected input: " + str(src))
+    out.mkdir(parents=True, exist_ok=False)
+    for src, dst in paths:
+        (out / dst).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(ROOT / src, out / dst)
+    print(f"Staged {len(paths)} files. Review and scan this tree before distribution.")
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    cli.add_argument("out", type=Path)
+    stage(cli.parse_args().out)

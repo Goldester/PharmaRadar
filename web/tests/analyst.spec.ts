@@ -1,0 +1,185 @@
+import { test, expect } from "@playwright/test"
+import type { Model, Mol, Page, Study } from "../src/types"
+import type { Status } from "../src/settings"
+import type { Validation } from "../src/validation"
+let status: Status
+let models: Model[]
+test.beforeAll(async ({ request }) => {
+  status = await (await request.get("/api/v1/status")).json()
+  models = status.active ? await (await request.get("/api/v1/models")).json() : []
+})
+test("fresh install starts with storage and source choices", async ({ page }, info) => {
+  test.skip(!!status.active, "Requires a fresh home")
+  await page.goto("/")
+  await expect(page.getByRole("heading", { name: "Начало работы" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Выбрать папку" })).toBeVisible()
+  await expect(page.getByRole("button", { name: "Получить выборку" })).toBeEnabled()
+  await expect(page.getByRole("button", { name: "Переобучить модели" })).toBeVisible()
+  await page.screenshot({ path: info.outputPath("setup.png") })
+  await page.getByText("Источники, условия и объёмы загрузки").click()
+  await page.getByRole("searchbox").fill("AACT")
+  const source = page
+    .getByRole("article")
+    .filter({ has: page.getByRole("heading", { name: /AACT/ }) })
+    .first()
+  await source.getByText("Получение данных").click()
+  await expect(source.getByRole("button", { name: "Импортировать" })).toBeDisabled()
+  await source
+    .locator("input[type=file]")
+    .setInputFiles({ name: "20260901_flat.zip", mimeType: "application/zip", buffer: Buffer.from("") })
+  await expect(source.locator("input[type=date]").first()).toHaveValue("2026-09-01")
+})
+test("model switch, top filter, export, scores and model passport", async ({ page, request }, info) => {
+  const published = models.filter((m) => m.ranking_rows > 0)
+  test.skip(!published.length, "Requires a ranking")
+  await page.goto("/")
+  const model = page.getByLabel("Модель", { exact: true })
+  await expect(model.locator("option")).toHaveCount(published.length)
+  const risk = published.find((m) => m.risk)
+  if (risk) {
+    await model.selectOption(risk.model_id)
+    await expect(page.getByText("Риск остановки", { exact: true })).toBeVisible()
+  }
+  const m = published[0]
+  await model.selectOption(m.model_id)
+  const list: Page<Mol> = await (
+    await request.get("/api/v1/ranking", { params: { model_id: m.model_id, limit: 3 } })
+  ).json()
+  await expect(page.locator("tbody tr").first()).toContainText(list.items[0].display)
+  await page.screenshot({ path: info.outputPath("ranking.png") })
+  await page.emulateMedia({ colorScheme: "dark" })
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark")
+  await page.screenshot({ path: info.outputPath("ranking-dark.png") })
+  if (list.total > 50) {
+    await page.getByRole("button", { name: "Следующая страница" }).click()
+    await expect(page.locator("tbody tr").first().locator("td").first()).toHaveText("51")
+  }
+  await page.getByRole("button", { name: "Фильтры" }).click()
+  await page.getByLabel(/Первые N мест/).fill("3")
+  await page.getByRole("button", { name: "Применить" }).click()
+  await expect(page.locator("tbody tr")).toHaveCount(Math.min(3, list.total))
+  const file = page.waitForEvent("download")
+  await page.getByLabel("Экспорт CSV").click()
+  expect(await (await file).failure()).toBeNull()
+  await page.getByRole("button", { name: "О модели" }).click()
+  await expect(page.getByRole("dialog")).toContainText(m.model_id)
+  const passport = page.getByRole("dialog")
+  const response = page.waitForResponse((res) => res.url().includes("/api/v1/validation?"))
+  await passport.getByText("Историческая проверка модели", { exact: true }).click()
+  const validation: Validation = await (await response).json()
+  if (validation.available) {
+    const folds = passport.getByRole("table", { name: "Проверки по датам" })
+    if (validation.folds?.length) {
+      await expect(folds.locator("tbody tr")).toHaveCount(validation.folds.length)
+      await folds.scrollIntoViewIfNeeded()
+    }
+    const comparison = passport.getByRole("table", { name: "Сравнение V1 и V2" })
+    if (validation.comparison?.mean) {
+      await expect(comparison.getByText("Сопоставимые · V2")).toBeVisible()
+      await comparison.scrollIntoViewIfNeeded()
+    } else await expect(comparison).toHaveCount(0)
+    await page.screenshot({ path: info.outputPath("validation.png") })
+  } else {
+    await expect(passport.getByRole("status")).toContainText(validation.reason || "нет локального отчёта")
+    await expect(passport.getByRole("table")).toHaveCount(0)
+  }
+  await page.keyboard.press("Escape")
+  await page.locator("tbody a").first().click()
+  await expect(page.locator("tbody tr")).toHaveCount(models.length)
+  await page.screenshot({ path: info.outputPath("dossier.png") })
+  await page
+    .getByRole("button", { name: /История позиций/ })
+    .first()
+    .click()
+  await expect(page.getByRole("dialog")).toContainText(/сопоставимых|Выпуск/)
+  await page.keyboard.press("Escape")
+  // The first request loads the optional Python model runtime from disk.
+  test.setTimeout(420000)
+  await page
+    .getByRole("button", { name: /Объяснить балл/ })
+    .first()
+    .click()
+  await expect(page.getByRole("dialog")).toContainText(status.shap ? "Вклады SHAP" : "409", { timeout: 320000 })
+  if (status.shap) await page.screenshot({ path: info.outputPath("explanation.png") })
+  await page.keyboard.press("Escape")
+})
+test("global search opens a molecule, saves it and finds a protocol", async ({ page, request }) => {
+  test.skip(!status.molecules || !status.studies, "Requires a local catalog")
+  const mol: Page<Mol> = await (await request.get("/api/v1/molecules?limit=1&sort=trials&order=desc")).json()
+  const v = mol.items[0]
+  await page.goto("/#molecules")
+  await page.getByRole("button", { name: "Глобальный поиск" }).click()
+  await page.getByRole("dialog").getByRole("searchbox").fill(v.molecule_id)
+  await page.getByRole("dialog").getByRole("link").filter({ hasText: v.molecule_id }).first().click()
+  await expect(page.getByRole("heading", { name: v.display, exact: true })).toBeVisible()
+  await page.getByRole("button", { name: "В избранное " + v.display }).click()
+  await page.reload()
+  await expect(page.locator("aside")).toContainText(v.display)
+  await page.getByRole("button", { name: "Идентификация" }).click()
+  await expect(page.getByText("Синонимы и коды")).toBeVisible()
+  await page.getByRole("button", { name: "Исследования", exact: true }).click()
+  const list: Page<Study> = await (
+    await request.get("/api/v1/studies", { params: { limit: 1, molecule_id: v.molecule_id } })
+  ).json()
+  if (list.total) {
+    await page.locator("tbody a").first().click()
+    await expect(page.getByRole("heading", { name: list.items[0].nct_id })).toBeVisible()
+    await expect(page.getByText("Связанные молекулы")).toBeVisible()
+  }
+})
+test("appearance, keyboard, collapsed rail, mobile navigation and credential privacy", async ({ page }, info) => {
+  await page.goto("/#settings?tab=3")
+  await page.getByRole("button", { name: "Тёмная" }).click()
+  await page.reload()
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark")
+  await page.getByRole("button", { name: "Свернуть меню" }).click()
+  await page.getByRole("button", { name: "Ключи и API" }).click()
+  const add = page.getByRole("button", { name: /Добавить ключ|Заменить/ }).first()
+  await expect(page.getByText("openFDA", { exact: false }).first()).toBeVisible()
+  if (await add.isVisible()) {
+    await add.click()
+    const field = page.getByLabel("Новый ключ")
+    await expect(field).toHaveAttribute("type", "password")
+    await field.fill("unsaved-test-value")
+    await page.keyboard.press("Escape")
+    await add.click()
+    await expect(field).toHaveValue("")
+    expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain("unsaved-test-value")
+    await page.keyboard.press("Escape")
+  }
+  await page.keyboard.press("Control+k")
+  await expect(page.getByRole("dialog")).toBeVisible()
+  await page.keyboard.press("Escape")
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole("button", { name: "Открыть меню" }).click()
+  await page.getByRole("link", { name: "Радар", exact: true }).click()
+  await expect(page.locator("h1:visible")).toHaveCount(1)
+  if (models.length) await expect(page.locator("table:visible").first()).toBeVisible()
+  expect(await page.locator("main").evaluate((m) => m.scrollWidth - m.clientWidth)).toBeLessThanOrEqual(1)
+  await page.screenshot({ path: info.outputPath("mobile.png") })
+})
+test("therapy stays offline until consent and labels evidence separately", async ({ page }) => {
+  await page.goto("/#therapy?q=L20")
+  const consent = page.getByRole("checkbox")
+  await expect(consent).not.toBeChecked()
+  const show = page.getByRole("button", { name: "Открыть карту" })
+  if (!status.reviewed_index) {
+    await expect(show).toBeDisabled()
+    await consent.check()
+    await expect(show).toBeEnabled()
+    return
+  }
+  await show.click()
+  await expect(page.getByText(/Проверенные записи рекомендаций/)).toBeVisible()
+  await expect(page.getByText(/Показания из инструкций ·/)).toBeVisible()
+  await expect(page.getByText(/Автоматически извлечённые сведения/)).toBeVisible()
+})
+test("financial submission cannot bypass review", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  await page
+    .getByRole("textbox", { name: "Пакет проверки" })
+    .fill('{"schema_version":1,"candidate":{"label":"incomplete"}}')
+  await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
+  await expect(page.getByRole("alert")).toBeVisible()
+  await expect(page.getByText("Пациенты и выручка")).toHaveCount(0)
+})

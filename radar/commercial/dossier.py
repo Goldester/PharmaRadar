@@ -1,0 +1,694 @@
+"""Reviewed-candidate to patient forecast and cash-flow dossier pipeline."""
+from copy import deepcopy
+from datetime import date, datetime
+from html import escape
+import hashlib
+import json
+import math
+import re
+from urllib.parse import urlparse
+
+from .cashflow_engine import calculate as calculate_cashflow
+from .patient_cashflow_adapter import attach_patient_forecast_sales
+from .patient_forecast import calculate_forecast
+from .review import reviewed_inputs
+from .direct_review import validate_direct_selection
+
+
+SHA256_PATTERN = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _canonical_sha256(value):
+    encoded = json.dumps(
+        value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def identity_approval_digest(payload):
+    """Digest the ranking, registry match, indication and clinical evidence being approved."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("candidate"), dict):
+        raise ValueError("A dossier candidate is required to calculate identity approval digest")
+    candidate = payload["candidate"]
+    keys = (
+        "nct", "molecule_id", "label", "indication", "ranking_provenance",
+        "registry_match", "discovery",
+    )
+    if "selection_provenance" in candidate:
+        keys += ("selection_provenance",)
+    if "identity_resolution" in candidate:
+        keys += ("identity_resolution",)
+    identity_bundle = {
+        "schema_version": payload.get("schema_version"),
+        "candidate": {key: candidate.get(key) for key in keys},
+    }
+    return _canonical_sha256(identity_bundle)
+
+
+def candidate_approval_digest(payload):
+    """Digest all dossier inputs except the approval record that stores this digest."""
+    if not isinstance(payload, dict) or not isinstance(payload.get("candidate"), dict):
+        raise ValueError("A dossier candidate is required to calculate candidate approval digest")
+    unsigned = deepcopy(payload)
+    unsigned["candidate"].pop("review", None)
+    return _canonical_sha256(unsigned)
+
+
+def _validate_snapshot_reference(source, name):
+    if not isinstance(source, dict):
+        raise ValueError(f"{name}: source snapshot is required")
+    source_url = source.get("url")
+    parsed = urlparse(source_url if isinstance(source_url, str) else "")
+    if parsed.scheme != "https" or parsed.hostname != "clinicaltrials.gov":
+        raise ValueError(f"{name}: expected a ClinicalTrials.gov source URL")
+    if not SHA256_PATTERN.fullmatch(str(source.get("sha256", ""))):
+        raise ValueError(f"{name}: expected a valid SHA-256")
+    try:
+        datetime.fromisoformat(str(source.get("retrieved_at", "")).replace("Z", "+00:00"))
+    except ValueError as exc:
+        raise ValueError(f"{name}: invalid source retrieval timestamp") from exc
+
+
+
+def _text(value, name):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError(f"{name}: a non-empty string is required")
+    return value.strip()
+
+
+def _reviewed_evidence(inputs):
+    normalized = {}
+    for field, raw in inputs.items():
+        if not isinstance(raw, dict):
+            raise ValueError(f"reviewed_inputs.{field}: expected an evidence object")
+        item = deepcopy(raw)
+        status = item.get("status")
+        if status == "estimate":
+            source = item.get("source")
+            if not isinstance(source, dict):
+                raise ValueError(f"reviewed_inputs.{field}: expected retained source details")
+            publication = source.get("publication")
+            parsed = urlparse(publication if isinstance(publication, str) else "")
+            if parsed.scheme != "https" or parsed.hostname != "europepmc.org":
+                raise ValueError(f"reviewed_inputs.{field}: invalid Europe PMC publication URL")
+            review = item.get("review")
+            if not isinstance(review, dict):
+                raise ValueError(f"reviewed_inputs.{field}: reviewer record is required")
+            _text(review.get("reviewer"), f"reviewed_inputs.{field}.review.reviewer")
+            try:
+                date.fromisoformat(_text(
+                    review.get("reviewed_at"), f"reviewed_inputs.{field}.review.reviewed_at"
+                ))
+            except ValueError as exc:
+                raise ValueError(f"reviewed_inputs.{field}: reviewed_at must be YYYY-MM-DD") from exc
+            _text(item.get("method"), f"reviewed_inputs.{field}.method")
+            item["source_detail"] = source
+            item["source"] = f"Europe PMC source record: {publication}"
+        elif status == "scenario":
+            _text(item.get("assumption"), f"reviewed_inputs.{field}.assumption")
+        else:
+            raise ValueError(
+                f"reviewed_inputs.{field}: only reviewed estimates or explicit scenarios are allowed"
+            )
+        normalized[field] = item
+    return normalized
+
+
+def _validate_candidate(candidate, payload):
+    if not isinstance(candidate, dict):
+        raise ValueError("candidate: expected an object")
+    nct = _text(candidate.get("nct"), "candidate.nct").upper()
+    if len(nct) != 11 or not nct.startswith("NCT") or not nct[3:].isdigit():
+        raise ValueError("candidate.nct: expected NCT followed by eight digits")
+    label = _text(candidate.get("label"), "candidate.label")
+    indication = _text(candidate.get("indication"), "candidate.indication")
+
+    direct = "selection_provenance" in candidate
+    ranking = candidate.get("ranking_provenance")
+    if direct:
+        validate_direct_selection(candidate)
+        molecule_id = None
+    else:
+        molecule_id = _text(candidate.get("molecule_id"), "candidate.molecule_id")
+        if not isinstance(ranking, dict):
+            raise ValueError("candidate.ranking_provenance is required for a CatBoost dossier")
+        if ranking.get("schema") != "pharmaradar.commercial.catboost_manifest.v1":
+            raise ValueError("candidate.ranking_provenance.schema is not a supported CatBoost manifest")
+        if ranking.get("ranking_type") != "catboost_phase_transition":
+            raise ValueError("candidate.ranking_provenance must identify the CatBoost phase-transition ranking")
+        _text(ranking.get("ranking_source"), "candidate.ranking_provenance.ranking_source")
+        if not SHA256_PATTERN.fullmatch(str(ranking.get("ranking_sha256", ""))):
+            raise ValueError("candidate.ranking_provenance.ranking_sha256 must be a valid SHA-256")
+        try:
+            date.fromisoformat(_text(ranking.get("ranking_date"), "candidate.ranking_provenance.ranking_date"))
+        except ValueError as exc:
+            raise ValueError("candidate.ranking_provenance.ranking_date must be YYYY-MM-DD") from exc
+        rank = ranking.get("rank")
+        if isinstance(rank, bool) or not isinstance(rank, int) or not 1 <= rank <= 10:
+            raise ValueError("candidate.ranking_provenance.rank must be between 1 and 10")
+        if ranking.get("molecule_id") != molecule_id or ranking.get("label") != label:
+            raise ValueError("candidate molecule_id/label must match the CatBoost ranking provenance")
+        try:
+            score = float(ranking.get("catboost_score"))
+            phase = float(ranking.get("baseline_phase"))
+        except (TypeError, ValueError) as exc:
+            raise ValueError("candidate ranking score and baseline phase must be numeric") from exc
+        if not math.isfinite(score) or not 0 <= score <= 1:
+            raise ValueError("candidate CatBoost score must be finite and between 0 and 1")
+        if not math.isfinite(phase) or not 0 <= phase <= 4:
+            raise ValueError("candidate baseline phase must be finite and between 0 and 4")
+        _text(ranking.get("model_event"), "candidate.ranking_provenance.model_event")
+
+    registry_match = candidate.get("registry_match")
+    if not isinstance(registry_match, dict) or registry_match.get("nct") != nct:
+        raise ValueError("candidate.registry_match.nct must match candidate.nct")
+    if registry_match.get("exact_match") is not True:
+        raise ValueError("candidate.registry_match must be an exact intervention-name match")
+    for field in ("matched_search_terms", "matched_interventions"):
+        values = registry_match.get(field)
+        if not isinstance(values, list) or not values or not all(
+            isinstance(value, str) and value.strip() for value in values
+        ):
+            raise ValueError(f"candidate.registry_match.{field} must contain retained exact-match values")
+    _validate_snapshot_reference(registry_match.get("source"), "candidate.registry_match.source")
+
+    identity_review = candidate.get("identity_review")
+    if not isinstance(identity_review, dict) or identity_review.get("status") != "approved":
+        raise ValueError("candidate.identity_review.status must be approved before dossier modeling")
+    _text(identity_review.get("reviewer"), "candidate.identity_review.reviewer")
+    _text(identity_review.get("rationale"), "candidate.identity_review.rationale")
+    _text(identity_review.get("evidence_locator"), "candidate.identity_review.evidence_locator")
+    try:
+        date.fromisoformat(_text(
+            identity_review.get("reviewed_at"), "candidate.identity_review.reviewed_at"
+        ))
+    except ValueError as exc:
+        raise ValueError("candidate.identity_review.reviewed_at must be YYYY-MM-DD") from exc
+    for field in (
+        "molecule_identity_confirmed",
+        "intervention_identity_confirmed",
+        "indication_match_confirmed",
+    ):
+        if identity_review.get(field) is not True:
+            raise ValueError(f"candidate.identity_review.{field} must be explicitly confirmed")
+    expected_identity_digest = identity_approval_digest(payload)
+    if identity_review.get("approved_evidence_sha256") != expected_identity_digest:
+        raise ValueError(
+            "candidate identity evidence changed after review; recalculate identity-digest and obtain approval again"
+        )
+
+    review = candidate.get("review")
+    if not isinstance(review, dict) or review.get("status") != "approved":
+        raise ValueError("candidate.review.status must be approved before financial modeling")
+    _text(review.get("reviewer"), "candidate.review.reviewer")
+    _text(review.get("rationale"), "candidate.review.rationale")
+    try:
+        date.fromisoformat(_text(review.get("reviewed_at"), "candidate.review.reviewed_at"))
+    except ValueError as exc:
+        raise ValueError("candidate.review.reviewed_at must be YYYY-MM-DD") from exc
+    expected_approval_digest = candidate_approval_digest(payload)
+    if review.get("approved_input_sha256") != expected_approval_digest:
+        raise ValueError(
+            "dossier inputs changed after approval; recalculate approval-digest and obtain approval again"
+        )
+
+    discovery = candidate.get("discovery")
+    decisions = candidate.get("review_decisions")
+    if not isinstance(discovery, dict) or not isinstance(decisions, dict):
+        raise ValueError("candidate.discovery and candidate.review_decisions are required")
+    cohort = discovery.get("cohort")
+    if not isinstance(cohort, dict) or cohort.get("nct") != nct:
+        raise ValueError("candidate.discovery.cohort.nct must match candidate.nct")
+    _validate_snapshot_reference(cohort.get("source"), "candidate.discovery.cohort.source")
+    if decisions.get("nct") != nct:
+        raise ValueError("candidate.review_decisions.nct must match candidate.nct")
+    reviewed = reviewed_inputs(discovery, decisions)
+    if reviewed.get("nct") != nct:
+        raise ValueError("reviewed input NCT does not match the selected candidate")
+    return {
+        "nct": nct,
+        "molecule_id": molecule_id,
+        "label": label,
+        "indication": indication,
+        "ranking_provenance": deepcopy(ranking),
+        **({"selection_provenance": deepcopy(candidate["selection_provenance"]),
+            "research_context": deepcopy(candidate.get("research_context"))} if direct else {}),
+        **({"identity_resolution": deepcopy(candidate["identity_resolution"])} if direct and "identity_resolution" in candidate else {}),
+        "registry_match": deepcopy(registry_match),
+        "identity_review": deepcopy(identity_review),
+        "review": deepcopy(review),
+        "discovery": deepcopy(discovery),
+        "review_decisions": deepcopy(decisions),
+        "reviewed_inputs": reviewed,
+    }
+
+def _validate_cashflow_coverage(coverage, model):
+    if not isinstance(coverage, dict):
+        raise ValueError("cashflow_coverage must explicitly attest both economic perspectives")
+    if not isinstance(model, dict) or not isinstance(model.get("cash_flows"), list):
+        raise ValueError("cashflow_model.cash_flows must be supplied before coverage review")
+    routes = model.get("routes")
+    if not isinstance(routes, dict):
+        raise ValueError("cashflow_model.routes must be supplied before coverage review")
+    for perspective in ("izvarino", "manufacturing_partner"):
+        record = coverage.get(perspective)
+        if not isinstance(record, dict):
+            raise ValueError(f"cashflow_coverage.{perspective}: review record is required")
+        status = record.get("status")
+        allowed = {"complete", "incomplete"}
+        if perspective == "manufacturing_partner":
+            allowed.add("not_modelled")
+        if status not in allowed:
+            raise ValueError(f"cashflow_coverage.{perspective}.status: expected one of {sorted(allowed)}")
+        _text(record.get("reviewer"), f"cashflow_coverage.{perspective}.reviewer")
+        _text(record.get("rationale"), f"cashflow_coverage.{perspective}.rationale")
+        try:
+            date.fromisoformat(_text(
+                record.get("reviewed_at"), f"cashflow_coverage.{perspective}.reviewed_at"
+            ))
+        except ValueError as exc:
+            raise ValueError(
+                f"cashflow_coverage.{perspective}.reviewed_at must be YYYY-MM-DD"
+            ) from exc
+        owned = [
+            flow for flow in model["cash_flows"]
+            if isinstance(flow, dict) and flow.get("owner") == perspective
+        ]
+        if status == "not_modelled":
+            if perspective != "manufacturing_partner" or routes.get(perspective) is not None or owned:
+                raise ValueError(
+                    "manufacturing_partner can be not_modelled only when its route is null and it has no cash-flow rows"
+                )
+            continue
+        if not owned:
+            raise ValueError(f"cashflow_coverage.{perspective}: add explicit owned cash-flow rows")
+        missing_rows = [
+            flow for flow in owned
+            if isinstance(flow.get("amount"), dict) and flow["amount"].get("status") == "missing"
+        ]
+        if status == "incomplete" and not missing_rows:
+            raise ValueError(
+                f"cashflow_coverage.{perspective}: incomplete coverage requires at least one explicit missing cash-flow row"
+            )
+        if status == "complete" and missing_rows:
+            raise ValueError(
+                f"cashflow_coverage.{perspective}: complete coverage cannot contain missing cash-flow amounts"
+            )
+
+
+def build_dossier(payload):
+    """Run the deterministic, evidence-gated pipeline for one approved candidate."""
+    if not isinstance(payload, dict) or payload.get("schema_version") != 1:
+        raise ValueError("Dossier input must be an object with schema_version=1")
+    candidate = _validate_candidate(payload.get("candidate"), payload)
+
+    patient_config = payload.get("patient_forecast")
+    if not isinstance(patient_config, dict) or not isinstance(patient_config.get("inputs"), dict):
+        raise ValueError("patient_forecast.inputs must be an evidence-object map")
+    supplied = deepcopy(patient_config["inputs"])
+    for field, evidence in supplied.items():
+        if not isinstance(evidence, dict):
+            raise ValueError(f"patient_forecast.inputs.{field}: expected an evidence object")
+        if evidence.get("status") == "missing":
+            if evidence.get("value") is not None or not isinstance(
+                evidence.get("missing_reason"), str
+            ) or not evidence["missing_reason"].strip():
+                raise ValueError(
+                    f"patient_forecast.inputs.{field}: missing values require null and missing_reason"
+                )
+
+    reviewed = _reviewed_evidence(candidate["reviewed_inputs"]["inputs"])
+    duplicates = sorted(set(reviewed) & set(supplied))
+    if duplicates:
+        raise ValueError(
+            "Do not duplicate reviewed candidate inputs in patient_forecast.inputs: "
+            + ", ".join(duplicates)
+        )
+    forecast_inputs = {**reviewed, **supplied}
+    for field in ("base_year", "horizon_years"):
+        item = forecast_inputs.get(field)
+        if not isinstance(item, dict) or item.get("status") == "missing" or item.get("value") is None:
+            raise ValueError(
+                f"patient_forecast.inputs.{field} must be explicitly supplied; "
+                "base_year is the first full treatment calendar year"
+            )
+
+    forecast = calculate_forecast(candidate["reviewed_inputs"]["kind"], forecast_inputs)
+    if not forecast.get("annual_schedule"):
+        raise ValueError("Patient forecast produced no annual schedule; check base_year and horizon_years")
+
+    integration = payload.get("integration")
+    if not isinstance(integration, dict):
+        raise ValueError("integration must explicitly define currency, treatment_unit, price_basis and launch_event_id")
+    cashflow_model = payload.get("cashflow_model")
+    if not isinstance(cashflow_model, dict):
+        raise ValueError("cashflow_model must be supplied explicitly")
+    coverage = payload.get("cashflow_coverage")
+    _validate_cashflow_coverage(coverage, cashflow_model)
+    integrated_model = attach_patient_forecast_sales(
+        cashflow_model,
+        forecast,
+        currency=integration.get("currency"),
+        treatment_unit=integration.get("treatment_unit"),
+        price_basis=integration.get("price_basis"),
+        launch_event_id=integration.get("launch_event_id"),
+    )
+    cashflow = calculate_cashflow(integrated_model)
+    perspectives = cashflow["perspectives"]
+    statuses = [
+        forecast["status"],
+        perspectives["izvarino"]["status"],
+        perspectives["manufacturing_partner"]["status"],
+    ]
+    overall = (
+        "incomplete" if "incomplete" in statuses else
+        "complete" if all(status == "complete" for status in statuses) else
+        "partial"
+    )
+    return {
+        "schema_version": 1,
+        "status": overall,
+        "candidate": candidate,
+        "reviewed_forecast_inputs": reviewed,
+        "patient_forecast": forecast,
+        "integration": deepcopy(integration),
+        "cashflow_coverage": deepcopy(coverage),
+        "cashflow_model": integrated_model,
+        "cashflow": cashflow,
+        "warnings": [
+            "Only product sales are mapped from the patient forecast, to Izvarino and conditional on launch success.",
+            "Patient forecast manufacturing cost, royalty, fixed cost and operating contribution outputs are not mapped to either owner's cash flow.",
+            "Manufacturing partner economics require explicit owner-labelled cash-flow rows and contract terms.",
+            "Missing evidence remains null and blocks valuation metrics; scenario inputs are assumptions, not verified facts.",
+        ],
+    }
+
+
+def _h(value):
+    if value is None:
+        return "Нет данных"
+    if isinstance(value, (dict, list)):
+        value = json.dumps(value, ensure_ascii=False, sort_keys=True)
+    return escape(str(value), quote=True)
+
+
+def _fmt(value):
+    if value is None:
+        return "Нет данных"
+    if isinstance(value, bool):
+        return "Да" if value else "Нет"
+    if isinstance(value, float):
+        return f"{value:,.4f}".rstrip("0").rstrip(".")
+    return _h(value)
+
+
+def _link(url, label):
+    parsed = urlparse(url if isinstance(url, str) else "")
+    if parsed.scheme == "https" and parsed.netloc:
+        return f'<a href="{_h(url)}" rel="noopener noreferrer">{_h(label)}</a>'
+    return _h(label)
+
+
+def _table(headers, rows):
+    if not rows:
+        return "<p>Нет данных.</p>"
+    head = "".join(f"<th>{_h(item)}</th>" for item in headers)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{cell}</td>" for cell in row) + "</tr>"
+        for row in rows
+    )
+    return f"<div class='table-wrap'><table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table></div>"
+
+
+def _evidence_rows(evidence):
+    rows = []
+    for field, raw in evidence.items():
+        values = raw if isinstance(raw, list) else [raw]
+        for index, item in enumerate(values):
+            if not isinstance(item, dict):
+                continue
+            name = f"{field}[{index}]" if isinstance(raw, list) else field
+            source = item.get("source_detail") or item.get("source")
+            if isinstance(source, dict):
+                source_label = source.get("publication") or source.get("candidate_id")
+                quote = source.get("quote")
+            else:
+                source_label, quote = source, None
+            review = item.get("review") or {}
+            rows.append([
+                _h(name), _fmt(item.get("value")), _h(item.get("status")),
+                _h(source_label), _h(item.get("method") or item.get("assumption")),
+                _h(review.get("reviewer")), _h(review.get("reviewed_at")),
+                _h(quote),
+            ])
+    return rows
+
+
+def _perspective_html(title, perspective, currency):
+    metrics = perspective.get("metrics") or {}
+    status = perspective.get("status")
+    out = [
+        f"<section><h3>{_h(title)}</h3>",
+        f"<p>Status: <strong>{_h(status)}</strong> · route: {_h(perspective.get('route'))}</p>",
+    ]
+    missing = perspective.get("missing_inputs") or []
+    if missing:
+        out.append("<p class='warn'>Недостающие входы: " + _h(", ".join(missing)) + "</p>")
+    metric_labels = [
+        ("expected_npv", "Ожидаемый NPV"), ("expected_inflows_pv", "PV поступлений"),
+        ("expected_outflows_pv", "PV выплат"), ("irr", "IRR"),
+        ("simple_payback_year", "Простой срок окупаемости"),
+        ("discounted_payback_year", "Дисконтированный срок окупаемости"),
+        ("peak_funding_expected", "Ожидаемая пиковая потребность в финансировании"),
+        ("probability_positive_npv", "P(NPV > 0)"),
+        ("npv_p10", "NPV P10"), ("npv_p50", "NPV P50"), ("npv_p90", "NPV P90"),
+        ("peak_funding_p90", "Пиковое финансирование P90"),
+        ("scenario_count", "Число сценариев"),
+    ]
+    metric_rows = []
+    for key, label in metric_labels:
+        value = metrics.get(key)
+        if key in {"irr", "probability_positive_npv"} and isinstance(value, (int, float)):
+            display = f"{value:.2%}"
+        elif key in {
+            "expected_npv", "expected_inflows_pv", "expected_outflows_pv",
+            "peak_funding_expected", "npv_p10", "npv_p50", "npv_p90", "peak_funding_p90",
+        } and value is not None:
+            display = f"{_fmt(value)} {_h(currency)}"
+        else:
+            display = _fmt(value)
+        metric_rows.append([_h(label), display])
+    out.append(_table(["Показатель", "Значение"], metric_rows))
+    if metrics.get("irr_note"):
+        out.append(f"<p><small>{_h(metrics['irr_note'])}</small></p>")
+    schedule_rows = []
+    for row in perspective.get("expected_cash_flow_by_year", []):
+        schedule_rows.append([
+            _fmt(row.get("calendar_year")),
+            _fmt(row.get("expected_inflows")),
+            _fmt(row.get("expected_outflows")),
+            _fmt(row.get("expected_net_cash_flow")),
+            _fmt(row.get("cumulative_expected_net_cash_flow")),
+            _fmt(row.get("discounted_expected_net_cash_flow")),
+            _fmt(row.get("known_components_only")),
+        ])
+    out.append("<h4>Годовой денежный поток</h4>")
+    out.append(_table(
+        ["Год", "Поступления", "Выплаты", "Чистый поток", "Накопленный поток", "Дисконтированный поток", "Только известные компоненты"],
+        schedule_rows,
+    ))
+    if status == "not_modelled":
+        out.append("<p class='warn'>Экономика этой перспективы не задана; результат не означает нулевые затраты или нулевую прибыль.</p>")
+    out.append("</section>")
+    return "".join(out)
+
+
+def render_dossier(result):
+    """Render one self-contained, offline HTML dossier from a pipeline result."""
+    if not isinstance(result, dict) or not isinstance(result.get("candidate"), dict):
+        raise ValueError("A completed dossier result is required")
+    candidate = result["candidate"]
+    discovery = candidate.get("discovery") or {}
+    cohort = discovery.get("cohort") or {}
+    forecast = result.get("patient_forecast") or {}
+    cashflow = result.get("cashflow") or {}
+    currency = (cashflow.get("metadata") or {}).get("currency")
+    out = [
+        "<!doctype html><html lang='ru'><head><meta charset='utf-8'>",
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>",
+        "<title>PharmaRadar — Commercial Dossier</title>",
+        "<style>",
+        "body{font:15px/1.5 system-ui,sans-serif;max-width:1240px;margin:28px auto;padding:0 18px;color:#183148}",
+        "section{margin:24px 0;padding:18px;border:1px solid #cad4df;border-radius:10px}",
+        ".table-wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px;margin:12px 0}",
+        "td,th{border-bottom:1px solid #d8e0e8;padding:8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}",
+        "th{background:#f1f5f8}small,.muted{color:#5d6b79}.warn{background:#fff4d8;padding:10px;border-radius:6px}",
+        ".status{display:inline-block;padding:3px 9px;border-radius:14px;background:#edf1f5}",
+        "a{color:#176193}h1,h2,h3{line-height:1.2}details{margin:10px 0}",
+        "</style></head><body>",
+        "<h1>PharmaRadar · коммерческое досье</h1>",
+        f"<p><span class='status'>Общий статус: {_h(result.get('status'))}</span></p>",
+        "<p class='warn'>Сценарные значения являются допущениями, а не подтверждёнными фактами. Отсутствующие входы не заменяются нулями. NPV и риск-метрики не рассчитываются при незакрытых обязательных пробелах.</p>",
+        "<section><h2>Кандидат и решение о моделировании</h2>",
+        f"<h3>{_h(candidate.get('label'))} · {_h(candidate.get('nct'))}</h3>",
+        *([
+            f"<p>Прямой поиск по молекуле: {_h(candidate.get('label'))}; рейтинг CatBoost не использован.</p>",
+            f"<p>SHA-256 предварительного досье: {_h((candidate.get('selection_provenance') or {}).get('draft_sha256'))}</p>",
+        ] if candidate.get("selection_provenance") else [
+            f"<p>CatBoost Top-10: место {_h((candidate.get('ranking_provenance') or {}).get('rank'))}; molecule_id: {_h(candidate.get('molecule_id'))}; score: {_h((candidate.get('ranking_provenance') or {}).get('catboost_score'))} (не вероятность)</p>",
+            f"<p>Срез рейтинга: {_h((candidate.get('ranking_provenance') or {}).get('ranking_date'))}; SHA-256: {_h((candidate.get('ranking_provenance') or {}).get('ranking_sha256'))}</p>",
+        ]),
+        f"<p>Проверка идентичности: {_h((candidate.get('identity_review') or {}).get('status'))}; reviewer: {_h((candidate.get('identity_review') or {}).get('reviewer'))}; дата: {_h((candidate.get('identity_review') or {}).get('reviewed_at'))}</p>",
+        f"<p>Обоснование идентичности: {_h((candidate.get('identity_review') or {}).get('rationale'))}; evidence locator: {_h((candidate.get('identity_review') or {}).get('evidence_locator'))}</p>",
+        f"<p>Подтверждения reviewer: молекула — {_h((candidate.get('identity_review') or {}).get('molecule_identity_confirmed'))}; вмешательство — {_h((candidate.get('identity_review') or {}).get('intervention_identity_confirmed'))}; показание — {_h((candidate.get('identity_review') or {}).get('indication_match_confirmed'))}</p>",
+        f"<p>Подтверждённое вмешательство: {_h(', '.join((candidate.get('registry_match') or {}).get('matched_interventions') or []))}; поисковые термины: {_h(', '.join((candidate.get('registry_match') or {}).get('matched_search_terms') or []))}</p>",
+        f"<p>Снимок точного поиска ClinicalTrials.gov: {_h(((candidate.get('registry_match') or {}).get('source') or {}).get('retrieved_at'))}; SHA-256: {_h(((candidate.get('registry_match') or {}).get('source') or {}).get('sha256'))}</p>",
+        f"<p>Показание: {_h(candidate.get('indication'))}</p>",
+        f"<p>Решение: {_h((candidate.get('review') or {}).get('status'))}; reviewer: {_h((candidate.get('review') or {}).get('reviewer'))}; дата: {_h((candidate.get('review') or {}).get('reviewed_at'))}</p>",
+        f"<p>Обоснование допуска: {_h((candidate.get('review') or {}).get('rationale'))}</p>",
+        f"<p>Протокол: {_h(cohort.get('title'))}; фаза: {_h(cohort.get('phase') or ', '.join(cohort.get('phases') or []))}; статус: {_h(cohort.get('status') or (candidate.get('registry_match') or {}).get('overall_status'))}</p>",
+        f"<p>Условия: {_h(', '.join(cohort.get('conditions') or []))}</p>",
+        f"<p>Критерии когорты: {_h(cohort.get('eligibility'))}</p>",
+    ]
+    snapshot = cohort.get("source") or {}
+    out.append(
+        f"<p><small>Снимок ClinicalTrials.gov: {_h(snapshot.get('retrieved_at'))}; SHA-256: {_h(snapshot.get('sha256'))}</small></p>"
+    )
+    out.append("</section>")
+
+    registry = candidate.get("registry_match") or {}
+    partial_matches = registry.get("partial_candidates") or []
+    if partial_matches:
+        partial_rows = []
+        for item in partial_matches:
+            intervention_values = item.get("matched_interventions") or item.get("interventions") or []
+            intervention_names = []
+            for value in intervention_values:
+                if isinstance(value, dict):
+                    name = value.get("name")
+                    kind = value.get("type")
+                    if name:
+                        intervention_names.append(f"{name} ({kind})" if kind else str(name))
+                elif value:
+                    intervention_names.append(str(value))
+            partial_rows.append([
+                _h(item.get("nct")),
+                _link(item.get("url"), item.get("title") or item.get("nct") or "Registry record"),
+                _h(item.get("lead_sponsor")),
+                _h(", ".join(intervention_names)),
+                _h(item.get("overall_status")),
+                _h(item.get("last_update")),
+            ])
+        out += [
+            "<section><h2>Неоднозначные совпадения реестра</h2>",
+            "<p class='warn'>Эти записи не прошли точное сопоставление вмешательства. Они не подтверждают идентичность молекулы, не включены в выбранную клиническую когорту и требуют отдельной ручной проверки.</p>",
+            _table(["NCT", "Исследование", "Спонсор", "Вмешательство", "Статус", "Последнее обновление"], partial_rows),
+            "</section>",
+        ]
+
+    candidates = discovery.get("evidence_candidates") or []
+    evidence_rows = []
+    for item in candidates:
+        evidence_rows.append([
+            _h(item.get("parameter")), _h(item.get("raw_value")),
+            _link(item.get("url"), item.get("article_title") or item.get("id") or "Источник"),
+            _h(item.get("quote")), _h(item.get("publication_year")),
+            _h(item.get("status")),
+        ])
+    out += [
+        "<section><h2>Источники и проверенные входы</h2>",
+        "<h3>Численные фрагменты-кандидаты</h3>",
+        _table(["Параметр", "Значение из источника", "Публикация", "Цитата", "Год", "Статус"], evidence_rows),
+        "<h3>Входы, допущенные после review</h3>",
+        _table(
+            ["Поле", "Значение", "Статус", "Источник", "Метод / допущение", "Проверяющий", "Дата", "Цитата"],
+            _evidence_rows(result.get("reviewed_forecast_inputs") or {}),
+        ),
+        "</section>",
+    ]
+
+    forecast_rows = []
+    for row in forecast.get("annual_schedule", []):
+        forecast_rows.append([
+            _fmt(row.get("calendar_year")), _fmt(row.get("eligible_population")),
+            _fmt(row.get("treatment_starts")), _fmt(row.get("patient_months")),
+            _fmt(row.get("treatment_courses")), _fmt(row.get("treatment_units")),
+            _fmt(row.get("gross_net_price_revenue")),
+            _fmt(row.get("variable_manufacturing_cost")), _fmt(row.get("royalty")),
+            _fmt(row.get("fixed_annual_cost")), _fmt(row.get("operating_contribution")),
+        ])
+    out += [
+        "<section><h2>Patient Forecast</h2>",
+        f"<p>Тип спроса: {_h(forecast.get('kind'))}; статус: {_h(forecast.get('status'))}; единица популяции: {_h((forecast.get('metadata') or {}).get('eligible_population_unit'))}</p>",
+        f"<p>Пробелы входных данных: {_h(', '.join(forecast.get('missing_inputs') or []))}</p>",
+        _table(
+            ["Год", "Eligible population", "Starts", "Patient-months", "Courses", "Treatment units", "Выручка", "Variable cost (не распределён)", "Royalty (не распределён)", "Fixed cost (не распределён)", "Operating contribution (не NPV)"],
+            forecast_rows,
+        ),
+        "<details><summary>Допущения модели спроса</summary><ul>",
+    ]
+    for assumption in forecast.get("assumptions", []):
+        out.append(f"<li>{_h(assumption)}</li>")
+    out += ["</ul></details>", "<h3>Provenance всех входов прогноза</h3>",
+            _table(
+                ["Поле", "Значение", "Статус", "Источник", "Метод / допущение", "Проверяющий", "Дата", "Цитата"],
+                _evidence_rows(forecast.get("input_evidence") or {}),
+            ),
+            "</section>"]
+
+    event_rows = []
+    for event_id, item in (cashflow.get("event_probabilities") or {}).items():
+        event_rows.append([
+            _h(event_id), _fmt(item.get("year")), _h(item.get("parent_event_id")),
+            _fmt(item.get("conditional_probability")), _fmt(item.get("success_probability")),
+            _h(item.get("status")),
+        ])
+    coverage_rows = []
+    for perspective, item in (result.get("cashflow_coverage") or {}).items():
+        coverage_rows.append([
+            _h(perspective), _h(item.get("status")), _h(item.get("reviewer")),
+            _h(item.get("reviewed_at")), _h(item.get("rationale")),
+        ])
+    out += [
+        "<section><h2>Финансовая модель</h2>",
+        "<h3>Подтверждение полноты денежных потоков</h3>",
+        _table(["Перспектива", "Статус покрытия", "Проверяющий", "Дата", "Обоснование"], coverage_rows),
+        f"<p>Валюта: {_h(currency)}; valuation year: {_fmt((cashflow.get('metadata') or {}).get('base_year'))}; horizon: {_fmt((cashflow.get('metadata') or {}).get('horizon_years'))}; money basis: {_h((cashflow.get('metadata') or {}).get('money_basis'))}</p>",
+        "<h3>Клинические, регуляторные и launch events</h3>",
+        _table(["Событие", "Год модели", "Родительское событие", "Условная вероятность", "Вероятность успеха по дереву", "Статус"], event_rows),
+        _perspective_html("Изварино Фарма", (cashflow.get("perspectives") or {}).get("izvarino", {}), currency),
+        _perspective_html("Контрактный производитель", (cashflow.get("perspectives") or {}).get("manufacturing_partner", {}), currency),
+    ]
+
+    ledger_rows = []
+    for flow in cashflow.get("cash_flow_ledger", []):
+        amount = flow.get("amount_evidence") or {}
+        condition = flow.get("conditional_on") or {}
+        ledger_rows.append([
+            _h(flow.get("id")), _h(flow.get("owner")), _h(flow.get("category")),
+            _fmt(flow.get("year")), _h(flow.get("direction")), _fmt(amount.get("value")),
+            _h(amount.get("status")), _h(condition.get("event_id")),
+            _h(condition.get("outcome")), _h(flow.get("transaction_id")),
+        ])
+    out += [
+        "<h3>Реестр денежных потоков</h3>",
+        _table(["ID", "Владелец", "Категория", "Год", "Направление", "Сумма", "Статус", "Event", "Outcome", "Transaction ID"], ledger_rows),
+        "<h3>Внутренние платежи</h3>",
+        _table(
+            ["Transaction ID", "Год", "Сумма", "Валюта", "Примечание"],
+            [[_h(item.get("transaction_id")), _fmt(item.get("year")), _fmt(item.get("amount")),
+              _h(item.get("currency")), _h(item.get("note"))]
+             for item in cashflow.get("internal_transfers", [])],
+        ),
+        "<h3>Методология финансового движка</h3><ul>",
+    ]
+    for item in cashflow.get("methodology", []):
+        out.append(f"<li>{_h(item)}</li>")
+    out.append("</ul></section>")
+
+    out.append("<section><h2>Ограничения и следующие доказательства</h2><ul>")
+    for warning in result.get("warnings", []):
+        out.append(f"<li>{_h(warning)}</li>")
+    out.append("</ul></section>")
+    out.append("</body></html>")
+    return "\n".join(out)
