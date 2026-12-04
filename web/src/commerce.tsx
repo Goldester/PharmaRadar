@@ -1,5 +1,6 @@
 import { useState } from "react"
 import { PreliminaryCard } from "./preliminary-card"
+import { ReviewForms } from "./review-forms"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -486,6 +487,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               </button>
             )}
           </div>
+          <ReviewForms text={text} disabled={busy || finance.busy} save={edit} />
           <textarea
             aria-label="Пакет проверки"
             className="input h-72 font-mono text-sm"
