@@ -13,7 +13,7 @@ from radar.commercial import (
     identity_resolution as ids,
     molecule_dossier as dossier,
 )
-from . import catalog, connections as links, library_files, market, therapy
+from . import catalog, connections as links, library_files, market, therapy, ru_sources
 from .network import Client, Network, bind, SourceError
 from .packages import Problem
 
@@ -224,7 +224,11 @@ def bundle(store, cache):
 
 def maps(store, condition):
     result = []
-    version = links.fingerprint(store, therapy.INPUTS)
+    version = therapy.cache_version(store)
+    # The authorized local documents are mutable and not redistributable.
+    # Re-open the therapy map to inspect them; do not copy cached excerpts to dossiers.
+    if version.endswith(":authorized-local"):
+        return result
     for report in therapy.read_index(store).get("maps", {}).values():
         s = report["resolution"].get("selected") or {}
         names = [s.get("name_en"), s.get("name_ru"), s.get("code"), *s.get("aliases", [])]
@@ -237,7 +241,7 @@ def maps(store, condition):
                     checked=report["updated"],
                     version=version,
                     countries=[
-                        dict(country=c["country"], **{k: c.get(k, []) for k in therapy.FIELDS})
+                        dict(country=c["country"], **{k: [r for r in c.get(k, []) if r.get("redistribution_allowed") is not False] for k in therapy.FIELDS})
                         for c in report["countries"]
                     ],
                 )
@@ -414,11 +418,25 @@ def run(store, op, job):
     for row in result["indication_dossiers"]:
         row["local_therapy_maps"] = maps(store, row["indication"])
     access = list(links.records(store, "krug_dobra", "access_index"))
-    result["access"] = (
-        ru_access.search(target, index=library_files.file(store, access[-1]))
-        if access
-        else dict(status="not_installed", reason="Перечни «Круга добра» доступны в источниках.")
+
+    def lookup_access(name):
+        if len(access) != 1:
+            raise ValueError("Expected one current workspace access snapshot")
+        entry = access[0]
+        found = ru_access.search(name, index=library_files.file(store, entry), raw_only=True)
+        if found["status"] in ("found", "not_found_in_checked_edition"):
+            source = found["source"]
+            if (source["sha256"] != entry["details"]["sha"]
+                    or entry.get("since") not in ("", None, source["observed_on"])):
+                raise ValueError("Access snapshot receipt or observation date mismatch")
+            source["library_receipt"] = entry["receipt"]
+        return found
+
+    result["ru_source_bundle"] = ru_sources.collect(
+        target, grls_lookup=grls, access_lookup=lookup_access if access else None,
+        normalize=links.key, identity_basis=hit.get("russian_inn_basis"),
     )
+    result["access"] = result["ru_source_bundle"]["access_programs"][0]
     result["cohort_index"] = bundle(store, root)["published_index"]
     result["sources"] = list(net.log.values())
     return result
