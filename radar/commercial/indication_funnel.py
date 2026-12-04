@@ -404,12 +404,16 @@ def scoped_market_funnel(cohort, bundle):
                 not record["numerator_population_id"].strip() or
                 record["numerator_population_id"] == scope.get("population_id")):
             reason = "Access requires explicit eligible to accessible population transition"
-        elif field == "share_fraction" and not isinstance(record.get("denominator_population_id"), str):
+        elif field == "share_fraction" and (not isinstance(record.get("denominator_population_id"), str) or
+                ("numerator_population_id" in record and not (isinstance(record.get("numerator_population_id"), str) and record["numerator_population_id"].strip()))):
             reason = "Share requires an explicit accessible population denominator"
         elif field in {"packs_per_exposure", "dosage_units_per_exposure", "net_rub_per_pack"} and (
                 not all(isinstance(record.get(k), str) and record[k].strip()
                         for k in ("presentation_id", "regimen_id"))):
             reason = "Exact presentation and regimen identifiers required"
+        elif field in {"packs_per_exposure", "dosage_units_per_exposure"} and ("distribution_id" in record or "treated_population_id" in record) and not all(
+                isinstance(record.get(k), str) and record[k].strip() for k in ("distribution_id", "treated_population_id")):
+            reason = "Distribution and treated denominator identifiers required"
         elif field == "dosage_units_per_exposure" and not (
                 isinstance(record.get("dosage_unit"), str) and record["dosage_unit"].strip()):
             reason = "Explicit dosage unit required"
@@ -435,9 +439,9 @@ def scoped_market_funnel(cohort, bundle):
         valid = [r for r in rows if eligible(r)]
         # Distinct values or distinct regimen/denominator identifiers are not averaged.
         dimensions = {"access_fraction": ("denominator_population_id", "numerator_population_id"),
-                      "share_fraction": ("denominator_population_id",),
-                      "packs_per_exposure": ("presentation_id", "regimen_id"),
-                      "dosage_units_per_exposure": ("presentation_id", "regimen_id", "dosage_unit"),
+                      "share_fraction": ("denominator_population_id", "numerator_population_id"),
+                      "packs_per_exposure": ("presentation_id", "regimen_id", "distribution_id", "treated_population_id"),
+                      "dosage_units_per_exposure": ("presentation_id", "regimen_id", "dosage_unit", "distribution_id", "treated_population_id"),
                       "net_rub_per_pack": ("presentation_id", "regimen_id")}[field]
         signatures = {(r["value"], *(r.get(k) for k in dimensions)) for r in valid}
         chosen = valid[0] if len(signatures) == 1 else None
@@ -450,12 +454,15 @@ def scoped_market_funnel(cohort, bundle):
         return chosen
 
     access = select("access_fraction", lambda r: True)
-    select("share_fraction", lambda r: bool(access) and
+    share = select("share_fraction", lambda r: bool(access) and
            r.get("denominator_population_id") == access.get("numerator_population_id"))
-    packs = select("packs_per_exposure", lambda r: True)
+    match_distribution = lambda r: (not r.get("distribution_id") or bool(share) and
+        share.get("numerator_population_id") == r.get("treated_population_id"))
+    packs = select("packs_per_exposure", match_distribution)
     match_pack = lambda r: bool(packs) and all(r.get(k) == packs.get(k)
                                               for k in ("presentation_id", "regimen_id"))
-    dosage = select("dosage_units_per_exposure", match_pack)
+    dosage = select("dosage_units_per_exposure", lambda r: match_pack(r) and match_distribution(r) and
+                    all(r.get(k) == packs.get(k) for k in ("distribution_id", "treated_population_id")))
     select("net_rub_per_pack", match_pack)
 
     estimate = cohort.get("eligible_estimate") or {}

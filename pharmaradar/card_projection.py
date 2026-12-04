@@ -115,17 +115,19 @@ def project(dossier, ranking_context=None):
         return diagnostic_card(dossier, ranking_context)
     if dossier.get('schema') != DOSSIER or dossier.get('status') != 'preliminary_not_approved':
         raise ValueError('Нужен предварительный результат досье, не выбор идентичности или финансовый пакет.')
-    if not arr(dossier.get('indication_dossiers')):
+    indication_rows = [(row, f'/indication_dossiers/{i}') for i, row in enumerate(arr(dossier.get('indication_dossiers')))]
+    label_rows = arr(obj(dossier.get('label_indication_dossiers')).get('dossiers'))
+    indication_rows.extend((row, f'/label_indication_dossiers/dossiers/{i}') for i, row in enumerate(label_rows))
+    if not indication_rows:
         return diagnostic_card(dossier, ranking_context)
     cards=[]
     identity=obj(dossier.get('identity_resolution'))
     molecule=dossier.get('molecule')
     synthetic=dossier.get('test_fixture') is True
-    for i, row in enumerate(arr(dossier.get('indication_dossiers'))):
+    for i, (row, root) in enumerate(indication_rows):
         if not isinstance(row,dict): continue
         indication,nct=row.get('indication'),row.get('anchor_nct')
         out=[]
-        root=f'/indication_dossiers/{i}'
         def add(group, field, fact, path, context=None):
             fact=obj(fact)
             meta={'fact':fact,'context':context or {}}

@@ -208,4 +208,26 @@ class CardProjectionTests(unittest.TestCase):
         scoped=[r for r in project(d)['cards'][0]['rows'] if r['group']=='Уточнённая воронка · фиксированная экспозиция']
         self.assertEqual([r['value'] for r in scoped],['scope_not_verified'])
 
+
+    def test_label_only_dossier_projects_without_fabricated_nct(self):
+        d = fixture('synthetic molecule', 'unused', 'NCT00000001', [None]*6)
+        d['indication_dossiers'] = []
+        d['label_indication_dossiers'] = {'dossiers': [{
+            'indication': 'synthetic label topic', 'anchor_nct': None,
+            'evidence_basis': 'label_topic_only',
+            'first_blocked_stage': 'indication_and_cohort_review',
+        }]}
+        p = project(d)
+        self.assertEqual(len(p['cards']), 1)
+        self.assertEqual(p['cards'][0]['indication'], 'synthetic label topic')
+        self.assertIsNone(p['cards'][0]['nct'])
+        self.assertTrue(any(r['field'] == 'Первый незакрытый этап' and
+                            r['value'] == 'indication_and_cohort_review'
+                            for r in p['cards'][0]['rows']))
+        sheet = load_workbook(BytesIO(workbook(p))).active
+        self.assertTrue(any(row[0] == 'synthetic label topic' and row[1] is None
+                            for row in list(sheet.values)[1:]))
+        sheet.parent.close()
+
+
 if __name__=='__main__': unittest.main()

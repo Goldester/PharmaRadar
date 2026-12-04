@@ -842,6 +842,16 @@ class FinanceTest(unittest.TestCase):
         self.assertFalse(contract["route_options"]["automatic_selection"])
         self.assertIsNone(contract["route_options"]["refusal"]["expected_npv"])
 
+    def test_label_only_interface_has_no_fake_nct_and_clear_reconsideration(self):
+        row = dict(indication="synthetic label topic", anchor_nct=None,
+                   evidence_basis="label_topic_only", first_blocked_stage="indication_and_cohort_review")
+        contract = interface_contract(row, {})
+        self.assertIsNone(contract["scope"]["anchor_nct"])
+        self.assertEqual(contract["first_blocked_stage"], "indication_and_cohort_review")
+        self.assertEqual(contract["next_action"], "resolve_indication_and_cohort_review")
+        self.assertEqual(len(contract["reconsider_if"]), 2)
+        self.assertFalse(contract["usable_in_financial_model"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -203,7 +203,7 @@ def discover(client, nct, page_size=20, max_queries=10, molecule_terms=None, *,
             searches.append({**task, "status": "ok", "hit_count": snapshot.payload.get("hitCount"),
                              "articles_scanned": len(articles), "candidate_matches": found,
                              "source": snapshot.reference()})
-        except (SourceError, ValueError, KeyError, TypeError) as exc:
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             searches.append({**task, "status": "error", "error": str(exc)})
     result = {"schema": "pharmaradar.commercial.discovery.v1", "cohort": cohort,
             "searches": searches, "unsearched": tasks[max_queries:],

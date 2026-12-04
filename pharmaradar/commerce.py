@@ -757,7 +757,24 @@ def run(store, op, job):
     attach_ru_sources(store, result, hit, target, grls, op.query)
     result["label_evidence"] = labels.molecule_label_context(
         store, terms, net, search_remote=True)
+    from radar.commercial.label_dossiers import build_label_dossiers
+    from radar.commercial.preliminary_potential import price_anchors
+    label_dossiers = build_label_dossiers(result, requested_indication=op.indication,
+        requested_nct=op.nct, max_topics=getattr(op, "max_indications", 3))
+    result["label_indication_dossiers"] = label_dossiers
+    target_market = next((x for x in result.get("russian_market_evidence", [])
+                          if x.get("role") == "target"), None)
+    def label_supplement(row):
+        supplement(row)
+        row["registration_access_context"] = dict(
+            registration=(target_market or {}).get("result", {}) or {},
+            access=result.get("access") or {},
+            scope="molecule_only_not_indication_or_patient_eligibility")
+        row["price_anchors"] = price_anchors(target_market, "target") if target_market else []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(label_supplement, label_dossiers["dossiers"]))
     result["evidence_path"] = ("registry_indication_dossier" if result["indication_dossiers"] else
+        "label_indication_dossier" if label_dossiers["dossiers"] else
         "label_context_only" if result["label_evidence"]["records"] else "no_confirmed_indication_in_checked_sources")
     for item in result.get("indication_inventory", []):
         item["indication_evidence"] = labels.indication_mentions(result["label_evidence"], item["condition"])
@@ -775,6 +792,13 @@ def run(store, op, job):
             limitation="RU official directives need currentness and cohort review; US schedules require independent RU evidence; exact presentation review required.")
         row["commercial_contract"] = interface_contract(row, result)
         row["commercial_contract"]["registration_access_context"] = result["ru_source_bundle"]
+    for row in label_dossiers["dossiers"]:
+        ru = row.get("russian_regimen_context") or {}
+        packs = pack_candidates(row.get("price_anchors", []))
+        row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
+            schedule_candidates=[*ru.get("schedule_candidates", []), *schedules], pack_candidates=packs,
+            status="review_required", review_operation="regimen-evidence-review", usable_in_financial_model=False)
+        row["commercial_contract"] = interface_contract(row, result)
     cohort_sources = bundle(store, root)
     result["cohort_index"] = cohort_sources["published_index"]
     result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
@@ -841,7 +865,7 @@ def interface_contract(row, result):
     grls = (target.get("result") or {}).get("grls") or {}
     access = result.get("access") or {}
     scoped = funnel.get("scoped_market_funnel") or {}
-    blocker = (scoped.get("first_blocked_stage") if scoped.get("basis") else actual.get("first_blocked_stage"))
+    blocker = (scoped.get("first_blocked_stage") if scoped.get("basis") else actual.get("first_blocked_stage")) or row.get("first_blocked_stage")
     from radar import ru_registration
     from radar.commercial.dossier import ROUTE_COMPARISON_SCHEMA, ROUTE_REQUIREMENTS
 
@@ -857,7 +881,7 @@ def interface_contract(row, result):
     # remains the authority for the inner snapshot/product representation.
     return dict(
         schema="pharmaradar.commercial.interface.v1",
-        scope=dict(indication=row["indication"], anchor_nct=row["anchor_nct"]),
+        scope=dict(indication=row.get("indication"), anchor_nct=row.get("anchor_nct"), evidence_basis=row.get("evidence_basis")),
         funnel=dict(actual=actual, scoped_market=scoped, prices=funnel.get("prices", {}),
                     foreign_price_references=funnel.get("foreign_price_references", {}),
                     fixed_course=funnel.get("fixed_course"),

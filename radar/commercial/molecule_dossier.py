@@ -141,7 +141,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                     row["cointervention_candidates"].append({"name": name,
                         "type": intervention["type"], "status": "role_unverified",
                         "source": cohort["source"]})
-        except (SourceError, ValueError, KeyError, TypeError) as exc:
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             row["error"] = str(exc)
         if cohort_search is not None:
             emit({"stage": "cohort_literature", "status": "started", "condition": group["condition"]})
@@ -174,7 +174,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 "title": article.get("title"), "pmid": article.get("pmid"),
                 "doi": article.get("doi"), "publication_year": article.get("pubYear"),
                 "license": article.get("license"), "status": "candidate"})
-    except (SourceError, ValueError, KeyError, TypeError) as exc:
+    except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         global_search.update(status="error", error=str(exc))
 
     emit({"stage": "global_literature", "status": global_search["status"]})
