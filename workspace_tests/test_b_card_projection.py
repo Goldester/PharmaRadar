@@ -39,4 +39,47 @@ class CardProjectionTests(unittest.TestCase):
         d=fixture('a','=1+1','NCT00000001',[1]*6); w=load_workbook(BytesIO(workbook(project(d))))
         self.assertEqual(w.active['A2'].data_type,'s'); self.assertEqual(w.active['A2'].value,'=1+1'); w.close()
 
+    def test_range_programme_and_decision_scope(self):
+        d=fixture('a','x','NCT00000001',[1]*6)
+        p=d['indication_dossiers'][0]['preliminary_potential']
+        f=p['indication_funnel']; actual=f['actual']
+        actual['stages'][0].update(low=100,high=200,status='estimate_range')
+        actual['first_blocked_stage']='access'
+        import copy
+        actual['range_calculations']={bound:copy.deepcopy(actual) for bound in ('low','high')}
+        for bound,value in (('low',100),('high',200)):
+            actual['range_calculations'][bound]['stages'][0]['value']=value
+        f['published_cohort_funnels']=[{'scope':{'population':'historical programme'},'funnel':copy.deepcopy(actual)}]
+        group=f['scenario_groups'][0];group['basis']='comparator_annual_cost_positioning_only'
+        group['scenarios'][1]['conditional_price_positioning_rub']={'low':20,'high':40,'status':'scenario_only','unit':'RUB_per_100_patient_years'}
+        p['next_action']={'action':'check_license_terms','basis':'synthetic','changes_if':['clinical benefit','net price']}
+        rows=project(d,ranking_context={'rank':5,'score_date':'2026-01-01'})['cards'][0]['rows']
+        self.assertEqual([r['value'] for r in rows if r['group']=='Фактическая / предварительная воронка · диапазон'],[100,200])
+        self.assertIsNone(rows[0]['value'])
+        self.assertEqual([r['value'] for r in rows if r['group'].endswith(' · только позиционирование')],[20,40])
+        self.assertEqual([r['value'] for r in rows if r['field']=='Что изменит решение'],['clinical benefit','net price'])
+        self.assertEqual([r['value'] for r in rows if r['field']=='Первый незакрытый этап'],['Доступ'])
+        self.assertEqual([r['value'] for r in rows if r['group']=='Происхождение рейтинга'],[5,'2026-01-01'])
+        self.assertTrue(any(r['group'].startswith('Историческая программная когорта') for r in rows))
+
+    def test_checked_snapshot_distinguishes_empty_and_unavailable(self):
+        d=fixture('a','x','NCT00000001',[1]*6)
+        d.pop('desktop_ru_evidence')
+        for products,status in (([],'not_found_in_checked_snapshot'),([{'registration':'synthetic'}],'found_in_checked_snapshot')):
+            d['russian_market_evidence']=[{'role':'target','result':{'grls':{'status':'snapshot_parsed','as_of':'2026-01-01','source_url':'https://example.invalid/synthetic','products':products}}}]
+            rows=project(d)['cards'][0]['rows']
+            r=next(r for r in rows if r['group']=='ГРЛС')
+            self.assertEqual(r['status'],status);self.assertIn('2026-01-01',r['dates']);self.assertIn('https://example.invalid',r['links'])
+
+    def test_large_xlsx_cells_preserve_all_text(self):
+        d=fixture('a','x','NCT00000001',[1]*6)
+        p=project(d)
+        long='=1+1'+'🧪'*20000+'tail'
+        p['cards'][0]['rows'][0]['context']=long
+        w=load_workbook(BytesIO(workbook(p)))
+        self.assertIn('Длинные поля',w.sheetnames)
+        self.assertEqual(''.join(r[3] for r in list(w['Длинные поля'].values)[1:] if r[0]==2 and r[1]=='context'),long)
+        self.assertFalse(any(c.data_type=='f' for sheet in w for row in sheet for c in row))
+        w.close()
+
 if __name__=='__main__': unittest.main()
