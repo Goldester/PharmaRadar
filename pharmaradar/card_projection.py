@@ -403,7 +403,7 @@ def project(dossier, ranking_context=None):
         add('Решение','Следующее действие',{'value':next_action.get('action') or 'Проверить первый недостающий вход и его применимость к когорте','status':'preliminary','reason':next_action.get('basis')},root+'/preliminary_potential/next_action/action',next_action)
         for j, change in enumerate(arr(next_action.get('changes_if')) or ['Подтверждение клинической пользы и когорты','Доступ и цена нетто РФ','Территориальные права и реализуемость']):
             add('Решение','Что изменит решение',{'value':change,'status':'needs_review'},root+f'/preliminary_potential/next_action/changes_if/{j}',next_action)
-        blocker=obj(f.get('actual')).get('first_blocked_stage') if valid else None
+        blocker=obj(f.get('actual')).get('first_blocked_stage') if valid else row.get('first_blocked_stage')
         add('Решение','Первый незакрытый этап',{'value':STAGES.get(blocker,blocker),'status':'needs_review','missing_reason':'Подтвердить применимость источников и оба шлюза.'},fp+'/actual/first_blocked_stage')
         add('Идентификация','Молекула',{'value':molecule,'status':identity.get('status') or 'unreviewed'},'/molecule')
         add('Идентификация','Исходный запрос',{'value':identity.get('query'),'status':identity.get('status') or 'unreviewed'},'/identity_resolution/query',identity)
