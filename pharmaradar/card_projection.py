@@ -41,7 +41,7 @@ def metadata(x):
     return '\n'.join(dict.fromkeys(dates)), '\n'.join(dict.fromkeys(links))
 
 
-def project(dossier):
+def project(dossier, ranking_context=None):
     if dossier.get('schema') != DOSSIER or dossier.get('status') != 'preliminary_not_approved':
         raise ValueError('Нужен предварительный результат досье, не выбор идентичности или финансовый пакет.')
     cards=[]
@@ -114,12 +114,18 @@ def project(dossier):
         for j,m in candidates or [(-2,{})]:
             data=obj(obj(m.get('result')).get('grls'))
             # Never turn missing/empty products into a negative registration finding.
-            status=data.get('status') or ('records_present_unreviewed' if data.get('products') else 'unknown')
+            source_status=data.get('status')
+            status=source_status or ('records_present_unreviewed' if data.get('products') else 'unknown')
+            if source_status == 'snapshot_parsed':
+                status='found_in_checked_snapshot' if data.get('products') else 'not_found_in_checked_snapshot'
             rp='/desktop_ru_evidence/registration' if j==-1 else f'/russian_market_evidence/{j}/result/grls' if j>=0 else '/missing/registration'
-            add('ГРЛС','Результат проверки',{'value':status,'status':status},rp,data)
+            add('ГРЛС','Результат проверки',{'value':status,'status':status,'reason':data.get('limitation') or data.get('error') or m.get('error')},rp,data)
+            if source_status and source_status != status:
+                add('ГРЛС','Исходный статус адаптера',{'value':source_status,'status':source_status},rp+'/status',data.get('source'))
             for record_key in ('products','records'):
                 for k,rec in enumerate(arr(data.get(record_key))):
-                    add('ГРЛС',f'Запись {k+1}',{'value':rec,'status':status},f'{rp}/{record_key}/{k}',data.get('source'))
+                    record_context={k:v for k,v in data.items() if k not in ('products','records')}
+                    add('ГРЛС',f'Запись {k+1}',{'value':rec,'status':status},f'{rp}/{record_key}/{k}',record_context)
         status=access.get('status') or 'unknown'
         ap='/desktop_ru_evidence/access' if ru.get('access') else '/access'
         add('Программы доступа','Результат проверки',{'value':status,'status':status},ap,access)
@@ -130,19 +136,35 @@ def project(dossier):
             add('Решение','Что изменит решение',{'value':change,'status':'needs_review'},root+f'/preliminary_potential/next_action/changes_if/{j}',next_action)
         blocker=obj(f.get('actual')).get('first_blocked_stage') if valid else None
         add('Решение','Первый незакрытый этап',{'value':STAGES.get(blocker,blocker),'status':'needs_review','missing_reason':'Подтвердить применимость источников и оба шлюза.'},fp+'/actual/first_blocked_stage')
+        if ranking_context:
+            for key,value in ranking_context.items():
+                add('Происхождение рейтинга',key,{'value':value,'status':'ranking_context_only'},'/batch/ranking/'+key,ranking_context)
         cards.append({'indication':indication,'nct':nct,'index':i,'rows':out})
     return {'status':'preliminary_not_approved','usable_in_financial_model':False,'cards':cards}
 
 
 def workbook(projection):
     book=Workbook(); sheet=book.active; sheet.title='Карточка'; sheet.append(COLS)
+    overflow=None
+    row_number=1
     for card in projection['cards']:
         for row in card['rows']:
+            row_number+=1
             for col,key in enumerate(COLS,1):
                 value=row[key]
-                # Excel has a cell size limit. Fail rather than silently truncate provenance.
-                if isinstance(value,str) and len(value)>32767: raise ValueError('Поле слишком велико для XLSX; сохраните исходный JSON.')
-                c=sheet.cell(sheet.max_row+1 if col==1 else sheet.max_row,col,value)
+                # Keep the complete original text: Excel cells allow 32767
+                # UTF-16 code units. Use numbered chunks in a separate sheet.
+                if isinstance(value,str) and len(value.encode('utf-16-le'))//2>32767:
+                    if overflow is None:
+                        overflow=book.create_sheet('Длинные поля')
+                        overflow.append(('row','column','part','text'))
+                        overflow.freeze_panes='D2'
+                        overflow.column_dimensions['D'].width=100
+                    for part,start in enumerate(range(0,len(value),15000),1):
+                        overflow.append((row_number,key,part,value[start:start+15000]))
+                        overflow.cell(overflow.max_row,4).data_type='s'
+                    value=f'См. лист «Длинные поля»: строка {row_number}, поле {key}'
+                c=sheet.cell(row_number,col,value)
                 if isinstance(value,str): c.data_type='s'  # no spreadsheet formula injection
     for c in sheet[1]: c.font=Font(bold=True,color='FFFFFF'); c.fill=PatternFill('solid',fgColor='27435B')
     sheet.freeze_panes='F2'; sheet.auto_filter.ref=sheet.dimensions
