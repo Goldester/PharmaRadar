@@ -335,7 +335,7 @@ def extract_pages(pages,doc,lex,receipt):
             offsets.append(pos); locations.append((n,section))
             text_parts.append(line+"\n"); pos+=len(line)+1
     text="".join(text_parts)
-    stats=dict(pages_with_treatment=len(blocks),grade_anchors=0,explicit_blocks=0,matched_blocks=0,unmatched_blocks=0,modality_blocks=0,unclassified_blocks=0)
+    stats=dict(pages_with_treatment=len(blocks),grade_anchors=0,explicit_blocks=0,matched_blocks=0,unmatched_blocks=0,modality_blocks=0,unclassified_blocks=0,class_blocks=0,class_directives=0)
     rows=[]
     if not text: return rows,stats
     starts=recommendation_starts(text,lex)
@@ -423,6 +423,9 @@ def extract_pages(pages,doc,lex,receipt):
             rows[i]["class_mentions"]=r["class_mentions"]
             rows[i]["class_context_status"]=r["evidence_status"]
             rows[i]["class_mapping_basis"]=r["class_mapping_basis"]
+            rows[i]["class_span_basis"]=r["class_span_basis"]
+            rows[i]["class_context_reason"]=r["class_context_reason"]
+            rows[i]["redistribution_allowed"]=False
     return rows,stats
 
 def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
