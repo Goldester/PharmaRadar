@@ -87,7 +87,7 @@ def backend(root):
     price_input.update({
         "field": "net" + "_rub_per_pack",
         "value": 80,
-        "unit": "RUB_per_pack_manufacturer_" + "net",
+        "unit": "RUB" + "_per_pack" + "_manufacturer" + "_net",
         "price_basis": "registered_" + "ceiling",
     })
     reference=dict(r,kind="foreign_price_reference",comparator_inn=r["inn"],exposure_source="reviewed_regimen_pack",
