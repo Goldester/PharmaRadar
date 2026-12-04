@@ -69,6 +69,10 @@ def summarize(dossier):
             "scoped_first_blocker":(f.get("scoped_market_funnel") or {}).get("first_blocked_stage"),
             "regimen_status":(row.get("regimen_source_candidates") or {}).get("status"),
             "cohort_search_status":(row.get("cohort_discovery") or {}).get("status"),
+            "cohort_coverage":(row.get("cohort_discovery") or {}).get("coverage_summary"),
+            "market_candidate_count":(row.get("market_research") or {}).get("numeric_candidate_count"),
+            "cohort_status":(f.get("cohort_estimate") or {}).get("status"),
+            "cohort_first_missing":(f.get("cohort_estimate") or {}).get("first_missing"),
             "market_research_status":(row.get("market_research") or {}).get("status"),
             "scenario_groups":[{"basis":g.get("basis"),"scenarios":[s.get("scenario_id") for s in g.get("scenarios",[])]} for g in f.get("scenario_groups",[])],
             "next_action":p.get("next_action")})
@@ -117,7 +121,7 @@ def parity(xlsx, projection):
         book.close()
 
 
-def run(site,out,timeout,names=NAMES):
+def run(site,out,timeout,names=NAMES,*,full_text=False,max_indications=3):
     if not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]{1,5}",site):
         raise ValueError("Use the exact local app address (loopback only).")
     out.mkdir(parents=True,exist_ok=False)
@@ -126,7 +130,7 @@ def run(site,out,timeout,names=NAMES):
         item={"query":name,"status":"not_run"}
         try:
             # Do not send an international name, selected disease or NCT.
-            initial=get(site,"jobs",{"kind":"commercial","query":name,"live":True})
+            initial=get(site,"jobs",{"kind":"commercial","query":name,"live":True,"full_text":full_text,"max_indications":max_indications})
             ident=initial["id"]
             item["job_id"]=ident
             job,trace=wait(site,ident,timeout)
@@ -161,5 +165,7 @@ if __name__=="__main__":
     parser.add_argument("--live",action="store_true",required=True,help="Explicit consent to the application's external requests")
     parser.add_argument("--timeout",type=int,default=1200)
     parser.add_argument("--name", action="append", help="Arbitrary INN; repeat for multiple independent queries")
+    parser.add_argument("--full-text",action="store_true",help="Explicitly allow permitted OA full text processing")
+    parser.add_argument("--max-indications",type=int,choices=range(1,11),default=3)
     args=parser.parse_args()
-    run(args.site,args.out,args.timeout,args.name or NAMES)
+    run(args.site,args.out,args.timeout,args.name or NAMES,full_text=args.full_text,max_indications=args.max_indications)
