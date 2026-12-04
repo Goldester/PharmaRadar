@@ -361,11 +361,16 @@ def read_index(store):
     return json.loads(path.read_bytes()) if path.exists() else {}
 
 
+def cache_version(store):
+    has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
+    return "official-asia-v3:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+
+
 def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
     authorized_root = store.home / "authorized_guidelines"
     has_authorized = (authorized_root / "manifest.json").exists()
-    version = "official-asia-v3:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    version = cache_version(store)
     personal_index = read_index(store)
     index = library.team_index(store)
     resolution = resolve(store, net, request, index)
