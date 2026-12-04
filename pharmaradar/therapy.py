@@ -19,7 +19,7 @@ from .network import Client, Network, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
 from radar.oa_guideline_rights import checked_article
-from radar import va_guidelines
+from radar import va_guidelines, jp_guideline_facts
 
 INPUTS = [
     *library.COUNTRY,
@@ -183,7 +183,7 @@ def primary(selected, net, full):
 
 
 def va_catalogue(selected, net):
-    docs, evidence = va_guidelines.checked_facts(selected)
+    docs = []
     receipt = dict(source="VA/DoD official guideline catalogue", query_url=va_guidelines.CATALOG,
                    scope="Official catalogue titles only; separately checked edition facts are not live extractions")
 
@@ -199,7 +199,7 @@ def va_catalogue(selected, net):
         receipt.update(status="found" if matched else "not_found_in_checked_search", matched=len(matched), source_receipt=ref)
     except (OSError, ValueError, KeyError) as exc:
         receipt.update(status="source_unavailable", reason=type(exc).__name__)
-    return dict(documents=docs, guideline_evidence=evidence, discovery=dict(sources=[receipt]))
+    return dict(documents=docs, discovery=dict(sources=[receipt]))
 
 
 def regional(country, selected, net, store, full=False):
@@ -456,6 +456,12 @@ def build(store, request, job):
                     population_context=population_context(store, net, s))
     pages = {p["country"]: p for p in result["countries"]}
     personal(store, code, pages)
+    # Edition facts are independent of language resolution and network success.
+    # Keep them separate from the old reviewed map and never promote to approval.
+    for country, source in (("US", va_guidelines), ("JP", jp_guideline_facts)):
+        docs, rows = source.checked_facts(s)
+        pages[country]["documents"].extend(docs)
+        pages[country].setdefault("guideline_evidence", []).extend(rows)
     jobs = [("RU", "Рекомендации Минздрава", lambda: guidelines.russian(store, s, net))]
     jobs.extend(
         (country, "Разрешённые локальные документы", partial(load_authorized_asia, authorized_root, s, country))
