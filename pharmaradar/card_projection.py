@@ -239,12 +239,35 @@ def project(dossier, ranking_context=None):
                         fp+'/cohort_estimate/'+key+'/'+str(j),obs)
         research=obj(row.get('cohort_discovery'))
         if research:
-            add('Поиск публикаций','Статус',{'value':research.get('status'),'status':'context_only'},root+'/cohort_discovery/status',research)
+            add('Поиск публикаций','Статус',{'value':research.get('status'),'status':'context_only','reason':research.get('gap_reason')},root+'/cohort_discovery/status',research.get('coverage_summary'))
+            for j,search in enumerate(arr(research.get('searches'))):
+                search=obj(search)
+                add('Поиск публикаций · охват',search.get('kind') or 'Запрос',{'value':search.get('hit_count'),'unit':'publications','status':search.get('status') or 'unknown','reason':search.get('reason')},root+'/cohort_discovery/searches/'+str(j),search)
+            for key,value in obj(research.get('coverage_summary')).items():
+                add('Поиск публикаций · охват',key,{'value':value,'status':'context_only'},root+'/cohort_discovery/coverage_summary/'+key)
+            for j,doc in enumerate(arr(research.get('documents'))):
+                doc=obj(doc)
+                add('Поиск публикаций · документы',doc.get('title') or 'Публикация',{'value':doc.get('pmid'),'status':doc.get('full_text_status') or 'not_checked'},root+'/cohort_discovery/documents/'+str(j),doc)
             for j,obs in enumerate(arr(research.get('candidates'))):
                 obs=obj(obs)
                 add('Поиск публикаций','Кандидат — не вход модели',{'value':obs.get('raw_value') if obs.get('usable_in_financial_model') is False else None,
                     'unit':obs.get('unit_hint'),'status':'needs_manual_review',
                     'reason':'Число из поиска не подтверждает территорию, период, когорту или пригодность для расчёта.'},root+'/cohort_discovery/candidates/'+str(j),obs)
+        market=obj(row.get('market_research'))
+        if market.get('usable_in_financial_model') is False:
+            mp=root+'/market_research'
+            add('Поиск рыночных доказательств','Числовые кандидаты',{'value':market.get('numeric_candidate_count'),'unit':'candidates','status':'context_only','reason':market.get('limitation')},mp+'/numeric_candidate_count')
+            for j,search in enumerate(arr(market.get('searches'))):
+                search=obj(search)
+                add('Поиск рыночных доказательств · охват',search.get('metric') or 'Запрос',{'value':search.get('hit_count'),'unit':'publications','status':search.get('status') or 'unknown','reason':search.get('error')},mp+'/searches/'+str(j),search)
+            for j,pub in enumerate(arr(market.get('publications'))):
+                for k,numeric in enumerate(arr(obj(pub).get('numeric_candidates'))):
+                    numeric=obj(numeric)
+                    if numeric.get('usable_in_financial_model') is not False: continue
+                    add('Поиск рыночных доказательств · кандидаты',numeric.get('metric') or 'Число',{'value':numeric.get('raw_value'),
+                        'unit':numeric.get('unit_family'),'status':'needs_manual_review',
+                        'reason':'Не измеренный рынок; требуется проверка источника, территории, когорты, периода, знаменателя и единицы.'},
+                        mp+'/publications/'+str(j)+'/numeric_candidates/'+str(k),numeric)
         evidence=obj(row.get('indication_evidence'))
         if evidence and evidence.get('usable_in_financial_model') is False:
             ep=root+'/indication_evidence'
