@@ -1,9 +1,10 @@
 import {test, expect, type Page} from "@playwright/test"
 import {spawn, execFileSync, type ChildProcess} from "node:child_process"
-import {writeFileSync} from "node:fs"
+import {writeFileSync, readFileSync} from "node:fs"
+import {join} from "node:path"
 import {fileURLToPath} from "node:url"
 
-const root=fileURLToPath(new URL("../../",import.meta.url))
+const root=process.env.PHARMARADAR_RELEASE_ROOT||fileURLToPath(new URL("../../",import.meta.url))
 const python=process.env.PHARMARADAR_PYTHON||"python"
 let server:ChildProcess|undefined
 let url=""
@@ -100,6 +101,9 @@ test("real ranking Top-3 -> batch -> individual XLSX despite one failed molecule
   const panel=page.getByRole("region",{name:"Коммерческий анализ Top-N"})
   await panel.getByRole("button",{name:/Отправить Top-N/}).click()
   await expect(panel.getByText("Ошибка сбора",{exact:false})).toBeVisible()
+  await expect(panel.getByRole("button",{name:"Открыть · ралинепаг"})).toBeVisible()
+  await expect(panel.getByRole("button",{name:"Открыть · дупилумаб"})).toBeVisible()
+  await expect(panel.getByText("Предварительное досье",{exact:true})).toHaveCount(2)
   const response=page.waitForResponse(r=>/\/api\/v1\/jobs\/[^/]+\/card\?item=2$/.test(r.url())&&r.ok())
   await panel.getByRole("button",{name:"Открыть · дупилумаб"}).click()
   const projection:Projection=await (await response).json()
@@ -160,4 +164,30 @@ test("two expert forms, stale identity rejection and no finance bypass",async({p
   await page.getByRole("button",{name:"Проверить и рассчитать"}).click()
   await expect(page.getByRole("alert")).toBeVisible()
   await expect(page.getByText("Пациенты и выручка",{exact:true})).toHaveCount(0)
+})
+
+
+test("README launch from clean unpacked ZIP uses the packaged client without overrides",async({page,request})=>{
+  const normal=process.env.PHARMARADAR_ZIP_URL
+  test.skip(!normal,"Run tools/b_acceptance_zip.py for ordinary launch acceptance")
+  const url=normal!
+  const html=readFileSync(join(root,"pharmaradar","static","index.html"))
+  const actual=await request.get(url+"/")
+  expect(actual.ok()).toBeTruthy()
+  expect(await actual.body()).toEqual(html)
+  for(const [,asset] of html.toString("utf8").matchAll(/(?:src|href)="(\/assets\/[\w.-]+\.(?:js|css))"/g)){
+    const response=await request.get(url+asset)
+    expect(response.ok()).toBeTruthy()
+    expect(await response.body()).toEqual(readFileSync(join(root,"pharmaradar","static",asset.slice(1))))
+  }
+  const status=await (await request.get(url+"/api/v1/status")).json()
+  expect(status.active).toBeNull()
+  expect(await (await request.get(url+"/api/v1/models")).json()).toEqual([])
+  await page.goto(url+"/")
+  await expect(page.getByRole("heading",{name:"Начало работы"})).toBeVisible()
+  await page.getByRole("link",{name:"Коммерческий анализ",exact:true}).click()
+  await expect(page.getByRole("textbox",{name:"Вещество"})).toBeVisible()
+  await page.getByRole("button",{name:"Проверка и расчёт"}).click()
+  await page.getByRole("textbox",{name:"Пакет проверки"}).fill(JSON.stringify({candidate:{label:"synthetic",nct:"NCT00000001",indication:"Test"}}))
+  await expect(page.getByRole("region",{name:"Формы экспертных подтверждений"})).toBeVisible()
 })
