@@ -13,7 +13,7 @@ from radar.commercial import (
     identity_resolution as ids,
     molecule_dossier as dossier,
 )
-from . import catalog, connections as links, library_files, market, therapy
+from . import catalog, connections as links, library_files, market, therapy, labels
 from .network import Client, Network, bind, SourceError, now
 from .packages import Problem
 
@@ -313,6 +313,18 @@ def run(store, op, job):
         result = dossier.auto_collect_molecule(client, op.query, resolver=lambda *_: hit)
         # Preserve independently observed exact Russian registration even if the
         # international identity is unresolved. Do not select among substances.
+        if hit.get("status") == "russian_name_candidate" and hit.get("russian_inn_candidate"):
+            exact = [c for c in hit.get("russian_name_candidates", []) if c.get("match") == "literal"]
+            if len(exact) == 1:
+                target = hit["russian_inn_candidate"]
+                item = dict(role="target", query=target, identity_status="russian_registration_only",
+                            result=None, error=None)
+                try:
+                    item["result"] = market.market(store, net, grls, target, root / "prices", client.offline)
+                except (SourceError, OSError, ValueError, KeyError, TypeError) as exc:
+                    item["error"] = str(exc)
+                result["russian_market_evidence"] = [item]
+                result["access"] = access_context(store, target)
         result["sources"] = list(net.log.values())
         return result
     job.preview(
@@ -447,22 +459,32 @@ def run(store, op, job):
             pass
     for row in result["indication_dossiers"]:
         row["local_therapy_maps"] = maps(store, row["indication"])
-    access = list(links.records(store, "krug_dobra", "access_index"))
-    if access:
-        try:
-            result["access"] = ru_access.search(target, index=library_files.file(store, access[-1]))
-        except (OSError, ValueError, KeyError, TypeError, Problem) as exc:
-            result["access"] = dict(status="source_unavailable", records=[], error=type(exc).__name__)
-    else:
-        result["access"] = dict(status="not_installed", records=[],
-                                reason="Перечни «Круга добра» доступны в источниках.")
-    result["access"].setdefault("source", dict(url=ru_access.URL, observed_on=None))
-    result["access"].setdefault("checked_at", now())
+    result["access"] = access_context(store, target)
+    result["label_evidence"] = labels.molecule_label_context(
+        store, terms, net, search_remote=not bool(result["indication_dossiers"]))
+    result["evidence_path"] = ("registry_indication_dossier" if result["indication_dossiers"] else
+        "label_context_only" if result["label_evidence"]["records"] else "no_confirmed_indication_in_checked_sources")
     for row in result["indication_dossiers"]:
         row["commercial_contract"] = interface_contract(row, result)
     result["cohort_index"] = bundle(store, root)["published_index"]
     result["sources"] = list(net.log.values())
     return result
+
+
+def access_context(store, target):
+    """Return a dated independent access-program context, even with no NCT."""
+    access = list(links.records(store, "krug_dobra", "access_index"))
+    if access:
+        try:
+            context = ru_access.search(target, index=library_files.file(store, access[-1]))
+        except (OSError, ValueError, KeyError, TypeError, Problem) as exc:
+            context = dict(status="source_unavailable", records=[], error=type(exc).__name__)
+    else:
+        context = dict(status="not_installed", records=[],
+                                reason="Перечни «Круга добра» доступны в источниках.")
+    context.setdefault("source", dict(url=ru_access.URL, observed_on=None))
+    context.setdefault("checked_at", now())
+    return context
 
 
 def interface_contract(row, result):

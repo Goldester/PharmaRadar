@@ -12,6 +12,7 @@ from radar.commercial.patient_forecast import calculate_forecast
 from radar.commercial import cohort_evidence, cohort_estimate, indication_funnel
 from datetime import date
 from pharmaradar.commerce import interface_contract
+from pharmaradar import labels
 
 
 class FakeChEMBL:
@@ -171,6 +172,30 @@ class RussianDossierTest(unittest.TestCase):
                 self.assertFalse(out["research_contexts"][0]["commercial_eligible"])
                 self.assertFalse(row["preliminary_potential"]["usable_in_financial_model"])
                 self.assertEqual(out["review_gates"], {"identity": "pending", "commercial": "pending"})
+
+
+class LabelFallbackTest(unittest.TestCase):
+    def test_old_or_unstudied_molecule_uses_label_without_fake_nct(self):
+        single = dict(set_id="11111111-1111-1111-1111-111111111111", id="synthetic",
+                      effective_time="20260101", version="1",
+                      indications_and_usage=["Synthetic indication for arbitrary old medicine"],
+                      openfda=dict(substance_name=["Arbitrary old medicine"]))
+        combo = dict(single, set_id="22222222-2222-2222-2222-222222222222",
+                     openfda=dict(substance_name=["Arbitrary old medicine", "Another medicine"]))
+        other = dict(single, set_id="33333333-3333-3333-3333-333333333333",
+                     openfda=dict(substance_name=["Different medicine"]))
+        def records(store, source, kind):
+            if source == "dailymed":
+                return [dict(details=r, url="https://example.invalid", receipt="fixture", since="2026-01-01")
+                        for r in (single, combo, other)]
+            return []
+        with patch.object(labels.connections, "records", side_effect=records):
+            out = labels.molecule_label_context(None, ["arbitrary old medicine"], None)
+        self.assertEqual(len(out["records"]), 2)
+        self.assertEqual(out["records"][0]["identity_scope"], "exact_active_ingredient_candidate")
+        self.assertEqual(out["records"][1]["identity_scope"], "combination_context_only")
+        self.assertTrue(all(r["anchor_nct"] is None for r in out["records"]))
+        self.assertFalse(out["usable_in_financial_model"])
 
 
 class RegistryPaginationTest(unittest.TestCase):
