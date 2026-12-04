@@ -379,7 +379,9 @@ def scoped_market_funnel(cohort, bundle):
     scope = cohort.get("scope") or {}
     criteria = cohort.get("criteria")
     records = [r for r in (bundle or {}).get("records", []) if isinstance(r, dict)
-               and r.get("kind") == "commercial_input"]
+               and r.get("kind") == "commercial_input"
+               and key(r.get("inn")) in set(scope.get("inn_terms") or [])
+               and concept(r.get("indication")) == scope.get("indication")]
     audit, candidates = [], []
     for record in records:
         field = record.get("field")
@@ -388,9 +390,9 @@ def scoped_market_funnel(cohort, bundle):
             reason = "Molecule, indication, period, population or clinical scope mismatch"
         elif not source_ok(record) or not _date_ok(record.get("source_date"), scope.get("as_of")):
             reason = "Need source URL, locator, observation date, method and reviewed evidence status"
-        elif record.get("basis") not in DEMAND_BASES.get(scope.get("metric"), set()):
+        elif not isinstance(record.get("basis"), str) or record.get("basis") not in DEMAND_BASES.get(scope.get("metric"), set()):
             reason = "Demand basis incompatible with target measure"
-        elif field not in MARKET_FIELDS or record.get("unit") != MARKET_FIELDS.get(field):
+        elif not isinstance(field, str) or field not in MARKET_FIELDS or record.get("unit") != MARKET_FIELDS.get(field):
             reason = "Unknown field or incompatible unit"
         elif not _market_numeric(record.get("value"), positive=field in {
                 "packs_per_exposure", "dosage_units_per_exposure"},
@@ -402,6 +404,8 @@ def scoped_market_funnel(cohort, bundle):
                 not record["numerator_population_id"].strip() or
                 record["numerator_population_id"] == scope.get("population_id")):
             reason = "Access requires explicit eligible to accessible population transition"
+        elif field == "share_fraction" and not isinstance(record.get("denominator_population_id"), str):
+            reason = "Share requires an explicit accessible population denominator"
         elif field in {"packs_per_exposure", "dosage_units_per_exposure", "net_rub_per_pack"} and (
                 not all(isinstance(record.get(k), str) and record[k].strip()
                         for k in ("presentation_id", "regimen_id"))):
@@ -430,9 +434,12 @@ def scoped_market_funnel(cohort, bundle):
         rows = [r for r in candidates if r["field"] == field]
         valid = [r for r in rows if eligible(r)]
         # Distinct values or distinct regimen/denominator identifiers are not averaged.
-        signatures = {(r["value"], r.get("denominator_population_id"),
-                       r.get("numerator_population_id"), r.get("presentation_id"),
-                       r.get("regimen_id"), r.get("dosage_unit")) for r in valid}
+        dimensions = {"access_fraction": ("denominator_population_id", "numerator_population_id"),
+                      "share_fraction": ("denominator_population_id",),
+                      "packs_per_exposure": ("presentation_id", "regimen_id"),
+                      "dosage_units_per_exposure": ("presentation_id", "regimen_id", "dosage_unit"),
+                      "net_rub_per_pack": ("presentation_id", "regimen_id")}[field]
+        signatures = {(r["value"], *(r.get(k) for k in dimensions)) for r in valid}
         chosen = valid[0] if len(signatures) == 1 else None
         for r in rows:
             audit.append(dict(field=field, record=r, decision="accepted" if chosen and r in valid else "rejected",
@@ -488,7 +495,8 @@ def scoped_market_funnel(cohort, bundle):
                    for k in dependencies]
         return dict(id=ident, value=value, unit=unit,
                     status="derived_estimate" if value is not None else "unknown",
-                    source=sources, period=period, method=method,
+                    source=sources, source_date=[s["source_date"] for s in sources],
+                    period=period, method=method,
                     blocked_by=[k for k in dependencies if evidence[k]["value"] is None])
     treated = ("eligible", "access_fraction", "share_fraction")
     pack_unit = "pack_equivalents" if stock else "pack_equivalents_per_year"
@@ -497,7 +505,7 @@ def scoped_market_funnel(cohort, bundle):
         dict(id="eligible", **count_fact, blocked_by=[] if eligible is not None else ["eligible"]),
         stage("access", eligible_unit, treated[:2], "Eligible × access fraction"),
         stage("prescriptions", exposure_unit, treated, "Accessible × prescribing share; full exposure equivalents"),
-        stage("therapy_volume", (dosage or {}).get("dosage_unit", "dosage_units"),
+        stage("therapy_volume", (dosage or {}).get("dosage_unit", "dosage_units") + ("" if stock else "_per_year"),
               (*treated, "dosage_units_per_exposure"), "Exposure equivalents × regimen dosage units"),
         stage("packs", pack_unit, (*treated, "packs_per_exposure"), "Exposure equivalents × exact regimen pack equivalents"),
         stage("manufacturer_revenue", revenue_unit, (*treated, "packs_per_exposure", "net_rub_per_pack"),
@@ -511,3 +519,62 @@ def scoped_market_funnel(cohort, bundle):
                 first_blocked_stage=next((s["id"] for s in primary if s["value"] is None), None),
                 usable_in_financial_model=False,
                 limitation="Preliminary fixed-exposure arithmetic; not a staggered launch forecast or financial approval.")
+
+
+def foreign_price_references(cohort, bundle):
+    """Generic foreign comparator reference arithmetic with dated, explicit FX.
+
+    Price remains foreign list/ex-factory/payer/retail, not Russian net. A
+    source-defined clinical cohort and explicit comparable regimen are required.
+    """
+    scope = cohort.get("scope") or {}
+    criteria = cohort.get("criteria")
+    output, audit = [], []
+    for r in (bundle or {}).get("records", []):
+        if (not isinstance(r, dict) or r.get("kind") != "foreign_price_reference"
+                or key(r.get("inn")) not in set(scope.get("inn_terms") or [])
+                or concept(r.get("indication")) != scope.get("indication")):
+            continue
+        reason = None
+        fx = r.get("fx") or {}
+        if not _market_scope_matches(r, scope, criteria):
+            reason = "Target cohort/indication/period mismatch"
+        elif not source_ok(r) or not _date_ok(r.get("source_date"), scope.get("as_of")):
+            reason = "Dated price source, locator and method required"
+        elif not isinstance(r.get("basis"), str) or r["basis"] not in DEMAND_BASES.get(scope.get("metric"), set()):
+            reason = "Exposure basis does not match target population"
+        elif not all(isinstance(r.get(k), str) and r[k].strip() for k in (
+                "comparator_inn", "country", "currency", "presentation_id", "regimen_id",
+                "comparability_method", "vat_basis")):
+            reason = "Comparator, country, currency, presentation, regimen and comparability required"
+        elif r["country"].upper() == "RU" or r["currency"] == "RUB" or not (
+                len(r["country"]) == 2 and r["country"].isascii() and r["country"].isupper() and
+                len(r["currency"]) == 3 and r["currency"].isascii() and r["currency"].isupper()):
+            reason = "Foreign country and original currency codes required"
+        elif r.get("price_tier") not in ("list", "ex_factory", "payer", "retail") or r.get("unit") != "currency_per_pack":
+            reason = "Explicit foreign price tier and pack price unit required"
+        elif not _market_numeric(r.get("value"), positive=True) or not _market_numeric(r.get("packs_per_exposure"), positive=True):
+            reason = "Positive pack price and comparable exposure required"
+        elif not isinstance(fx, dict) or not source_ok(fx) or not _date_ok(fx.get("source_date"), scope.get("as_of")) or (
+                fx.get("currency") != r["currency"] or fx.get("unit") != "RUB_per_currency_unit"
+                or not _market_numeric(fx.get("value"), positive=True)):
+            reason = "Explicit dated FX quote in RUB per currency unit required"
+        if reason:
+            audit.append(dict(decision="rejected", reason=reason, record=r))
+            continue
+        cost = Decimal(str(r["value"])) * Decimal(str(r["packs_per_exposure"])) * Decimal(str(fx["value"]))
+        if not isfinite(float(cost)):
+            audit.append(dict(decision="rejected", reason="Reference outside numeric range", record=r))
+            continue
+        output.append(dict(
+            comparator_inn=r["comparator_inn"], country=r["country"], price_tier=r["price_tier"],
+            vat_basis=r["vat_basis"], basis=r["basis"], observation=r,
+            rub_per_comparable_exposure=dict(value=float(cost), unit="RUB_per_exposure",
+                status="reference_only", source=[r["source"], fx["source"]],
+                source_date=[r["source_date"], fx["source_date"]],
+                method="Original foreign pack price × packs per comparable exposure × explicit FX"),
+            manufacturer_net_rub_per_pack=None, usable_in_financial_model=False))
+        audit.append(dict(decision="accepted_reference", record=r))
+    return dict(status="reference_only" if output else "no_compatible_reference",
+                observations=output, audit=audit, usable_in_financial_model=False,
+                limitation="No automatic Russian price, rebate, reimbursement or commercial equivalence.")

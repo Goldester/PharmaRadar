@@ -188,7 +188,9 @@ def discover_program(client, program, page_size=20, *, max_pages=3):
     for term in terms:
         try:
             snapshot = client.intervention_search(term, page_size)
-        except (SourceError, ValueError, KeyError, TypeError) as exc:
+            if not isinstance(snapshot.payload.get("studies"), list):
+                raise ValueError("Registry response missing studies list")
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             searches.append({"term": term, "status": "error", "error": str(exc)})
             continue
         pages = [snapshot]

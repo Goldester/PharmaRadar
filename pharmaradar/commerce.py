@@ -240,7 +240,15 @@ def bundle(store, cache):
             if kind == "published_cohorts" and library_files.pinned(raw, "cohorts"):
                 out.update(published_records=data["records"], published_index=ref)
             elif kind == "cohort_input":
-                out.update(records=data["records"], source=ref, status="loaded")
+                # Retain independently imported evidence; conflicting observations are
+                # evaluated at the exact cohort boundary, not overwritten silently.
+                combined = [*out.get("records", []), *data["records"]]
+                unique = {json.dumps(r, sort_keys=True, ensure_ascii=False): r for r in combined}
+                receipts = out.get("import_receipts", [])
+                if not receipts and out.get("source"):
+                    receipts = [out["source"]]
+                out.update(records=list(unique.values()), source=ref, status="loaded",
+                           import_receipts=[*receipts, ref])
     return out
 
 
@@ -484,6 +492,7 @@ def interface_contract(row, result):
         schema="pharmaradar.commercial.interface.v1",
         scope=dict(indication=row["indication"], anchor_nct=row["anchor_nct"]),
         funnel=dict(actual=actual, scoped_market=scoped, prices=funnel.get("prices", {}),
+                    foreign_price_references=funnel.get("foreign_price_references", {}),
                     fixed_course=funnel.get("fixed_course"),
                     published_cohort_funnels=funnel.get("published_cohort_funnels", [])),
         scenarios={name: dict(status="not_reviewed", patient_forecast=None, cashflow=None)

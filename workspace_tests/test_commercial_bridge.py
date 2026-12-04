@@ -286,6 +286,26 @@ class UniversalMarketTest(unittest.TestCase):
         self.assertIsNone(out["stages"][-1]["value"])
         self.assertEqual(out["first_blocked_stage"], "manufacturer_revenue")
 
+    def test_foreign_reference_for_arbitrary_drug_never_fills_net_price(self):
+        cohort, bundle = self.fixture()
+        reference = dict(bundle["records"][-1], kind="foreign_price_reference",
+                         field="foreign_pack_price", value=50, unit="currency_per_pack",
+                         comparator_inn="arbitrary comparator", country="DE", currency="EUR",
+                         price_tier="list", vat_basis="ex_vat", packs_per_exposure=4,
+                         comparability_method="Synthetic matched regimen",
+                         fx=dict(value=100, currency="EUR", unit="RUB_per_currency_unit",
+                                 status="estimate", source_date="2026-01-01", method="Synthetic quote",
+                                 source=dict(url="https://example.invalid", locator="FX fixture")))
+        bundle["records"] = [reference]
+        out = indication_funnel.foreign_price_references(cohort, bundle)
+        self.assertEqual(out["observations"][0]["rub_per_comparable_exposure"]["value"], 20000)
+        self.assertIsNone(out["observations"][0]["manufacturer_net_rub_per_pack"])
+        self.assertFalse(out["usable_in_financial_model"])
+        self.assertEqual(indication_funnel.scoped_market_funnel(cohort, bundle)["status"],
+                         "no_scoped_market_inputs")
+        reference["fx"]["currency"] = "USD"
+        self.assertFalse(indication_funnel.foreign_price_references(cohort, bundle)["observations"])
+
     def test_wrong_population_date_regimen_and_conflict_fail_closed(self):
         cohort, bundle = self.fixture()
         bundle["records"][1]["denominator_population_id"] = "different-accessible"

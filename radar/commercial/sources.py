@@ -95,7 +95,7 @@ class SourceClient:
             raise ValueError("Provide a non-empty intervention name up to 200 characters")
         if not 1 <= page_size <= 50:
             raise ValueError("page_size must be 1..50")
-        params = {"query.intr": query, "format": "json", "pageSize": page_size}
+        params = {"query.intr": query, "format": "json", "pageSize": page_size, "countTotal": "true"}
         if page_token is not None:
             if not isinstance(page_token, str) or not 1 <= len(page_token) <= 4096:
                 raise ValueError("Invalid registry page token")
