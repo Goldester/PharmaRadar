@@ -51,18 +51,18 @@ class SourceProfileTest(unittest.TestCase):
             if 'wp-json' in url:
                 return json.dumps([dict(title='SYNTHETIC ガイドライン',url='https://minds.jcqhc.or.jp/summary/synthetic/')]).encode(),'application/json',url
             return b'<html></html>','text/html',url
-        d=discover_asia({'family_name_en':'SYNTHETIC','family_name_ja':'SYNTHETIC'},'JP',loader=loader)
+        d=discover_asia({'family_name_en':'SYNTHETIC','family_name_ja':'SYNTHETIC'},'JP',loader=loader,catalogue_permissions=('minds.jcqhc.or.jp',))
         self.assertEqual(len(d['documents']),1); self.assertEqual(d['guideline_evidence'],[]); self.assertIsNone(d['documents'][0]['edition']); self.assertEqual(len(d['source_receipts']),2)
     def test_catalogue_cn_no_network_is_not_negative(self):
         def loader(url,hosts): raise OSError('fixture')
         d=discover_asia({'family_name_en':'SYNTHETIC'},'CN',loader=loader)
         self.assertEqual(d['status'],'source_unavailable'); self.assertEqual(len(d['source_receipts']),3)
     def test_catalogue_cn_unknown_payload_not_no_matches(self):
-        d=discover_asia({'family_name_en':'SYNTHETIC','family_name_zh':'SYNTHETIC'},'CN',loader=lambda u,h:(b'{}','application/json',u))
+        d=discover_asia({'family_name_en':'SYNTHETIC','family_name_zh':'SYNTHETIC'},'CN',loader=lambda u,h:(b'{}','application/json',u),catalogue_permissions=('cs.medjournals.cn',))
         self.assertEqual(d['status'],'needs_manual_review'); self.assertTrue(all(r['status']=='needs_manual_review' for r in d['source_receipts']))
     def test_catalogue_cn_html_and_offhost(self):
         body=b'<a href="/synthetic">SYNTHETIC guideline</a><a href="https://example.invalid/x">SYNTHETIC guideline</a>'
-        d=discover_asia({'family_name_en':'SYNTHETIC','family_name_zh':'SYNTHETIC'},'CN',loader=lambda u,h:(body,'text/html',u))
+        d=discover_asia({'family_name_en':'SYNTHETIC','family_name_zh':'SYNTHETIC'},'CN',loader=lambda u,h:(body,'text/html',u),catalogue_permissions=('cs.medjournals.cn',))
         self.assertEqual(len(d['documents']),2); self.assertTrue(all('example.invalid' not in x['url'] for x in d['documents']))
         self.assertFalse(allowed('https://www.nhc.gov.cn.evil.invalid/',{'www.nhc.gov.cn'}))
     def test_contract_independent_failures(self):
