@@ -44,9 +44,77 @@ def metadata(x):
     return '\n'.join(dict.fromkeys(dates)), '\n'.join(dict.fromkeys(links))
 
 
+def diagnostic_card(dossier, ranking_context=None):
+    """Molecule-level result without an eligible protocol. No fictitious indication."""
+    identity=obj(dossier.get('identity_resolution'))
+    molecule=dossier.get('molecule')
+    unresolved=dossier.get('status')=='identity_resolution_required'
+    label=obj(dossier.get('label_evidence'))
+    coverage=obj(dossier.get('registry_coverage'))
+    bundle=obj(dossier.get('ru_source_bundle'))
+    out=[]
+    def add(group,field,value,status,path,context=None,reason=None):
+        meta=context or {}
+        dates,links=metadata(meta)
+        out.append(dict(zip(COLS,(None,None,group,field,compact(value),None,status,dates,links,
+                                  reason or ('Значение не установлено' if value is None else ''),path,compact(meta)))))
+    add('Диагностика','Исходный запрос',identity.get('query') or molecule,identity.get('status') or 'unknown','/identity_resolution/query')
+    add('Диагностика','Первый блокер','identity' if unresolved else 'registry/indication','needs_review','/status',
+        {'dossier_status':dossier.get('status')},'Уточнить идентичность' if unresolved else 'Не найден подходящий протокол в проверенном охвате. Это не означает отсутствие зарегистрированного показания.')
+    add('Идентификация','Клинические поисковые термины',identity.get('clinical_search_terms'),identity.get('status') or 'unknown','/identity_resolution/clinical_search_terms')
+    for path,items in (('/identity_resolution/chembl/exact',arr(obj(identity.get('chembl')).get('exact'))),
+                       ('/identity_resolution/russian_name_candidates',arr(identity.get('russian_name_candidates'))),
+                       ('/identity_resolution/registry_spelling_probe/observations',arr(obj(identity.get('registry_spelling_probe')).get('observations')))):
+        for i,item in enumerate(items):
+            item=obj(item)
+            candidate={k:item[k] for k in ('chembl_id','preferred_name','inn','match','term','status','exact_drug_ncts') if k in item}
+            add('Идентификация','Кандидат — не подтверждение',candidate,'needs_review',path+'/'+str(i),candidate)
+    add('Клинический реестр','Охват',coverage.get('status'),'not_searched_identity_unresolved' if unresolved else coverage.get('status') or 'unknown','/registry_coverage',coverage)
+    for i,search in enumerate(arr(obj(dossier.get('registry')).get('searches'))):
+        search=obj(search)
+        meta={k:search[k] for k in ('term','status','reported_count','results_scanned','page_truncated','source','reason','error') if k in search}
+        add('Клинический реестр','Проверенный запрос',meta,search.get('status') or 'unknown','/registry/searches/'+str(i),meta)
+    add('Инструкции США','Охват',label.get('status'),label.get('status') or ('not_searched_identity_unresolved' if unresolved else 'unknown'),'/label_evidence/status')
+    for i,row in enumerate(arr(label.get('records'))):
+        row=obj(row)
+        if row.get('usable_in_financial_model') is not False: continue
+        # Only metadata/locator; no unreviewed raw label text in export.
+        meta={k:row.get(k) for k in ('set_id','version','source_date','url','source','identity_scope','jurisdiction','section_locator')}
+        add('Инструкции США','Кандидат инструкции',row.get('set_id'),'reference_only','/label_evidence/records/'+str(i),meta,
+            'Не подтверждает показание в РФ или пригодность когорты; NCT не присваивается.')
+    for title,key,entries in (('ГРЛС','registration',[bundle.get('registration')]),
+                               ('Программы доступа','access_programs',arr(bundle.get('access_programs')))):
+        if not entries: entries=[None]
+        for i,rec in enumerate(entries):
+            rec=obj(rec)
+            path='/ru_source_bundle/'+key+('/'+str(i) if key=='access_programs' else '')
+            status=rec.get('status') or 'unknown'
+            add(title,'Результат проверки',status,status,path,rec,rec.get('reason'))
+    for i,source in enumerate(arr(dossier.get('sources'))):
+        source=obj(source)
+        meta={k:source[k] for k in ('name','source','url','status','error','retrieved_at','checked_at') if k in source}
+        add('Источники','Проверка',meta.get('name') or meta.get('url'),meta.get('status') or 'unknown','/sources/'+str(i),meta)
+    for key,title in STAGES.items():
+        add('Воронка не построена',title,None,'blocked_by_identity' if unresolved else 'blocked_by_indication','/financial_inputs',
+            reason='Отсутствует подтверждённая область показания и когорты; не ноль.')
+    if dossier.get('test_fixture') is True:
+        add('Диагностика','Режим данных','СИНТЕТИЧЕСКИЙ ТЕСТ — НЕ ДАННЫЕ РЫНКА','test_fixture','/test_fixture')
+    if ranking_context:
+        for key,value in ranking_context.items():
+            add('Происхождение рейтинга',key,value,'ranking_context_only','/batch/ranking/'+key,ranking_context)
+    return {'status':dossier['status'],'usable_in_financial_model':False,'molecule':molecule,
+            'test_fixture':dossier.get('test_fixture') is True,'diagnostic':True,
+            'cards':[{'indication':None,'nct':None,'index':0,'rows':out}]}
+
+
 def project(dossier, ranking_context=None):
+    if (dossier.get('schema')=='pharmaradar.commercial.identity_choice.v1'
+            and dossier.get('status')=='identity_resolution_required'):
+        return diagnostic_card(dossier, ranking_context)
     if dossier.get('schema') != DOSSIER or dossier.get('status') != 'preliminary_not_approved':
         raise ValueError('Нужен предварительный результат досье, не выбор идентичности или финансовый пакет.')
+    if not arr(dossier.get('indication_dossiers')):
+        return diagnostic_card(dossier, ranking_context)
     cards=[]
     identity=obj(dossier.get('identity_resolution'))
     molecule=dossier.get('molecule')
