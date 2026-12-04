@@ -385,6 +385,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 kind: "commercial",
                   query: params().mid || q,
                 live: data.has("live"),
+                full_text: data.has("full_text"),
                 indication: indication || undefined,
                 nct: nct || undefined,
               })
@@ -410,6 +411,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               Разрешить обращения к внешним источникам
             </label>
             <p className="caption mt-1">Без сети доступны только ранее загруженные ответы источников.</p>
+            <label className="row mt-2"><input name="full_text" type="checkbox" /> Проверять доступные полные тексты публикаций с разрешённой лицензией</label>
+            <p className="caption">До трёх статей на показание; извлечённые числа требуют проверки когорты, периода и знаменателя.</p>
             <details>
               <summary>Уточнить показание и протокол</summary>
               <div className="grid gap-3 sm:grid-cols-2">
