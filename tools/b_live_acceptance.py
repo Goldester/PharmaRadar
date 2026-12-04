@@ -62,9 +62,14 @@ def summarize(dossier):
         actual=f.get("actual") or {}
         stages={s.get("id"):s for s in actual.get("stages",[]) if isinstance(s,dict)}
         rows.append({"indication":row.get("indication"),"nct":row.get("anchor_nct"),
-            "error":row.get("error"),"funnel_status":f.get("status"),"scope":f.get("scope"),
+            "error":row.get("error"),"funnel_status":actual.get("status") or f.get("status"),"scope":f.get("scope"),
             "stages":[{"id":key,**{k:stages.get(key,{}).get(k) for k in ("value","low","high","unit","status","missing_reason","blocked_by")}} for key in STAGES],
             "first_blocked_stage":actual.get("first_blocked_stage"),
+            "scoped_market_status":(f.get("scoped_market_funnel") or {}).get("status"),
+            "scoped_first_blocker":(f.get("scoped_market_funnel") or {}).get("first_blocked_stage"),
+            "regimen_status":(row.get("regimen_source_candidates") or {}).get("status"),
+            "cohort_search_status":(row.get("cohort_discovery") or {}).get("status"),
+            "market_research_status":(row.get("market_research") or {}).get("status"),
             "scenario_groups":[{"basis":g.get("basis"),"scenarios":[s.get("scenario_id") for s in g.get("scenarios",[])]} for g in f.get("scenario_groups",[])],
             "next_action":p.get("next_action")})
     first=None
@@ -86,6 +91,10 @@ def summarize(dossier):
         "clinical_search_terms":identity.get("clinical_search_terms"),"first_blocker":first,
         "indications":rows,"shared_anchor_groups":[{"nct":nct,"indications":names} for nct,names in anchors.items() if len(names)>1],"access_status":(dossier.get("access") or {}).get("status"),
         "cohort_index":dossier.get("cohort_index"),
+        "registration_status":((dossier.get("ru_source_bundle") or {}).get("registration") or {}).get("status"),
+        "registry_coverage":dossier.get("registry_coverage"),
+        "deferred_count":len(dossier.get("deferred_indications") or []),
+        "label_status":(dossier.get("label_evidence") or {}).get("status"),
         "sources":[{k:s.get(k) for k in ("name","source","url","status","error","retrieved_at","checked_at")} for s in dossier.get("sources",[]) if isinstance(s,dict)]}
 
 
