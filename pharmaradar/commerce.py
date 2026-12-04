@@ -207,7 +207,7 @@ def registry(client, program, page_size, identity, nct=None):
 def bundle(store, cache):
     # Keep legacy personal cache inputs and reviewed files with their original
     # status. Missing optional data are reported without private research paths.
-    out = cohort_evidence.load_bundle(cache)
+    out = cohort_evidence.load_bundle(cache, statistics_root=store.home / "official_statistics")
     if out.get("published_index", {}).get("status") == "unavailable":
         out["published_index"] = {"status": "not_installed"}
     for kind in ("published_cohorts", "cohort_input"):
@@ -489,5 +489,6 @@ def run(store, op, job):
     cohort_sources = bundle(store, root)
     result["cohort_index"] = cohort_sources["published_index"]
     result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
+    result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})
     result["sources"] = list(net.log.values())
     return result
