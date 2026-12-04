@@ -88,6 +88,12 @@ def decimal_text(v):
 
 
 def calculate(record, as_of):
+    from .extended_regimen import normalize, enrich
+    prepared, info = normalize(record, as_of)
+    return enrich(_calculate_fixed(prepared, as_of), info)
+
+
+def _calculate_fixed(record, as_of):
     """Phases start at their first day; explicit rest phases cover all gaps."""
     regimen, pack = record.get("regimen"), record.get("pack")
     if not all(evidence(r, as_of) for r in (record, regimen, pack)):
@@ -190,14 +196,14 @@ def build_regimen_exposure(cohort, bundle, anchors=()):
     # Multiple alternatives require explicit selection, even if pack counts coincide.
     signatures = {json.dumps([o["regimen_id"], o["presentation_id"], o["basis"], o["exposure"], o["source_record"]["pack"],
                               o["source_record"]["regimen"]], sort_keys=True, ensure_ascii=False) for o in observations}
-    if len(signatures) == 1:
+    if len(signatures) == 1 and not observations[0]["exposure"].get("representative_only"):
         o = observations[0]; r = o["source_record"]; x = o["exposure"]
         common = {k:r[k] for k in ("inn", "indication", "territory", "period", "population_id", "criteria", "basis", "regimen_id", "presentation_id", "source_date")}
         common.update(kind="commercial_input", status="estimate", method="Derived from reviewed regimen phases and exact presentation; full exposure only",
                       source=dict(r["source"], regimen=r["regimen"], pack=r["pack"]))
         derived = [dict(common, field="packs_per_exposure", unit="pack_equivalents_per_exposure", value=float(x["pack_equivalents"])),
                    dict(common, field="dosage_units_per_exposure", unit="dosage_units_per_exposure", value=float(x["administered_quantity"]), dosage_unit=x["dosage_unit"])]
-    return dict(schema=SCHEMA, status="conditional_exposure" if derived else "conflicting_regimens" if observations else "no_compatible_regimen",
+    return dict(schema=SCHEMA, status="conditional_exposure" if derived else "representative_exposure_only" if len(signatures) == 1 and observations[0]["exposure"].get("representative_only") else "conflicting_regimens" if observations else "no_compatible_regimen",
                 observations=observations, audit=audit, derived_inputs=derived, usable_in_financial_model=False,
                 limitation="Fixed full exposure for one reviewed presentation; no multi-strength allocation, adherence, clinical advice, actual purchases or manufacturer net inference.")
 
