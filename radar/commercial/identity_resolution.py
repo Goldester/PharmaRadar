@@ -6,6 +6,7 @@ a ChEMBL exact source match is still required before a unique candidate is
 returned. No identity or commercial approval is automatic.
 """
 import json
+from hashlib import sha256
 import re
 import unicodedata
 from pathlib import Path
@@ -60,11 +61,13 @@ def transliteration_variants(value, limit=16):
     return variants[:limit]
 
 
-def load_crosswalk(path=CROSSWALK_PATH):
+def _read_crosswalk(path):
     path = Path(path)
-    if path.stat().st_size > 2 * 1024 * 1024:
+    with path.open("rb") as stream:
+        raw = stream.read(2 * 1024 * 1024 + 1)
+    if len(raw) > 2 * 1024 * 1024:
         raise ValueError("Crosswalk exceeds size limit")
-    data = json.loads(path.read_text(encoding="utf-8"))
+    data = json.loads(raw)
     if not isinstance(data, dict) or data.get("schema") != CROSSWALK_SCHEMA or not isinstance(data.get("records"), list):
         raise ValueError("Invalid Russian INN crosswalk schema")
     seen = set()
@@ -82,7 +85,12 @@ def load_crosswalk(path=CROSSWALK_PATH):
         if any(not isinstance(s, dict) or not str(s.get("url", "")).startswith("https://")
                or not s.get("locator") for s in row["sources"]):
             raise ValueError("Crosswalk source receipt is incomplete")
-    return data["records"]
+    return data["records"], {"status": "loaded", "sha256": sha256(raw).hexdigest(),
+                             "as_of": data.get("as_of"), "origin": "local_user_supplied"}
+
+
+def load_crosswalk(path=CROSSWALK_PATH):
+    return _read_crosswalk(path)[0]
 
 
 def _search(client, query, limit):
@@ -198,8 +206,11 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
         return list(by_inn.values())
 
     russian = russian_candidates(grls)
+    crosswalk_receipt = {"status": "not_installed"}
     try:
-        crosswalk_records = load_crosswalk(crosswalk_path) if crosswalk_path is not None and Path(crosswalk_path).is_file() else []
+        crosswalk_records, crosswalk_receipt = (_read_crosswalk(crosswalk_path)
+            if crosswalk_path is not None and Path(crosswalk_path).exists()
+            else ([], crosswalk_receipt))
     except (OSError, ValueError, TypeError) as exc:
         return {"schema": "pharmaradar.commercial.identity_resolution.v1", "query": query,
                 "status": "crosswalk_invalid", "review_status": "pending",
@@ -289,7 +300,8 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             "international_inn_candidate": international,
             "russian_name_candidates": russian, "identity_mapping": identity_mapping,
             "russian_inn_basis": russian_inn_basis,
-            "crosswalk_status": "loaded" if crosswalk_records else "not_installed",
+            "crosswalk_status": crosswalk_receipt["status"],
+            "crosswalk_receipt": crosswalk_receipt,
             "russian_registration_evidence": grls, "grls": grls, "chembl": chembl,
             "search_query": search_query, "search_queries": search_queries if "search_queries" in locals() else
                 ([search_query] if search_query else []),

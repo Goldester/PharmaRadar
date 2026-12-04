@@ -9,6 +9,8 @@ from urllib.parse import parse_qs, urlsplit
 from radar.commercial import identity_resolution as ids, dossier
 from radar.commercial.sources import Snapshot, SourceError
 from radar.commercial.patient_forecast import calculate_forecast
+from radar.commercial import cohort_evidence, cohort_estimate
+from datetime import date
 from pharmaradar.commerce import interface_contract
 
 
@@ -75,6 +77,36 @@ class IdentityTest(unittest.TestCase):
             self.assertEqual(out["status"], "crosswalk_invalid")
 
 
+class CohortTest(unittest.TestCase):
+    def test_local_import_preserves_scoped_evidence(self):
+        with tempfile.TemporaryDirectory() as folder:
+            common = dict(inn="synthetic", indication="synthetic condition", territory="RU",
+                          period="2026", population_id="synthetic-target",
+                          metric="eligible_prevalent_patients", unit="patients",
+                          observation_date="2026-01-01",
+                          criteria={k: "synthetic " + k for k in cohort_evidence.CRITERIA},
+                          status="estimate", method="Synthetic fixture only",
+                          source=dict(url="https://example.invalid", locator="fixture line 1"))
+            records = [dict(common, kind="target_definition",
+                            clinical_scope="drug_specific_market_eligibility"),
+                       dict(common, kind="direct", value=123)]
+            path = Path(folder) / "cohort_evidence.json"
+            path.write_text(json.dumps(dict(schema=cohort_evidence.SCHEMA, records=records)), encoding="utf8")
+            bundle = cohort_evidence.load_bundle(folder)
+            self.assertEqual(bundle["status"], "loaded")
+            row = dict(indication="synthetic condition", anchor_nct="NCT00000001")
+            scope, _, definition, direct, chains, _ = cohort_evidence.normalize(
+                row, ["synthetic"], bundle, as_of=date(2026, 1, 1))
+            self.assertIsNotNone(definition)
+            estimate, _ = cohort_estimate.select_estimate(scope, direct, chains)
+            self.assertEqual(estimate["value"], 123)
+            self.assertEqual(estimate["steps"][0]["observation_date"], "2026-01-01")
+            self.assertEqual(estimate["steps"][0]["unit"], "patients")
+            scope, _, _, direct, chains, _ = cohort_evidence.normalize(
+                row, ["synthetic"], bundle, as_of=date(2027, 1, 1))
+            self.assertIsNone(cohort_estimate.select_estimate(scope, direct, chains)[0])
+
+
 class FinanceTest(unittest.TestCase):
     def test_real_patient_forecast(self):
         def assumption(value):
@@ -107,6 +139,10 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(contract["first_blocked_stage"], "eligible")
         self.assertEqual(contract["next_action"], "resolve_eligible")
         self.assertFalse(contract["usable_in_financial_model"])
+        context = contract["registration_access_context"]
+        self.assertEqual(context["schema"], "pharmaradar.ru_source_bundle.v1")
+        self.assertIsNone(context["funded_share"])
+        self.assertFalse(context["finance_ready"])
         self.assertEqual(contract["review_gates"], {"identity": "pending", "commercial": "pending"})
         self.assertTrue(all(s["cashflow"] is None for s in contract["scenarios"].values()))
 

@@ -14,7 +14,7 @@ from radar.commercial import (
     molecule_dossier as dossier,
 )
 from . import catalog, connections as links, library_files, market, therapy
-from .network import Client, Network, bind, SourceError
+from .network import Client, Network, bind, SourceError, now
 from .packages import Problem
 
 
@@ -135,11 +135,14 @@ def identity(store, client, query, grls):
                 and set(links.find(folder, label)) <= {ident}
             ):
                 terms.append(label)
-    if not terms:
-        return dict(initial, molecule_id=ident, reason="У ID нет безопасного однозначного имени для поиска.")
     if external:
-        # A local catalog join must not discard the verified international spelling.
+        # A local catalog join must not discard the source-confirmed international spelling.
         terms = external["clinical_search_terms"]
+    if not terms or all(ids.CYRILLIC.search(t) for t in terms):
+        if ids.CYRILLIC.search(query) and not external:
+            return ids.resolve_molecule(client, query, grls_loader=grls,
+                crosswalk_path=store.home / "russian_inn_crosswalk.json")
+        return dict(initial, molecule_id=ident, reason="У ID нет безопасного однозначного имени для поиска.")
     russian_hint = (external or {}).get("russian_inn_candidate")
     if not russian_hint and ids.CYRILLIC.search(query):
         russian_hint = query
@@ -433,12 +436,16 @@ def run(store, op, job):
     for row in result["indication_dossiers"]:
         row["local_therapy_maps"] = maps(store, row["indication"])
     access = list(links.records(store, "krug_dobra", "access_index"))
-    result["access"] = (
-        ru_access.search(target, index=library_files.file(store, access[-1]))
-        if access
-        else dict(status="not_installed", source=dict(url=ru_access.URL, observed_on=None),
-                  records=[], reason="Перечни «Круга добра» доступны в источниках.")
-    )
+    if access:
+        try:
+            result["access"] = ru_access.search(target, index=library_files.file(store, access[-1]))
+        except (OSError, ValueError, KeyError, TypeError, Problem) as exc:
+            result["access"] = dict(status="source_unavailable", records=[], error=type(exc).__name__)
+    else:
+        result["access"] = dict(status="not_installed", records=[],
+                                reason="Перечни «Круга добра» доступны в источниках.")
+    result["access"].setdefault("source", dict(url=ru_access.URL, observed_on=None))
+    result["access"].setdefault("checked_at", now())
     for row in result["indication_dossiers"]:
         row["commercial_contract"] = interface_contract(row, result)
     result["cohort_index"] = bundle(store, root)["published_index"]
@@ -456,6 +463,18 @@ def interface_contract(row, result):
     grls = (target.get("result") or {}).get("grls") or {}
     access = result.get("access") or {}
     blocker = actual.get("first_blocked_stage")
+    from radar import ru_registration
+
+    registration = dict(status=grls.get("status", "source_unavailable"),
+                        source=dict(url=grls.get("source_url") or ru_registration.PORTAL,
+                                    snapshot_date=grls.get("as_of"), observed_on=None,
+                                    sha256=grls.get("sha256")),
+                        checked_at=access.get("checked_at"),
+                        as_of=grls.get("as_of"), receipt=grls.get("receipt"),
+                        products=grls.get("products", []),
+                        error=target.get("error"))
+    # Compatible outer shape with the source stream; the workspace GRLS adapter
+    # remains the authority for the inner snapshot/product representation.
     return dict(
         schema="pharmaradar.commercial.interface.v1",
         scope=dict(indication=row["indication"], anchor_nct=row["anchor_nct"]),
@@ -466,18 +485,18 @@ def interface_contract(row, result):
                    for name in ("pessimistic", "base", "optimistic")},
         reference_scenario_groups=funnel.get("scenario_groups", []),
         registration_access_context=dict(
+            schema="pharmaradar.ru_source_bundle.v1", territory="RU",
+            query=dict(inn=target.get("query"), aliases=[]),
+            checked_at=access.get("checked_at"),
             scope="molecule_only_not_indication_or_patient_eligibility",
-            registration=dict(status=grls.get("status", "source_unavailable"),
-                              source_url=grls.get("source_url"),
-                              as_of=grls.get("as_of"), receipt=grls.get("receipt"),
-                              products=grls.get("products", []),
-                              error=target.get("error")),
-            access=access),
+            registration=registration, access_programs=[access],
+            funded_patients=None, funded_share=None, finance_ready=False),
         first_blocked_stage="clinical_evidence" if row.get("error") else blocker,
         commercial_conclusion=dict(action="defer_investment_decision",
                                    status="preliminary_not_approved"),
         next_action=("repair_clinical_evidence" if row.get("error") else
                      "resolve_" + blocker if blocker else "prepare_review"),
+        source_date_note="Use each source observation date or stated period; missing dates stay unknown.",
         reconsider_if=(potential.get("next_action") or {}).get("changes_if", []),
         review_gates=dict(identity="pending", commercial="pending"),
         usable_in_financial_model=False,
