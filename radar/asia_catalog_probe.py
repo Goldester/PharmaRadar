@@ -51,9 +51,12 @@ def discover_asia(selected,country,*,loader=fetch):
         receipt=dict(source=name,query_url=url,checked_at=now())
         receipts.append(receipt)
         try:
-            raw,ctype,final=loader(url,allowed_hosts)
+            response=loader(url,allowed_hosts)
+            raw,ctype,final=response[:3]
+            metadata=response[3] if len(response)>3 else {}
             if not allowed(final,allowed_hosts): raise ValueError('Unexpected final URL')
             receipt.update(status='needs_manual_review',sha256=sha256(raw).hexdigest(),final_url=final,content_type=ctype)
+            receipt.update({k:metadata[k] for k in ('retrieved_at','response_origin','redirect_verified') if k in metadata})
             return raw,ctype,final,receipt
         except (OSError,ValueError,TypeError) as e:
             receipt.update(status='source_unavailable',reason=type(e).__name__)
@@ -99,7 +102,7 @@ def discover_asia(selected,country,*,loader=fetch):
                 docs.append(dict(id=country+':'+sha256(dest.encode()).hexdigest()[:20],country=country,title=title,url=dest,
                                  status='needs_manual_review',edition=None,publication_date=None,organization=None,
                                  access='catalogue_metadata',full_text_status='not_checked',catalogue_source=name,
-                                 retrieved_at=r['checked_at'],coverage='partial'))
+                                 retrieved_at=r.get('retrieved_at',r['checked_at']),coverage='partial'))
             r.update(status='found' if found else 'needs_manual_review',matched=found,checked_links=min(len(links),1000))
     cat=[r for r in receipts if r['source']!='Wikidata translation candidates']
     status='source_unavailable' if cat and all(r['status']=='source_unavailable' for r in cat) else 'needs_manual_review'
