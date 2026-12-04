@@ -191,3 +191,54 @@ test("README launch from clean unpacked ZIP uses the packaged client without ove
   await page.getByRole("textbox",{name:"Пакет проверки"}).fill(JSON.stringify({candidate:{label:"synthetic",nct:"NCT00000001",indication:"Test"}}))
   await expect(page.getByRole("region",{name:"Формы экспертных подтверждений"})).toBeVisible()
 })
+
+
+test("structured assumptions preserve identity and invalidate only commercial approval",async({page})=>{
+  await page.goto(url+"/#commercial?tab=1")
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  const packet={schema_version:1,candidate:{label:"synthetic",indication:"Synthetic condition",nct:"NCT00000001",
+    registry_match:{source:{sha256:"synthetic"}},discovery:{cohort:{nct:"NCT00000001"},evidence_candidates:[]},
+    review_decisions:{kind:"chronic",nct:"NCT00000001",reviews:{},assumptions:{}},
+    identity_review:{status:"approved",approved_evidence_sha256:"identity-original"},
+    review:{status:"approved",approved_input_sha256:"commercial-original"}},
+    patient_forecast:{inputs:{base_year:{status:"scenario",value:2027,assumption:"Synthetic year"},horizon_years:{status:"scenario",value:5,assumption:"Synthetic horizon"}}},
+    integration:{currency:"RUB",treatment_unit:"pack",price_basis:"per_treatment_unit",launch_event_id:"commercial_launch"},
+    cashflow_model:{currency:"RUB",base_year:2026,horizon_years:6,money_basis:"nominal",discount_rate_basis:"nominal",
+      routes:{izvarino:"license_in",manufacturing_partner:null},tax_treatment:{izvarino:"pre_tax",manufacturing_partner:"pre_tax"},
+      discount_rate:{izvarino:{status:"missing",value:null,missing_reason:"Synthetic missing discount"},manufacturing_partner:{status:"missing",value:null,missing_reason:"Not modelled"}},
+      events:[{id:"commercial_launch",parent_event_id:null,year:1,conditional_probability:{status:"missing",value:null,missing_reason:"Not established"}}],cash_flows:[]},
+    cashflow_coverage:{izvarino:{status:"incomplete"},manufacturing_partner:{status:"not_modelled"}},
+    unrelated:{keep:"unchanged"}}
+  await editor.fill(JSON.stringify(packet))
+  const panel=page.getByRole("region",{name:"Финансовые предпосылки"})
+  await expect(panel).toBeVisible()
+  const access="Доступ, доля 0–1"
+  await panel.getByLabel(access+" · статус",{exact:true}).selectOption("scenario")
+  await panel.getByLabel(access+" · значение",{exact:true}).fill("0")
+  await expect(page.getByRole("button",{name:"Проверить и рассчитать"})).toBeDisabled()
+  await expect(editor).toBeDisabled()
+  await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
+  await expect(panel.getByRole("alert")).toContainText("обоснование")
+  await panel.getByLabel(access+" · обоснование сценария",{exact:true}).fill("Synthetic zero access")
+  await panel.getByText("Денежные потоки по владельцам",{exact:true}).click()
+  await panel.getByRole("button",{name:"Добавить денежный поток"}).click()
+  await panel.getByLabel("Поток 1 · ID",{exact:true}).fill("test-cost")
+  await panel.getByLabel("Поток 1 · владелец",{exact:true}).selectOption("izvarino")
+  await panel.getByLabel("Поток 1 · категория",{exact:true}).selectOption("license_upfront")
+  await panel.getByLabel("Поток 1 · направление",{exact:true}).selectOption("outflow")
+  await panel.getByLabel("Поток 1 · год",{exact:true}).fill("0")
+  await panel.getByLabel("Поток 1 · валюта",{exact:true}).fill("RUB")
+  await panel.getByLabel("Поток 1 · сумма · причина отсутствия",{exact:true}).fill("No term sheet")
+  await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
+  await expect(editor).toBeEnabled()
+  const saved=JSON.parse(await editor.inputValue())
+  expect(saved.patient_forecast.inputs.access_fraction).toEqual({status:"scenario",value:0,assumption:"Synthetic zero access"})
+  expect(saved.cashflow_model.cash_flows[0]).toMatchObject({id:"test-cost",owner:"izvarino",category:"license_upfront",year:0,amount:{status:"missing",value:null,missing_reason:"No term sheet"}})
+  expect(saved.candidate.identity_review).toEqual(packet.candidate.identity_review)
+  expect(saved.candidate.discovery).toEqual(packet.candidate.discovery)
+  expect(saved.candidate.review).toEqual({status:"pending"})
+  expect(saved.unrelated).toEqual(packet.unrelated)
+  await panel.getByLabel(access+" · значение",{exact:true}).fill("0.5")
+  await panel.getByRole("button",{name:"Отменить правки предпосылок"}).click()
+  expect(JSON.parse(await editor.inputValue())).toEqual(saved)
+})
