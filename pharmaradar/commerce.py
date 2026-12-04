@@ -219,6 +219,25 @@ def bundle(store, cache):
                 out.update(published_records=data["records"], published_index=ref)
             elif kind == "cohort_input":
                 out.update(records=data["records"], source=ref, status="loaded")
+    from radar.commercial import cohort_reference
+    receipts = []
+    refs = {r["id"]: r for r in out.get("reference_records", [])}
+    for entry in links.records(store, "europe_pmc", "cohort_reference"):
+        try:
+            raw = library_files.file(store, entry).read_bytes()
+            rows, digest = cohort_reference.parse(raw)
+            if digest != entry["details"]["sha"]:
+                raise ValueError("reference receipt mismatch")
+            collisions = set(refs) & {r["id"] for r in rows}
+            if collisions:
+                raise ValueError("reference ID conflicts with existing observations")
+            refs.update({r["id"]: dict(r, provenance="operator_supplied_reference_not_independently_verified",
+                                       import_receipt=entry["receipt"]) for r in rows})
+            receipts.append(dict(status="loaded_reference_only", sha256=digest, receipt=entry["receipt"], records=len(rows)))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            receipts.append(dict(status="needs_manual_review", reason=type(exc).__name__))
+    out["reference_records"] = list(refs.values())
+    out.setdefault("reference_index", {})["local_receipts"] = receipts
     return out
 
 
