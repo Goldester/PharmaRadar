@@ -100,6 +100,9 @@ class CohortAssemblyTests(unittest.TestCase):
             self.assertEqual(f["actual"]["first_blocked_stage"],"access")
             p=project({"schema":DOSSIER,"status":"preliminary_not_approved","molecule":records[0]["inn"],"test_fixture":True,"indication_dossiers":[row]})
             self.assertFalse(p["usable_in_financial_model"])
+            source_rows=[r for r in p["cards"][0]["rows"] if r["group"]=="Расчёт когорты · источники"]
+            self.assertEqual([r["value"] for r in source_rows],[1000,"0.4","0.25"])
+            self.assertTrue(all(YEAR in r["dates"] and "example.invalid" in r["links"] for r in source_rows))
             book=load_workbook(BytesIO(workbook(p)))
             self.assertEqual(book["Карточка"]["E2"].value,100)
             book.close()
