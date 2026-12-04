@@ -176,7 +176,7 @@ def discover_ru(selected,*,loader=load,check=pdf_check):
                         continue
                     x.update(document_polarity=x.get("polarity"),polarity=None,
                              document_timing=x.get("timing"),timing=dict(status="needs_manual_review",edition=doc["edition"],exact_date=None,precision=None,interval=None),
-                             document_scope="multi_family_document_query_applicability_unverified",
+                             document_scope="multi_family_document_query_applicability_unverified" if len(doc.get("matched_code_families",[]))>1 else "non_exact_document_code_scope_unverified",
                              document_code_families=doc["matched_code_families"],
                              source_status="needs_manual_review",review_status="needs_manual_review",
                              consumer_drug_projection_allowed=False,redistribution_allowed=False)
@@ -190,7 +190,9 @@ def discover_ru(selected,*,loader=load,check=pdf_check):
             accepted=[]
             for x in extracted:
                 scope=x.get("directive_scope") or {}
-                if scope.get("status")=="ambiguous" or (scope.get("cohort_code") and scope["cohort_code"]!=selected["code"]) or any(c!=selected["code"] for c in scope.get("statement_codes",[])):
+                heading_name=scope.get("heading_name_evidence") or {}
+                scoped_codes=[*scope.get("statement_codes",[]),*scope.get("section_codes",[]),*heading_name.get("codes",[])]
+                if scope.get("status")=="ambiguous" or (scope.get("cohort_code") and scope["cohort_code"]!=selected["code"]) or any(c!=selected["code"] for c in scoped_codes):
                     x.update(document_polarity=x.get("polarity"),polarity=None,
                              document_timing=x.get("timing"),timing=dict(status="needs_manual_review",edition=doc["edition"],exact_date=None,precision=None,interval=None),
                              document_scope="directive_scope_conflict",document_code_families=doc["matched_code_families"],
