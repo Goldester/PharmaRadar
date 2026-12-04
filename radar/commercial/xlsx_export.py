@@ -122,7 +122,7 @@ def _flatten_funnel(value, path):
     if isinstance(value, dict):
         if "value" in value and any(k in value for k in ("status", "unit", "source", "source_date", "assumption")):
             out.append((path, value.get("value"), value.get("unit"), value.get("status"),
-                        value.get("source_date"), value.get("source"), value.get("locator"),
+                        value.get("source_date") or value.get("date") or value.get("observed_on"), value.get("source"), value.get("locator"),
                         value.get("method"), value.get("assumption"), value.get("missing_reason")))
             for key, child in value.items():
                 if key not in {"value", "unit", "status", "source_date", "source", "locator", "method", "assumption", "missing_reason"}:
@@ -210,7 +210,7 @@ def _cashflow_rows(cases):
             rows.append((route, name, flow.get("id"), flow.get("owner"), flow.get("category"),
                          flow.get("year"), flow.get("direction"), amount.get("value"),
                          amount.get("status"), flow.get("currency"), amount.get("unit") or flow.get("currency"),
-                         amount.get("source"), amount.get("source_date"), amount.get("method"),
+                         amount.get("source"), amount.get("source_date") or amount.get("date"), amount.get("method"),
                          amount.get("assumption"), amount.get("missing_reason"),
                          flow.get("conditional_on"), flow.get("internal_transfer"),
                          flow.get("transaction_id"), amount.get("input_trace")))
@@ -250,7 +250,7 @@ def _evidence_rows(result):
             if "status" in value and any(k in value for k in (
                     "value", "unit", "source", "source_date", "assumption", "missing_reason")):
                 rows.append((path, value.get("value"), value.get("unit"), value.get("status"),
-                    value.get("source_date"), value.get("source"), value.get("locator"),
+                    value.get("source_date") or value.get("date") or value.get("observed_on"), value.get("source"), value.get("locator"),
                     value.get("method"), value.get("assumption"), value.get("missing_reason"),
                     value.get("sha256")))
             url = value.get("url") or value.get("source_url")

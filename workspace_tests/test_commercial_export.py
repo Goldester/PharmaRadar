@@ -17,7 +17,9 @@ def preliminary():
         "schema": "pharmaradar.commercial.interface.v1",
         "funnel": {"actual": {"eligible": {"value": 120, "unit": "patients_RU",
             "status": "estimate", "source_date": "2026-01-02", "source": "synthetic cohort",
-            "locator": "table 1", "method": "synthetic"}}},
+            "locator": "table 1", "method": "synthetic"},
+            "rights": {"value": "reviewed", "unit": "rights_status", "status": "verified",
+            "date": "2026-02-03", "source": "synthetic contract", "locator": "clause 2", "method": "review"}}},
         "scenarios": {k: {"status": "not_reviewed", "patient_forecast": None, "cashflow": None}
                       for k in ("pessimistic", "base", "optimistic")},
         "commercial_conclusion": {"action": "defer_investment_decision", "status": "preliminary_not_approved"},
@@ -68,6 +70,8 @@ class CommercialExportTest(unittest.TestCase):
         funnel = list(book["Воронка"].values)
         self.assertIn(("synthetic condition · NCT00000001 · actual.eligible", 120, "patients_RU",
             "estimate", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None), funnel)
+        self.assertIn(("synthetic condition · NCT00000001 · actual.rights", "reviewed", "rights_status",
+            "verified", "2026-02-03", "synthetic contract", "clause 2", "review", None, None), funnel)
         self.assertTrue(any("reconsider_if" in str(row) or "verified eligible population" in str(row)
             for row in book["Итог"].values))
         approvals = list(book["Подтверждения"].values)
