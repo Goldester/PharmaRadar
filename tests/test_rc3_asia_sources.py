@@ -33,7 +33,7 @@ class RC3AsiaTest(unittest.TestCase):
     def test_offline_cache_retains_observation(self):
         net = CachedNetwork()
         with patch("pharmaradar.asia_sources.fetch", side_effect=AssertionError("network attempted")):
-            result = official_asia("JP", dict(family_name_en="SYNTHETIC", family_name_ja="SYNTHETIC"), net)
+            result = official_asia("JP", dict(family_name_en="SYNTHETIC", family_name_ja="SYNTHETIC"), net, catalogue_permissions=("minds.jcqhc.or.jp",))
         self.assertEqual(len(net.calls), 2)
         self.assertEqual(len(result["documents"]), 1)
         self.assertEqual(result["documents"][0]["retrieved_at"], "2000-01-02T00:00:00+00:00")
