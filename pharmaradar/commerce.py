@@ -360,7 +360,9 @@ def run(store, op, job):
 
     def cohort_search(c, condition, *, aliases=()):
         net.stage("Когортные публикации · " + condition)
-        found = discover_cohorts(c, condition, aliases=aliases, article_loader=load_cohort_article)
+        found = discover_cohorts(c, condition, aliases=aliases,
+                                 article_loader=load_cohort_article if op.full_text else None)
+        found["full_text_requested"] = bool(op.full_text)
         job.preview("Когортные публикации · " + condition, dict(status=found["status"],
                     documents=len(found["documents"]), candidates=len(found["candidates"]), searches=found["searches"]))
         return found
