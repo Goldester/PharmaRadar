@@ -579,8 +579,18 @@ def run(store, op, job):
             net.log.update(short.log)
         except SourceError:
             pass
-    for row in result["indication_dossiers"]:
+    from radar.commercial.discovery import market_research
+    # Supplemental metadata is separate from the checksummed clinical packet.
+    def supplement(row):
+        job.progress("Рыночные публикации · " + row["indication"])
         row["local_therapy_maps"] = maps(store, row["indication"])
+        search_names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
+        try:
+            row["market_research"] = market_research(client, row["indication"], search_names)
+        except (ValueError, TypeError) as exc:
+            row["market_research"] = dict(status="invalid_search_scope", error=str(exc), publications=[])
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(supplement, result["indication_dossiers"]))
     result["access"] = access_context(store, target)
     result["label_evidence"] = labels.molecule_label_context(
         store, terms, net, search_remote=not bool(result["indication_dossiers"]))
@@ -643,6 +653,8 @@ def interface_contract(row, result):
         scenarios={name: dict(status="not_reviewed", patient_forecast=None, cashflow=None)
                    for name in ("pessimistic", "base", "optimistic")},
         reference_scenario_groups=funnel.get("scenario_groups", []),
+        market_research=row.get("market_research"),
+        generic_procurement_references=(potential.get("source_market_evidence") or {}).get("generic_procurement_references"),
         registration_access_context=dict(
             schema="pharmaradar.ru_source_bundle.v1", territory="RU",
             query=dict(inn=target.get("query"), aliases=[]),

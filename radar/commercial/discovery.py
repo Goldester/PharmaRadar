@@ -219,3 +219,83 @@ def discover(client, nct, page_size=20, max_queries=10, molecule_terms=None, *,
         result["review_triage"] = triage(result, focus_condition, focus_aliases)
         result["limitations"].append("Focused epidemiology search is bounded to the explicitly selected registry condition and title/abstract terms; other relevant articles may be missed.")
     return result
+
+
+MARKET_RESEARCH_TERMS = {
+    "clinical_eligibility": ("eligible patients", "treatment eligibility", "severity", "biomarker",
+                             "критерии назначения", "тяжесть заболевания"),
+    "access_and_share": ("treatment access", "treatment patterns", "prescribing", "reimbursement",
+                         "drug utilization", "охват лечением", "назначение"),
+    "regimen_and_exposure": ("dose", "dosage", "treatment duration", "persistence",
+                            "дозирование", "длительность лечения"),
+    "prices_and_costs": ("drug price", "procurement", "cost effectiveness", "budget impact",
+                        "treatment costs", "стоимость лечения", "закупки"),
+}
+
+
+def market_research(client, indication, molecule_terms, *, page_size=20):
+    """Bounded metadata-only research, not a numerical market estimate."""
+    if not isinstance(indication, str) or not indication.strip() or len(indication) > 400:
+        raise ValueError("Expected explicit indication")
+    if not 1 <= page_size <= 50 or isinstance(molecule_terms, (str, bytes)):
+        raise ValueError("Invalid search bounds or molecule terms")
+    names = list(dict.fromkeys(x.strip() for x in molecule_terms if isinstance(x, str)
+                and 0 < len(x.strip()) <= 200 and any(c.isalnum() for c in x)))[:7]
+    if not names:
+        raise ValueError("Expected molecule names")
+    def field(terms):
+        return "(" + " OR ".join("TITLE_ABS:" + phrase(x) for x in terms) + ")"
+    geography = field(("Russia", "Russian Federation", "Russian", "Россия", "России", "РФ"))
+    records, searches = {}, []
+    for metric, terms in MARKET_RESEARCH_TERMS.items():
+        scope = "GLOBAL_REGIMEN_CONTEXT" if metric == "regimen_and_exposure" else "RU_SEARCH"
+        query = " AND ".join([field(names), field([indication]), field(terms)] +
+                             ([] if scope == "GLOBAL_REGIMEN_CONTEXT" else [geography]))
+        task = dict(metric=metric, scope=scope, query=query)
+        try:
+            snapshot = client.literature(query, page_size)
+            articles = snapshot.payload.get("resultList", {}).get("result")
+            if not isinstance(articles, list):
+                raise ValueError("Literature response missing result list")
+            scanned, matched, rejected = 0, 0, 0
+            for article in articles[:page_size]:
+                scanned += 1
+                if not isinstance(article, dict):
+                    rejected += 1
+                    continue
+                provider, ident = article.get("source"), article.get("id")
+                if (not isinstance(provider, str) or not re.fullmatch(r"[A-Z]{2,12}", provider)
+                        or not isinstance(ident, str) or not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", ident)):
+                    rejected += 1
+                    continue
+                title = plain(article.get("title") or "")
+                if not title:
+                    rejected += 1
+                    continue
+                locator = provider + "/" + ident
+                row = records.setdefault(locator, dict(
+                    url="https://europepmc.org/article/" + locator, title=title,
+                    pmid=article.get("pmid"), doi=article.get("doi"),
+                    publication_date=article.get("firstPublicationDate"),
+                    publication_year=article.get("pubYear"), license=article.get("license"),
+                    status="source_candidate", observation_period=None, value=None, unit=None,
+                    clinical_scope_confirmed=False, geography_confirmed=False,
+                    usable_in_financial_model=False, matches=[]))
+                row["matches"].append(dict(metric=metric, scope=scope, query=query,
+                                            source=snapshot.reference()))
+                matched += 1
+            count = snapshot.payload.get("hitCount")
+            truncated = bool(snapshot.payload.get("nextCursorMark")) or (
+                isinstance(count, int) and not isinstance(count, bool) and count > scanned)
+            searches.append(dict(task, status="checked_bounded", hit_count=count,
+                articles_scanned=scanned, candidate_publications=matched, rejected=rejected,
+                truncated=truncated, source=snapshot.reference()))
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            searches.append(dict(task, status="source_unavailable", error=str(exc)))
+    unavailable = sum(s["status"] == "source_unavailable" for s in searches)
+    return dict(schema="pharmaradar.commercial.market_research.v1", indication=indication,
+                molecule_terms=names,
+                status="source_unavailable" if unavailable == len(searches) else
+                       "partial" if unavailable else "checked_bounded",
+                searches=searches, publications=list(records.values()), usable_in_financial_model=False,
+                limitation="Metadata candidates, not measured Russian market inputs; full source and clinical review required.")

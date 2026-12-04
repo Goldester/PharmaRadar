@@ -210,6 +210,48 @@ class LabelFallbackTest(unittest.TestCase):
         self.assertFalse(out["usable_in_financial_model"])
 
 
+class UniversalResearchTest(unittest.TestCase):
+    def test_metadata_search_unknown_drug_and_partial_outage(self):
+        from radar.commercial.discovery import market_research
+        class Client:
+            def literature(self, query, page_size):
+                if "procurement" in query:
+                    raise SourceError("Synthetic outage")
+                return Snapshot("https://www.ebi.ac.uk/europepmc/webservices/rest/search",
+                    "2026-01-01", "a"*64, {"hitCount": 2, "resultList": {"result": [
+                        dict(source="MED", id="123456", title="Synthetic arbitrary drug study",
+                             firstPublicationDate="2025-01-01")]}})
+        out = market_research(Client(), "Unindexed disease", ["new arbitrary molecule"])
+        self.assertEqual(out["status"], "partial")
+        self.assertEqual(len(out["searches"]), 4)
+        self.assertEqual(len(out["publications"]), 1)
+        row = out["publications"][0]
+        self.assertEqual(len(row["matches"]), 3)
+        self.assertIsNone(row["value"])
+        self.assertFalse(row["usable_in_financial_model"])
+        self.assertTrue(all("Unindexed disease" in s["query"] for s in out["searches"]))
+
+    def test_generic_archived_price_without_patient_or_net_inference(self):
+        from radar.commercial.source_market_evidence import generic_procurement_references
+        row = dict(inn="новое вещество", contract_number="synthetic-1", signed_date="2026-01-01",
+                   registration="synthetic-RU", dosage_form="synthetic form", strength="10 mg",
+                   line_unit_code="796", line_unit_name="piece", line_quantity="10",
+                   unit_price_rub_as_reported="12.34", line_sum_rub_as_reported="123.40",
+                   allocation_status="single_trade_presentation", match_basis="exact_registration_number",
+                   source_url="https://example.invalid/contract", download_date_utc="2026-02-01",
+                   upstream_response_sha256="a"*64, local_file_sha256="b"*64)
+        items = [dict(query=row["inn"], role="target", result=dict(procurement_observations=[
+            row, dict(row), dict(row, allocation_status="shared_line_multiple_presentations"),
+            dict(row, line_sum_rub_as_reported="999")]))]
+        out = generic_procurement_references(items)
+        self.assertEqual(len(out["observations"]), 1)
+        self.assertEqual(len(out["audit"]), 2)
+        self.assertEqual(out["observations"][0]["price"]["value"], "12.34")
+        self.assertIsNone(out["observations"][0]["manufacturer_net_price"])
+        self.assertIsNone(out["observations"][0]["treated_patients"])
+        self.assertFalse(out["usable_in_financial_model"])
+
+
 class UniversalAlternativeTest(unittest.TestCase):
     def test_generic_map_positive_only_and_registration_candidates(self):
         result = dict(scope=dict(indication="unindexed disease"), candidates=[
