@@ -7,7 +7,7 @@ import unittest
 from pharmaradar import commerce, ingest
 from pharmaradar.jobs import Job
 from pharmaradar.packages import Store
-from radar.commercial import cohort_estimate, cohort_reference, cohort_reference_seed
+from radar.commercial import cohort_estimate, cohort_reference
 
 
 class ReferenceWorkspaceTest(unittest.TestCase):
@@ -34,9 +34,15 @@ class ReferenceWorkspaceTest(unittest.TestCase):
                 self.assertFalse(result["usable_in_financial_model"])
 
     def test_import_stays_reference_only(self):
-        record = dict(cohort_reference_seed.RECORDS[0], id="synthetic-reference-import",
-                      indications=["Synthetic indication"], status="verified",
-                      usable_in_financial_model=True)
+        record = dict(id="synthetic-reference-import", indications=["Synthetic indication"],
+                      territory="RU", geography="Synthetic region", population="Synthetic cohort",
+                      outcome="Synthetic outcome", method="Synthetic sample", limitations="Fixture only",
+                      observation_years=[2000,2001], metric="treatment_fraction", unit="percent", value=20,
+                      denominator=dict(kind="observed_sample", definition="Synthetic respondents", count=100, numerator_count=20),
+                      reported_decimals=0, source=dict(url="https://example.invalid/synthetic", authors="Synthetic",
+                      title="Synthetic", locator="Results", publication_date="2002-01-01", checked_on="2002-02-01",
+                      license_url="https://creativecommons.org/licenses/by/4.0/"),
+                      status="verified", usable_in_financial_model=True)
         path = self.store.home / "reference.json"
         path.write_text(json.dumps({"schema": cohort_reference.SCHEMA, "records": [record]}), encoding="utf8")
         ingest.upload(self.store, "europe_pmc", path, Job())
