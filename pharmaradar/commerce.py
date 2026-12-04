@@ -302,7 +302,11 @@ def run(store, op, job):
     hit = resolve(client, op.query.strip())
     terms = hit["clinical_search_terms"]
     if not terms:
-        return dossier.auto_collect_molecule(client, op.query, resolver=lambda *_: hit)
+        result = dossier.auto_collect_molecule(client, op.query, resolver=lambda *_: hit)
+        # Preserve independently observed exact Russian registration even if the
+        # international identity is unresolved. Do not select among substances.
+        result["sources"] = list(net.log.values())
+        return result
     job.preview(
         "Молекула и исследования",
         dict(

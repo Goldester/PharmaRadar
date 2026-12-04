@@ -172,10 +172,10 @@ def _trial_card(study, snapshot, term, matched_names):
     }
 
 
-def discover_program(client, program, page_size=20):
+def discover_program(client, program, page_size=20, *, max_pages=3):
     """Search CT.gov by ranked intervention name and keep exact/partial matches apart."""
-    if not 1 <= page_size <= 50:
-        raise ValueError("page_size must be 1..50")
+    if not 1 <= page_size <= 50 or not 1 <= max_pages <= 5:
+        raise ValueError("page_size must be 1..50 and max_pages 1..5")
     label = program.get("label")
     terms = program.get("search_terms") or ([label] if isinstance(label, str) else [])
     terms = list(dict.fromkeys(x.strip() for x in terms if isinstance(x, str) and x.strip()))
@@ -191,61 +191,87 @@ def discover_program(client, program, page_size=20):
         except (SourceError, ValueError, KeyError, TypeError) as exc:
             searches.append({"term": term, "status": "error", "error": str(exc)})
             continue
-        studies = snapshot.payload.get("studies", [])
+        pages = [snapshot]
+        tokens = set()
+        page_error = None
+        token = snapshot.payload.get("nextPageToken")
+        while token and len(pages) < max_pages:
+            if not isinstance(token, str) or token in tokens:
+                page_error = "Invalid or repeated registry page token"
+                break
+            tokens.add(token)
+            try:
+                page = client.intervention_search(term, page_size, page_token=token)
+                if not isinstance(page.payload.get("studies"), list):
+                    raise ValueError("Registry page missing studies list")
+                pages.append(page)
+                token = page.payload.get("nextPageToken")
+            except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+                page_error = str(exc)
+                break
         exact_count = 0
         candidate_count = 0
-        for study in (studies if isinstance(studies, list) else []):
-            protocol = study.get("protocolSection") or {}
-            arms = protocol.get("armsInterventionsModule") or {}
-            interventions = arms.get("interventions") or []
-            names = [
-                item.get("name") for item in interventions
-                if isinstance(item, dict) and isinstance(item.get("name"), str)
-            ]
-            exact_names = [name for name in names if _normal(name) == _normal(term)]
-            partial_names = [
-                name for name in names
-                if _normal(term) and _normal(term) != _normal(name)
-                and (_normal(term) in _normal(name) or _normal(name) in _normal(term))
-            ]
-            if not exact_names and not partial_names:
-                continue
-            card = _trial_card(study, snapshot, term, exact_names or partial_names)
-            if not card:
-                continue
-            nct = card["nct"]
-            if exact_names:
-                exact_count += 1
-                existing = exact_by_nct.get(nct)
-                if existing:
-                    existing["matched_search_terms"] = sorted(
-                        set(existing["matched_search_terms"] + [term])
-                    )
-                    existing["matched_interventions"] = sorted(
-                        set(existing["matched_interventions"] + exact_names)
-                    )
-                else:
-                    card["matched_search_terms"] = [term]
-                    exact_by_nct[nct] = card
-                candidate_by_nct.pop(nct, None)
-            elif nct not in exact_by_nct:
-                candidate_count += 1
-                existing = candidate_by_nct.get(nct)
-                if existing:
-                    existing["matched_search_terms"] = sorted(
-                        set(existing["matched_search_terms"] + [term])
-                    )
-                    existing["matched_interventions"] = sorted(
-                        set(existing["matched_interventions"] + partial_names)
-                    )
-                else:
-                    card["matched_search_terms"] = [term]
-                    candidate_by_nct[nct] = card
+        scanned = 0
+        for page in pages:
+            studies = page.payload.get("studies", [])
+            scanned += len(studies) if isinstance(studies, list) else 0
+            for study in (studies if isinstance(studies, list) else []):
+                protocol = study.get("protocolSection") or {}
+                arms = protocol.get("armsInterventionsModule") or {}
+                interventions = arms.get("interventions") or []
+                names = [
+                    item.get("name") for item in interventions
+                    if isinstance(item, dict) and isinstance(item.get("name"), str)
+                ]
+                exact_names = [name for name in names if _normal(name) == _normal(term)]
+                partial_names = [
+                    name for name in names
+                    if _normal(term) and _normal(term) != _normal(name)
+                    and (_normal(term) in _normal(name) or _normal(name) in _normal(term))
+                ]
+                if not exact_names and not partial_names:
+                    continue
+                card = _trial_card(study, page, term, exact_names or partial_names)
+                if not card:
+                    continue
+                nct = card["nct"]
+                if exact_names:
+                    exact_count += 1
+                    existing = exact_by_nct.get(nct)
+                    if existing:
+                        existing["matched_search_terms"] = sorted(
+                            set(existing["matched_search_terms"] + [term])
+                        )
+                        existing["matched_interventions"] = sorted(
+                            set(existing["matched_interventions"] + exact_names)
+                        )
+                        existing["matched_intervention_types"] = sorted(set(existing["matched_intervention_types"] + card["matched_intervention_types"]))
+                    else:
+                        card["matched_search_terms"] = [term]
+                        exact_by_nct[nct] = card
+                    candidate_by_nct.pop(nct, None)
+                elif nct not in exact_by_nct:
+                    candidate_count += 1
+                    existing = candidate_by_nct.get(nct)
+                    if existing:
+                        existing["matched_search_terms"] = sorted(
+                            set(existing["matched_search_terms"] + [term])
+                        )
+                        existing["matched_interventions"] = sorted(
+                            set(existing["matched_interventions"] + partial_names)
+                        )
+                    else:
+                        card["matched_search_terms"] = [term]
+                        candidate_by_nct[nct] = card
         searches.append({
             "term": term,
-            "status": "ok",
+            "status": "partial" if page_error else "ok",
             "reported_count": snapshot.payload.get("totalCount"),
-            "results_scanned": len(studies) if isinstance(studies, list) else 0,
+            "results_scanned": scanned,
+            "pages_scanned": len(pages),
+            "page_truncated": bool(token),
+            "page_error": page_error,
+            "page_receipts": [p.reference() for p in pages],
             "exact_matches": exact_count,
             "partial_candidates": candidate_count,
             "source": snapshot.reference(),
@@ -264,7 +290,7 @@ def discover_program(client, program, page_size=20):
         "exact_matches": exact,
         "candidate_matches": candidates,
         "limitations": [
-            "Search is bounded to the first returned page for each term.",
+            "Search is bounded to a small number of returned pages for each term; page coverage is explicit.",
             "Only exact normalized intervention names are promoted; partial matches remain candidates.",
             "An exact intervention-name match does not prove a unique substance, indication, dose or commercial right.",
             "Trial eligibility and enrollment are not a Russian addressable-market estimate.",

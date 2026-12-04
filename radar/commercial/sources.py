@@ -88,7 +88,7 @@ class SourceClient:
             raise ValueError("Expected NCT identifier")
         return self.get("https://clinicaltrials.gov/api/v2/studies/" + nct)
 
-    def intervention_search(self, query, page_size=20):
+    def intervention_search(self, query, page_size=20, *, page_token=None):
         """Search ClinicalTrials.gov by intervention name (query.intr)."""
         query = " ".join(str(query or "").split())
         if not query or len(query) > 200:
@@ -96,6 +96,10 @@ class SourceClient:
         if not 1 <= page_size <= 50:
             raise ValueError("page_size must be 1..50")
         params = {"query.intr": query, "format": "json", "pageSize": page_size}
+        if page_token is not None:
+            if not isinstance(page_token, str) or not 1 <= len(page_token) <= 4096:
+                raise ValueError("Invalid registry page token")
+            params["pageToken"] = page_token
         return self.get("https://clinicaltrials.gov/api/v2/studies?" + urlencode(params))
 
     def literature(self, query, page_size=20):

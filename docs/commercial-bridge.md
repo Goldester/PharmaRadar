@@ -19,3 +19,6 @@ A foreign price comparison still requires exact comparator indication and regime
 Run python -m unittest discover -s workspace_tests -p test_commercial_bridge.py -v. Tests are provided for synthetic ChEMBL responses (three Russian spellings, ambiguity and crosswalk conflict), scoped local cohort import, real patient_forecast arithmetic and missing gate rejection. No live registry tests, real cohort inputs or actual financial approval are claimed here.
 
 Additional tests cover three one-input synthetic protocol-to-dossier paths, exclusion of healthy volunteers, and the real three-case financial pipeline using the old synthetic-only fixture. These are test definitions, not a reported CI pass.
+
+## Universal discovery
+Orthographic variants are bounded and drug-independent. Unresolved Cyrillic names stop with source candidates rather than being merged; a literal Latin research code can be searched without pretending it has a ChEMBL identity. CT.gov searches retrieve up to three pages per term, with per-page receipts, partial errors, truncation and the complete bounded indication inventory. Deep dives remain limited, not a claim of exhaustive search. Tests include additional therapeutic areas and arbitrary synthetic study names.

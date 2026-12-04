@@ -35,30 +35,40 @@ def transliterate(value):
     return "".join(RU.get(c, c) for c in key(value))
 
 
-def transliteration_variants(value, limit=16):
-    """Bounded spelling alternatives; these remain query hints, not identity evidence."""
+def transliteration_variants(value, limit=24):
+    """Bounded, drug-independent spelling search hints, never identity evidence."""
+    if not 1 <= limit <= 32:
+        raise ValueError("Transliteration limit must be 1..32")
     base = transliterate(value)
-    variants = [base] if base else []
-    def add_replacements(current, old, new):
-        start = 0
-        while True:
-            pos = current.find(old, start)
-            if pos < 0:
-                break
-            candidate = current[:pos] + new + current[pos + len(old):]
-            if candidate and candidate not in variants and len(variants) < limit:
-                variants.append(candidate)
-            start = pos + 1
-    # Explore combinations, in bounded deterministic order.
+    if not base:
+        return []
+    variants = [base]
+    # General orthographic alternatives, not a dictionary of selected drugs.
+    # Prioritize complete replacements and common terminal spellings.
+    rules = (("shch", "sch"), ("ks", "x"), ("ts", "c"), ("kh", "ch"),
+             ("zh", "j"), ("ya", "ia"), ("yu", "iu"), ("k", "c"),
+             ("f", "ph"), ("t", "th"), ("i", "y"))
+    def add(candidate):
+        if candidate and candidate not in variants and len(variants) < limit:
+            variants.append(candidate)
     for current in variants:
-        for old, new in (("shch", "sch"), ("ts", "c"), ("kh", "ch"),
-                         ("zh", "j"), ("ya", "ia"), ("yu", "iu")):
-            add_replacements(current, old, new)
-        if current.startswith("k"):
-            candidate = "c" + current[1:]
-            if candidate not in variants and len(variants) < limit:
-                variants.append(candidate)
-    return variants[:limit]
+        if len(variants) >= limit:
+            break
+        if current[-1:] in {"l", "n", "r", "d", "t", "m", "s", "z"}:
+            add(current + "e")
+        for old, new in rules:
+            if old not in current:
+                continue
+            add(current.replace(old, new))
+            # Also retain single occurrences: not every k/f/etc changes.
+            for match in re.finditer(re.escape(old), current):
+                pos = match.start()
+                add(current[:pos] + new + current[pos+len(old):])
+                if len(variants) >= limit:
+                    break
+            if len(variants) >= limit:
+                break
+    return variants
 
 
 def _read_crosswalk(path):
@@ -273,10 +283,12 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             status, terms = "unique_source_candidate", _clinical_terms(exact, matched[0] if matched else search_query)
         elif len(exact) == 1:
             status, terms = "truncated_search_requires_review", []
-        elif len(russian) == 1:
-            status, terms = "russian_name_candidate", [search_query]
+        elif len(russian) == 1 and CYRILLIC.search(russian[0]["inn"]):
+            status, terms = "russian_name_candidate", []
+        elif not CYRILLIC.search(query) and not ID.fullmatch(query):
+            status, terms = "literal_registry_search_only", [query]
         else:
-            status, terms = "unresolved", [search_query] if search_query and not ID.fullmatch(search_query) else []
+            status, terms = "unresolved", []
 
     russian_inn = russian[0]["inn"] if len(russian) == 1 else None
     russian_inn_basis = "grls_or_local_crosswalk" if russian_inn else None
@@ -284,7 +296,7 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
         russian_inn = query
         russian_inn_basis = "original_query_search_only"
     identity_mapping = None
-    international = None
+    international = terms[0] if status == "unique_source_candidate" and terms else None
     if len(crosswalks) == 1:
         mapping = crosswalks[0]
         international = mapping["international_inn"]
@@ -306,9 +318,12 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             "search_query": search_query, "search_queries": search_queries if "search_queries" in locals() else
                 ([search_query] if search_query else []),
             "errors": errors,
+            "identity_choices": [{k: item.get(k) for k in ("chembl_id", "preferred_name", "matched_names", "source")}
+                                 for item in ((chembl or {}).get("exact", []) + (chembl or {}).get("partial", []))],
             "limitations": [
                 "Crosswalks are reviewed source mappings; a candidate is not human identity approval.",
                 "ChEMBL exact-name confirmation does not approve formulation, indication or commercial rights.",
                 "Fallback transliteration variants are bounded search hints, not evidence of equivalence.",
+                "A literal Latin registry query may be researched without a ChEMBL identity; it is never an approval.",
                 "GRLS evidence is a dated active-products snapshot, not a live registration check.",
                 "No rank, price, clinical efficacy or commercial right is inferred."]}

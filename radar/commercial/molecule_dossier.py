@@ -193,9 +193,9 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
 
     searches = registry.get("searches", [])
     failed = [s for s in searches if s.get("status") != "ok"]
-    bounded = any(isinstance(s.get("reported_count"), int) and
-                  s["reported_count"] > (s.get("results_scanned") or 0) for s in searches)
-    registry_status = ("source_unavailable" if not searches or len(failed) == len(searches) else
+    bounded = any(s.get("page_truncated") or (isinstance(s.get("reported_count"), int) and
+                  s["reported_count"] > (s.get("results_scanned") or 0)) for s in searches)
+    registry_status = ("source_unavailable" if not searches or all(s.get("status") == "error" for s in searches) else
                        "partial" if failed or bounded else "searched_bounded")
     for row in dossiers:
         row["preliminary_potential"] = build_potential(row, russian, target_names=terms, cohort_bundle=cohort_bundle)
@@ -230,7 +230,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             "commercial": commercial_actions({}, None),
             "review_gates": {"identity": "pending", "commercial": "pending"},
             "limitations": [
-                "First-page searches only; absence of a record is not evidence of absence.",
+                "Bounded paginated searches; absence of a record is not evidence of absence.",
                 "Registry conditions can be comorbidities or study contexts, not approved indications.",
                 "No automatic approval of molecule, intervention role, comparator equivalence or cohort.",
                 "Russian registration and price searches use unverified name terms and bounded source coverage.",

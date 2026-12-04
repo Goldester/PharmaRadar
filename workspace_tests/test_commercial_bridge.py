@@ -6,7 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from radar.commercial import identity_resolution as ids, dossier, molecule_dossier
+from radar.commercial import identity_resolution as ids, dossier, molecule_dossier, catboost
 from radar.commercial.sources import Snapshot, SourceError
 from radar.commercial.patient_forecast import calculate_forecast
 from radar.commercial import cohort_evidence, cohort_estimate
@@ -52,6 +52,30 @@ class IdentityTest(unittest.TestCase):
                 self.assertEqual(out["clinical_search_terms"][0], latin)
                 self.assertEqual(out["russian_inn_candidate"], russian)
                 self.assertEqual(out["review_status"], "pending")
+
+    def test_generic_spelling_without_a_drug_list(self):
+        for russian, latin in (("омепразол", "omeprazole"),
+                              ("амоксициллин", "amoxicillin"),
+                              ("пембролизумаб", "pembrolizumab"),
+                              ("метотрексат", "methotrexate"),
+                              ("флуконазол", "fluconazole")):
+            with self.subTest(russian=russian):
+                self.assertIn(latin, ids.transliteration_variants(russian))
+                out = ids.resolve_molecule(FakeChEMBL(latin), russian,
+                                           grls_loader=no_grls, crosswalk_path=None)
+                self.assertEqual(out["status"], "unique_source_candidate")
+                self.assertEqual(out["clinical_search_terms"][0], latin)
+
+    def test_unknown_russian_and_new_latin_code_are_not_auto_approved(self):
+        result = ids.resolve_molecule(FakeChEMBL("unrelated"), "неизвестное",
+                                      grls_loader=no_grls, crosswalk_path=None)
+        self.assertEqual(result["status"], "unresolved")
+        self.assertFalse(result["clinical_search_terms"])
+        result = ids.resolve_molecule(FakeChEMBL("unrelated"), "NEW-CODE-123",
+                                      grls_loader=no_grls, crosswalk_path=None)
+        self.assertEqual(result["status"], "literal_registry_search_only")
+        self.assertEqual(result["clinical_search_terms"], ["NEW-CODE-123"])
+        self.assertEqual(result["review_status"], "pending")
 
     def test_ambiguity_stops(self):
         out = ids.resolve_molecule(FakeChEMBL("macitentan", conflict=True), "мацитентан",
@@ -147,6 +171,39 @@ class RussianDossierTest(unittest.TestCase):
                 self.assertFalse(out["research_contexts"][0]["commercial_eligible"])
                 self.assertFalse(row["preliminary_potential"]["usable_in_financial_model"])
                 self.assertEqual(out["review_gates"], {"identity": "pending", "commercial": "pending"})
+
+
+class RegistryPaginationTest(unittest.TestCase):
+    def test_second_page_new_indication_and_bounded_coverage(self):
+        class Client:
+            def intervention_search(self, term, page_size, *, page_token=None):
+                nct = "NCT00000001" if page_token is None else "NCT00000002"
+                condition = "Synthetic disease A" if page_token is None else "Synthetic disease B"
+                return Snapshot("https://clinicaltrials.gov/api/v2/studies",
+                                "2026-01-01T00:00:00Z", ("a" if page_token is None else "b")*64,
+                                {"studies": [study(nct, term, [condition])],
+                                 "nextPageToken": "second" if page_token is None else "third"})
+        result = catboost.discover_program(Client(), {"label": "new-code"}, max_pages=2)
+        self.assertEqual({r["nct"] for r in result["exact_matches"]},
+                         {"NCT00000001", "NCT00000002"})
+        receipt = result["searches"][0]
+        self.assertEqual(receipt["pages_scanned"], 2)
+        self.assertTrue(receipt["page_truncated"])
+        self.assertEqual(len(receipt["page_receipts"]), 2)
+
+    def test_failed_page_keeps_successful_results(self):
+        class Client:
+            def intervention_search(self, term, page_size, *, page_token=None):
+                if page_token:
+                    raise SourceError("Synthetic page unavailable")
+                return Snapshot("https://clinicaltrials.gov/api/v2/studies",
+                                "2026-01-01T00:00:00Z", "a"*64,
+                                {"studies": [study("NCT00000001", term, ["Synthetic disease"])],
+                                 "nextPageToken": "second"})
+        out = catboost.discover_program(Client(), {"label": "new-code"})
+        self.assertEqual(len(out["exact_matches"]), 1)
+        self.assertEqual(out["searches"][0]["status"], "partial")
+        self.assertTrue(out["searches"][0]["page_truncated"])
 
 
 class CohortTest(unittest.TestCase):
