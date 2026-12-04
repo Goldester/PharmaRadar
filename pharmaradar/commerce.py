@@ -742,9 +742,12 @@ def run(store, op, job):
         store, terms, net, search_remote=True)
     result["evidence_path"] = ("registry_indication_dossier" if result["indication_dossiers"] else
         "label_context_only" if result["label_evidence"]["records"] else "no_confirmed_indication_in_checked_sources")
+    for item in result.get("indication_inventory", []):
+        item["indication_evidence"] = labels.indication_mentions(result["label_evidence"], item["condition"])
     from radar.commercial.regimen_candidates import CANDIDATE_SCHEMA, pack_candidates
     schedules = [s for r in result["label_evidence"]["records"] for s in r.get("regimen_candidates", [])]
     for row in result["indication_dossiers"]:
+        row["indication_evidence"] = labels.indication_mentions(result["label_evidence"], row["indication"])
         packs = pack_candidates((row.get("preliminary_potential") or {}).get("price_anchors", []))
         ru = row["russian_regimen_context"]
         combined = [*ru["schedule_candidates"], *schedules]
