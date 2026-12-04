@@ -268,3 +268,31 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
                 records=records, sources=diagnostics, review_gates=dict(identity="pending", commercial="pending"),
                 usable_in_financial_model=False,
                 limitation="US label evidence only, not verified current FDA approval, Russian registration or trial evidence.")
+
+
+def indication_mentions(label_context, condition):
+    """Literal, dated US SPL mention only; no approval or negative inference."""
+    def tokens(value):
+        return re.findall(r"[^\W_]+", str(value or "").casefold(), flags=re.UNICODE)
+    phrase = tokens(condition)
+    matches = []
+    for row in label_context.get("records", []):
+        if (not isinstance(row, dict)
+                or row.get("identity_scope") != "exact_active_ingredient_candidate"
+                or row.get("jurisdiction") != "US"
+                or row.get("usable_in_financial_model") is not False
+                or not row.get("source_date") or not row.get("set_id")
+                or not row.get("source") or not phrase):
+            continue
+        for part in row.get("indication_text_candidates", []):
+            words = tokens(part)
+            if any(words[i:i+len(phrase)] == phrase for i in range(len(words)-len(phrase)+1)):
+                matches.append({k: row.get(k) for k in ("set_id", "version", "source_date", "url",
+                    "source", "section_locator", "jurisdiction")})
+                break
+    return dict(status="dated_us_label_text_mention" if matches else
+                "no_literal_mention_in_checked_labels" if label_context.get("records") else "label_evidence_unavailable",
+                matches=matches, label_search_status=label_context.get("status"),
+                russian_indication_status="not_verified", clinical_applicability="not_reviewed",
+                usable_in_financial_model=False,
+                limitation="Literal mention may be restricted or negated; verify full current product label and RU indication independently.")
