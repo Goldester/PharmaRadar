@@ -49,6 +49,16 @@ def load_bundle(cache):
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         bundle["published_records"] = []
         bundle["published_index"] = {"status": "unavailable", "error": str(exc)}
+    # New open-publication context is not the old reviewed cohort index.
+    from .cohort_reference_seed import records as reference_records
+    try:
+        bundle["reference_records"] = reference_records()
+        bundle["reference_index"] = {"status": "loaded_reference_only",
+                                     "records": len(bundle["reference_records"]),
+                                     "basis": "attributed_open_publication_transcription"}
+    except (ValueError, TypeError) as exc:
+        bundle["reference_records"] = []
+        bundle["reference_index"] = {"status": "needs_manual_review", "reason": type(exc).__name__}
     return bundle
 
 
