@@ -49,9 +49,9 @@ def synthetic_collect(store, op, job):
 def serve():
     import uvicorn
     root = Path(__file__).resolve().parents[1]
-    assets = root / "web" / "dist"
+    assets = root / "pharmaradar" / "static"
     if not (assets / "index.html").is_file():
-        raise RuntimeError("Build web/dist first with npm run build.")
+        raise RuntimeError("Missing packaged frontend: build and export/sync static first.")
     with TemporaryDirectory(prefix="pharmaradar-b-test-") as tmp:
         home = Path(tmp) / "home"; home.mkdir()
         folder = home / "synthetic"; folder.mkdir()
@@ -62,9 +62,8 @@ def serve():
                 mid="M-"+f"{rank:032x}"
                 catalog.insert_molecule(db,mid,name,1,0,[],[],{})
                 db.execute("INSERT INTO score VALUES(?,?,?,?,?)",(MODEL["model_id"],rank,mid,name,.1))
-        # API's fallback static path is ROOT.parent/web/dist. Force it to the
-        # freshly built client, not stale checked-in bundled assets.
-        with patch("pharmaradar.api.ROOT",root/"_nonexistent_fixture_root"), patch("pharmaradar.commerce.run",side_effect=synthetic_collect):
+        # Use exactly the production static selection. Only the collector is mocked.
+        with patch("pharmaradar.commerce.run",side_effect=synthetic_collect):
             app=create_app(home)
             with socket.socket(socket.AF_INET,socket.SOCK_STREAM) as sock:
                 sock.bind(("127.0.0.1",0));sock.listen(128)
