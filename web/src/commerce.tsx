@@ -354,6 +354,7 @@ function FinanceCase({ r }: { r: Obj }) {
             <Facts entries={{
               "Статус": str(object(val).status),
               "Ожидаемый NPV": formatted(m.expected_npv),
+              "Валюта": currency,
               "Поступления (PV)": formatted(m.expected_inflows_pv),
               "Результат P10 / P50 / P90": [m.npv_p10, m.npv_p50, m.npv_p90].map(formatted).join(" / "),
               "Число сценариев": formatted(m.scenario_count),

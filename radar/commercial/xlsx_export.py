@@ -2,6 +2,7 @@
 from io import BytesIO
 import json
 import math
+import re
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
@@ -25,6 +26,7 @@ def _cell(value):
         value = _json(value)
     elif not isinstance(value, str):
         value = str(value)
+    value = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", value)
     if value.lstrip(" \t\r\n")[:1] in {"=", "+", "-", "@"}:
         value = "'" + value
     return value if len(value) <= 32000 else value[:31980] + " [обрезано: лимит ячейки Excel]"
@@ -162,8 +164,9 @@ def _scenario_rows(cases):
         cashflow = case.get("cashflow") or {}
         for owner, perspective in (cashflow.get("perspectives") or {}).items():
             metrics = perspective.get("metrics") or {}
+            currency = (case.get("integration") or {}).get("currency") or (case.get("cashflow_model") or {}).get("currency")
             rows.append((prefix, case.get("status"), owner, perspective.get("status"),
-                         perspective.get("route"), metrics.get("expected_npv"),
+                         perspective.get("route"), metrics.get("expected_npv"), currency,
                          metrics.get("expected_inflows_pv"), metrics.get("expected_outflows_pv"),
                          metrics.get("irr"), metrics.get("discounted_payback_year"),
                          metrics.get("peak_funding_expected"), metrics.get("peak_funding_p90"),
@@ -206,7 +209,7 @@ def _cashflow_rows(cases):
             amount = flow.get("amount") or {}
             rows.append((route, name, flow.get("id"), flow.get("owner"), flow.get("category"),
                          flow.get("year"), flow.get("direction"), amount.get("value"),
-                         amount.get("status"), flow.get("currency"), amount.get("unit"),
+                         amount.get("status"), flow.get("currency"), amount.get("unit") or flow.get("currency"),
                          amount.get("source"), amount.get("source_date"), amount.get("method"),
                          amount.get("assumption"), amount.get("missing_reason"),
                          flow.get("conditional_on"), flow.get("internal_transfer"),
@@ -271,7 +274,7 @@ def render(result):
     _sheet(book, "Воронка", ["Путь показателя", "Значение", "Единица", "Статус",
         "Дата источника", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска"], _funnel_rows(result))
     _sheet(book, "Сценарии", ["Сценарий / маршрут", "Статус досье", "Владелец", "Статус расчёта",
-        "Маршрут", "Ожидаемый NPV", "PV поступлений", "PV расходов", "IRR",
+        "Маршрут", "Ожидаемый NPV", "Валюта NPV", "PV поступлений", "PV расходов", "IRR (доля)",
         "Окупаемость, год", "Пиковое финансирование", "P90 финансирование",
         "Вероятность NPV > 0", "Пропущенные входы"], _scenario_rows(cases))
     _sheet(book, "Годовой прогноз", ["Сценарий / маршрут", "Год", "Начала терапии", "Пациенто-месяцы",
