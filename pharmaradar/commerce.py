@@ -456,6 +456,8 @@ def run(store, op, job):
         normalize=links.key, identity_basis=hit.get("russian_inn_basis"),
     )
     result["access"] = result["ru_source_bundle"]["access_programs"][0]
-    result["cohort_index"] = bundle(store, root)["published_index"]
+    cohort_sources = bundle(store, root)
+    result["cohort_index"] = cohort_sources["published_index"]
+    result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
     result["sources"] = list(net.log.values())
     return result
