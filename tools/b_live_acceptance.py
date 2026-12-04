@@ -21,7 +21,7 @@ STAGES = ("eligible","access","prescriptions","therapy_volume","packs","manufact
 
 def call(site, path, body=None, method=None):
     data = json.dumps(body,ensure_ascii=False).encode("utf8") if body is not None else None
-    headers = {"X-PharmaRadar":"1","Content-Type":"application/json"} if body is not None else {}
+    headers = {"X-PharmaRadar":"1","Content-Type":"application/json"} if body is not None or method in ("POST","DELETE","PUT","PATCH") else {}
     with urlopen(Request(site+"/api/v1/"+path,data=data,headers=headers,method=method),timeout=60) as response:
         return response.read()
 
