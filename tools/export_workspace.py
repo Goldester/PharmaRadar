@@ -29,7 +29,7 @@ FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitigno
     pharmaradar/sources.json pharmaradar/packages.json phase_rank/archives.json phase_rank/FEATURES.md
     radar/commercial/templates/cashflow_model.template.json radar/commercial/templates/patient_forecast.template.json radar/commercial/templates/commercial_dossier.template.json
     web/index.html web/notices.mjs web/package-lock.json web/package.json web/playwright.config.ts web/tsconfig.json web/vite.config.ts
-    tools/b_acceptance_zip.py tools/integrate_rc3.py tools/b_live_acceptance.py tools/b_contract_probe.py tools/b_integration_preflight.py workspace_tests/b_http_client.py""";
+    """;
 
 
 
