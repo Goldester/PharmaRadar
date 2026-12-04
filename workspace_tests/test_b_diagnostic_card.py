@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 from pharmaradar.card_projection import project, workbook, COLS, DOSSIER
 from pharmaradar.api import create_app
 from workspace_tests.b_http_client import TestClient
-from workspace_tests.test_b_card_api import CardApiTests
+from workspace_tests import test_b_card_api
 from workspace_tests.test_b_card_projection import fixture
 
 def incomplete(name, ambiguous=False):
@@ -42,7 +42,7 @@ class DiagnosticTests(unittest.TestCase):
                 self.assertEqual(list(w.active.values)[1:],[tuple(r[k] if r[k]!="" else None for k in COLS) for r in rows]);w.close()
 
     def test_real_http_queue_diagnostic_exports(self):
-        helper=CardApiTests()
+        helper=test_b_card_api.CardApiTests()
         def fake(store,op,job):
             return incomplete(op.query,op.query=="цимелотан")
         with TemporaryDirectory() as home, patch("pharmaradar.analysis.task",side_effect=fake), TestClient(create_app(home)) as client:
