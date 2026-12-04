@@ -138,6 +138,8 @@ class CardProjectionTests(unittest.TestCase):
         scoped=[r for r in rows if r['group']=='Уточнённая воронка · фиксированная экспозиция']
         self.assertEqual([r['value'] for r in scoped[1:7]],[100,50,10,500,50,None])
         self.assertEqual(scoped[5]['unit'],'pack_equivalents_per_year')
+        self.assertEqual(scoped[3]['field'],'Назначения / эквиваленты экспозиции')
+        self.assertEqual(scoped[3]['unit'],'completed_courses_per_year')
         self.assertIn('2026-01-01',scoped[5]['dates'])
         for title in ['Официальная статистика — справочный контекст','Публикации — справочная эпидемиология','Зарубежные цены — только сравнение','Режим и упаковка — условная экспозиция','Поиск публикаций']:
             self.assertTrue(any(r['group']==title for r in rows),title)
@@ -147,6 +149,14 @@ class CardProjectionTests(unittest.TestCase):
         f['scoped_market_funnel']['scope']={'indication':'other'}
         rows=project(d)['cards'][0]['rows']
         scoped=[r for r in rows if r['group']=='Уточнённая воронка · фиксированная экспозиция']
+        self.assertEqual([r['value'] for r in scoped],['scope_not_verified'])
+        # Equal nested scopes alone do not prove this is the same indication.
+        f['cohort_estimate']['scope']=f['scoped_market_funnel']['scope']
+        scoped=[r for r in project(d)['cards'][0]['rows'] if r['group']=='Уточнённая воронка · фиксированная экспозиция']
+        self.assertEqual([r['value'] for r in scoped],['scope_not_verified'])
+        scope={'indication':'x','anchor_nct':'NCT00000002'}
+        f['cohort_estimate']['scope']=f['scoped_market_funnel']['scope']=scope
+        scoped=[r for r in project(d)['cards'][0]['rows'] if r['group']=='Уточнённая воронка · фиксированная экспозиция']
         self.assertEqual([r['value'] for r in scoped],['scope_not_verified'])
 
 if __name__=='__main__': unittest.main()
