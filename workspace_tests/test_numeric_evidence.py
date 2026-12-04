@@ -91,6 +91,46 @@ class NumericEvidenceTest(unittest.TestCase):
         self.assertEqual(row["unit"], "episodes_per_year")
         self.assertEqual(row["value"], 90)
 
+    def test_explicit_annual_flow_is_not_stock(self):
+        research, review, hit = self.fixture("Russia had 90 courses per year.")
+        self.assertEqual(hit["unit_family"], "courses_per_year")
+        self.assertFalse(hit["flags"])
+        with self.assertRaises(ValueError):
+            prepare_import(research, review, today=TODAY)
+        review.update(metric="eligible_courses", annual_flow_confirmed=True)
+        row = prepare_import(research, review, today=TODAY)["records"][0]
+        self.assertEqual(row["unit"], "courses_per_year")
+
+    def test_grouped_decimal_not_partial_integer(self):
+        research, review, hit = self.fixture("Russia had 1 234.00 patients.")
+        self.assertEqual(hit["numeric_hint"], "1234.00")
+        self.assertEqual(prepare_import(research, review, today=TODAY)["records"][0]["value"], 1234)
+        research, review, hit = self.fixture("Russia had 1 23 patients.")
+        self.assertTrue(hit["flags"])
+        with self.assertRaises(ValueError):
+            prepare_import(research, review, today=TODAY)
+
+    def test_market_research_attaches_numeric_candidates_with_receipt(self):
+        from radar.commercial.discovery import market_research
+        from radar.commercial.sources import Snapshot, SourceError
+        class Client:
+            def literature(self, query, page_size):
+                if "procurement" in query:
+                    raise SourceError("Synthetic outage")
+                return Snapshot(RECEIPT["url"], RECEIPT["retrieved_at"], RECEIPT["sha256"], {
+                    "hitCount": 1, "resultList": {"result": [
+                        dict(source="MED", id="123456", title="Synthetic drug study",
+                             pubYear="2025", abstractText="Russia had 123 patients. Access was 12.5%.")]}
+                })
+        result = market_research(Client(), "Arbitrary condition", ["Arbitrary molecule"])
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(len(result["publications"]), 1)
+        self.assertEqual(result["numeric_candidate_count"], 6)
+        self.assertTrue(all(c["source"]["sha256"] == RECEIPT["sha256"] and
+                            c["usable_in_financial_model"] is False
+                            for c in result["publications"][0]["numeric_candidates"]))
+        self.assertNotIn("abstractText", result["publications"][0])
+
     def test_replay_does_not_create_definition(self):
         research, review, hit = self.fixture()
         bundle = prepare_import(research, review, today=TODAY)

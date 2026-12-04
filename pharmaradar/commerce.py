@@ -413,8 +413,8 @@ def run(store, op, job):
     if is_review and op.operation == "market-evidence-review":
         from radar.commercial.discovery import market_research
         from radar.commercial.numeric_evidence import prepare_import
-        packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
         try:
+            packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
             if not op.indication or not op.query.strip():
                 raise ValueError("Explicit molecule and indication required")
             hit = resolve(client, op.query.strip())

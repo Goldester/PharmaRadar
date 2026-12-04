@@ -14,8 +14,12 @@ from .cohort_evidence import CRITERIA, MEASURES, SCHEMA, dated_record
 from .indication_funnel import DEMAND_BASES, MARKET_FIELDS
 from .market_reference import key
 
-NUMBER = r"(?:\d{1,3}(?:[ \u00a0]\d{3})+|\d+(?:[.,]\d+)?)"
+NUMBER = r"(?:\d{1,3}(?:[ \u00a0]\d{3})+(?:[.,]\d+)?|\d+(?:[.,]\d+)?)"
+ANNUAL = r"(?:\s*(?:/|per\s+)\s*(?:year|yr|год)|\s+в\s+год|\s+annually|\s+ежегодно)"
 UNITS = {
+    "patients_per_year": r"(?:patients?|persons?|people|пациент(?:ов|а|ы)?|человек)" + ANNUAL,
+    "episodes_per_year": r"(?:episodes?|эпизод(?:ов|а|ы)?)" + ANNUAL,
+    "courses_per_year": r"(?:courses?|курс(?:ов|а|ы)?)" + ANNUAL,
     "percent": r"%",
     "patients": r"patients?|persons?|people|пациент(?:ов|а|ы)?|человек",
     "episodes": r"episodes?|эпизод(?:ов|а|ы)?",
@@ -29,7 +33,7 @@ UNITS = {
 }
 UNIT_PATTERN = "|".join("(?P<" + name + ">" + pattern + ")" for name, pattern in UNITS.items())
 TOKEN = re.compile(r"(?<![\w.,+\-−])(?P<number>" + NUMBER + r")\s*(?:" + UNIT_PATTERN + r")(?!\w)", re.I)
-RANGE_PREFIX = re.compile(r"\d\s*(?:[-–—−]|to|до|и)\s*$", re.I)
+RANGE_PREFIX = re.compile(r"\d\s*(?:[-–—−]|to|and|до|и)\s*$", re.I)
 CAUTION = re.compile(r"confidence interval|hazard ratio|odds ratio|relative risk|"
                      r"\bCI\b|доверительн|отношение шансов|"
                      r"\b(?:approximately|about|at least|up to|more than|less than)\b|"
@@ -80,17 +84,18 @@ def extract_numbers(abstract, publication, task, receipt, *, limit=12):
             flags.append("ambiguous_number")
         if RANGE_PREFIX.search(before) or re.match(r"\s*(?:[-–—−]|to|до)\s*\d", after, re.I):
             flags.append("range_or_signed_context")
-        if re.search(r"(?:[+\-−<>≤≥~]|\b(?:minus|менее|более))\s*$", before, re.I):
+        if re.search(r"(?:[+\-−<>≤≥~±]|\b(?:minus|менее|более))\s*$", before, re.I):
             flags.append("signed_or_inequality_context")
         if CAUTION.search(context):
             flags.append("statistical_or_approximate_context")
         if re.match(r"\s*(?:/|per\b|на\s+\d)", after, re.I):
             flags.append("rate_or_compound_unit")
-        if re.search(r"\d[.,]\s*$", before):
+        if re.search(r"\d(?:[.,]\s*|\s+)$", before):
             flags.append("incomplete_numeric_token")
         if unit == "percent" and value is not None and value > 100:
             flags.append("outside_fraction_range")
-        if unit in {"patients", "episodes", "courses", "packs"} and value is not None and value != value.to_integral_value():
+        if unit in {"patients", "episodes", "courses", "packs", "patients_per_year",
+                    "episodes_per_year", "courses_per_year"} and value is not None and value != value.to_integral_value():
             flags.append("fractional_count")
         # A decimal string is a lexical hint, not a chosen model value.
         stable = json.dumps([publication["url"], receipt["sha256"], task["metric"],
@@ -191,9 +196,11 @@ def prepare_import(research, decision, *, today=None):
                review={k: v for k, v in decision.items() if k not in {"candidate_id"}})
     field = _text(decision, "field")
     if field == "eligible_count":
-        families = {"eligible_prevalent_patients": "patients", "eligible_new_starts": "patients",
-                    "eligible_episodes": "episodes", "eligible_courses": "courses"}
-        if (hit["metric"] != "clinical_eligibility" or hit["unit_family"] != families[metric]
+        families = {"eligible_prevalent_patients": {"patients"},
+                    "eligible_new_starts": {"patients", "patients_per_year"},
+                    "eligible_episodes": {"episodes", "episodes_per_year"},
+                    "eligible_courses": {"courses", "courses_per_year"}}
+        if (hit["metric"] != "clinical_eligibility" or hit["unit_family"] not in families[metric]
                 or value != value.to_integral_value() or decision.get("direct_eligible_count") is not True
                 or (metric != "eligible_prevalent_patients" and decision.get("annual_flow_confirmed") is not True)):
             raise ValueError("Count is not a confirmed direct eligible population in the required unit")
