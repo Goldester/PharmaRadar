@@ -123,6 +123,7 @@ function Draft({
           В проверенных записях нет протокола, подходящего для досье. Проверь охват поиска и ошибки источников.
         </p>
       )}
+      {!row && <PreliminaryCard id={id} index={0} />}
       {row && (
         <div className="my-4">
           <label className="choose">
