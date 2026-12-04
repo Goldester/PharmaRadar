@@ -32,6 +32,7 @@ def safe(name):
 def identity(store, client, query, grls):
     folder = store.active()
     hits = links.find(folder, query)
+    external = None
     initial = dict(
         schema="pharmaradar.commercial.identity_resolution.v1",
         query=query,
@@ -46,6 +47,7 @@ def identity(store, client, query, grls):
     if (
         not hits
         and not links.internal(query)
+        and not ids.CYRILLIC.search(query)
         and not ids.ID.fullmatch(query)
         and normalizer.state(store)["ready"]
     ):
@@ -63,17 +65,25 @@ def identity(store, client, query, grls):
             return dict(
                 initial, reason="ID отсутствует в выбранном каталоге. Запрос во внешние сервисы не отправлен."
             )
-        external = ids.resolve_molecule(client, query, grls_loader=grls)
-        if not external["clinical_search_terms"]:
+        external = ids.resolve_molecule(
+            client, query, grls_loader=grls,
+            crosswalk_path=store.home / "russian_inn_crosswalk.json",
+        )
+        if not external["clinical_search_terms"] or external["status"] != "unique_source_candidate":
             return external
-        for term in external["clinical_search_terms"]:
+        exact = (external.get("chembl") or {}).get("exact") or []
+        for term in [*(x["chembl_id"] for x in exact), *external["clinical_search_terms"]]:
             hits.extend(links.find(folder, term))
         hits = sorted(set(hits))
         if not hits:
             return external
     if len(hits) > 1:
-        return dict(initial, status="ambiguous", catalog_candidates=hits)
+        return dict(initial, status="ambiguous", catalog_candidates=hits, external_resolution=external)
     ident = hits[0]
+    if external:
+        exact = (external.get("chembl") or {}).get("exact") or []
+        if ident.startswith("CHEMBL") and exact and ident != exact[0]["chembl_id"]:
+            return dict(external, status="ambiguous", clinical_search_terms=[], catalog_candidates=hits)
     with catalog.read(folder) as db:
         name, data = db.execute("SELECT display,identity_data FROM molecule WHERE id=?", (ident,)).fetchone()
         card = json.loads(data)
@@ -127,7 +137,13 @@ def identity(store, client, query, grls):
                 terms.append(label)
     if not terms:
         return dict(initial, molecule_id=ident, reason="У ID нет безопасного однозначного имени для поиска.")
-    registered = grls(terms[0], identity_lookup=True)
+    if external:
+        # A local catalog join must not discard the verified international spelling.
+        terms = external["clinical_search_terms"]
+    russian_hint = (external or {}).get("russian_inn_candidate")
+    if not russian_hint and ids.CYRILLIC.search(query):
+        russian_hint = query
+    registered = grls(russian_hint or terms[0], identity_lookup=True)
     russian = {links.key(p["inn"]): p["inn"] for p in registered["products"] if p["inn"]}
     if not russian:
         for row in links.records(store, "prices", "price"):
@@ -136,10 +152,12 @@ def identity(store, client, query, grls):
                 russian[links.key(inn)] = inn
     candidate = list(russian.values())[0] if len(russian) == 1 else None
     ru_basis = "library" if candidate else None
+    if not russian and russian_hint:
+        candidate, ru_basis = russian_hint, "original_or_resolved_search_only"
     # A reversible search hint for an unregistered or unindexed Russian name.
     # It is never a substance bridge, a registration, or a confirmed net price.
     latin = terms[0].lower()
-    if not russian and ident.startswith("CHEMBL") and re.fullmatch("[a-z]{6,40}", latin):
+    if not russian and not candidate and ident.startswith("CHEMBL") and re.fullmatch("[a-z]{6,40}", latin):
         alphabet = {v: k for k, v in ids.RU.items() if len(v) == 1 and k != "э"}
         spelling = latin.removesuffix("e")
         if all(c in alphabet for c in spelling):
@@ -157,6 +175,7 @@ def identity(store, client, query, grls):
         confirmed_reference_names=verified,
         source=card.get("source"),
         grls=registered,
+        external_resolution=external,
         russian_inn_candidate=candidate,
         russian_inn_basis=ru_basis,
         russian_name_candidates=[dict(inn=n) for n in sorted(russian.values())],
@@ -417,8 +436,49 @@ def run(store, op, job):
     result["access"] = (
         ru_access.search(target, index=library_files.file(store, access[-1]))
         if access
-        else dict(status="not_installed", reason="Перечни «Круга добра» доступны в источниках.")
+        else dict(status="not_installed", source=dict(url=ru_access.URL, observed_on=None),
+                  records=[], reason="Перечни «Круга добра» доступны в источниках.")
     )
+    for row in result["indication_dossiers"]:
+        row["commercial_contract"] = interface_contract(row, result)
     result["cohort_index"] = bundle(store, root)["published_index"]
     result["sources"] = list(net.log.values())
     return result
+
+
+def interface_contract(row, result):
+    """Additive evidence-only UI view. Never creates approved financial inputs."""
+    potential = row.get("preliminary_potential") or {}
+    funnel = potential.get("indication_funnel") or {}
+    actual = funnel.get("actual") or {}
+    target = next((r for r in result.get("russian_market_evidence", [])
+                   if r.get("role") == "target"), {})
+    grls = (target.get("result") or {}).get("grls") or {}
+    access = result.get("access") or {}
+    blocker = actual.get("first_blocked_stage")
+    return dict(
+        schema="pharmaradar.commercial.interface.v1",
+        scope=dict(indication=row["indication"], anchor_nct=row["anchor_nct"]),
+        funnel=dict(actual=actual, prices=funnel.get("prices", {}),
+                    fixed_course=funnel.get("fixed_course"),
+                    published_cohort_funnels=funnel.get("published_cohort_funnels", [])),
+        scenarios={name: dict(status="not_reviewed", patient_forecast=None, cashflow=None)
+                   for name in ("pessimistic", "base", "optimistic")},
+        reference_scenario_groups=funnel.get("scenario_groups", []),
+        registration_access_context=dict(
+            scope="molecule_only_not_indication_or_patient_eligibility",
+            registration=dict(status=grls.get("status", "source_unavailable"),
+                              source_url=grls.get("source_url"),
+                              as_of=grls.get("as_of"), receipt=grls.get("receipt"),
+                              products=grls.get("products", []),
+                              error=target.get("error")),
+            access=access),
+        first_blocked_stage="clinical_evidence" if row.get("error") else blocker,
+        commercial_conclusion=dict(action="defer_investment_decision",
+                                   status="preliminary_not_approved"),
+        next_action=("repair_clinical_evidence" if row.get("error") else
+                     "resolve_" + blocker if blocker else "prepare_review"),
+        reconsider_if=(potential.get("next_action") or {}).get("changes_if", []),
+        review_gates=dict(identity="pending", commercial="pending"),
+        usable_in_financial_model=False,
+    )

@@ -692,3 +692,55 @@ def render_dossier(result):
     out.append("</ul></section>")
     out.append("</body></html>")
     return "\n".join(out)
+
+
+SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
+SCENARIO_SCHEMA = "pharmaradar.commercial.scenarios.v1"
+
+
+def build_scenarios(payload):
+    """Run three separately approved cases through the existing full gate pipeline.
+
+    This is a sensitivity envelope for the same route and valuation basis;
+    no scenario weighting, auto-approval, or route selection is performed.
+    """
+    if not isinstance(payload, dict) or payload.get("schema") != SCENARIO_SCHEMA:
+        raise ValueError("Expected scenario envelope")
+    cases = payload.get("cases")
+    if not isinstance(cases, dict) or set(cases) != set(SCENARIO_NAMES):
+        raise ValueError("Supply exactly pessimistic, base and optimistic cases")
+    signature = None
+    for name in SCENARIO_NAMES:
+        case = cases[name]
+        if not isinstance(case, dict):
+            raise ValueError("Expected full dossier case")
+        candidate = case.get("candidate") or {}
+        identity = candidate.get("identity_review") or {}
+        review = candidate.get("review") or {}
+        evidence_sha = identity_approval_digest(case)
+        if (identity.get("status") != "approved" or
+                identity.get("approved_evidence_sha256") != evidence_sha or
+                review.get("status") != "approved" or
+                review.get("approved_input_sha256") != candidate_approval_digest(case)):
+            raise ValueError("Both current approvals required for every scenario")
+        model = case.get("cashflow_model") or {}
+        integration = case.get("integration") or {}
+        current = (evidence_sha, (candidate.get("review_decisions") or {}).get("kind"),
+                   tuple((key, model.get(key)) for key in (
+                       "currency", "base_year", "horizon_years", "money_basis",
+                       "discount_rate_basis", "tax_treatment", "routes")),
+                   tuple((key, integration.get(key)) for key in (
+                       "currency", "treatment_unit", "price_basis", "launch_event_id")))
+        if signature is not None and current != signature:
+            raise ValueError("Scenarios must use the same evidence, route and valuation basis")
+        signature = current
+    # build_dossier repeats and enforces all original validations, not merely
+    # the digest/status preflight above. Failure returns no scenario envelope.
+    results = {name: build_dossier(cases[name]) for name in SCENARIO_NAMES}
+    metadata = [(r["patient_forecast"]["kind"],
+                 r["patient_forecast"]["metadata"]) for r in results.values()]
+    if any(m != metadata[0] for m in metadata[1:]):
+        raise ValueError("Scenarios must use the same demand model and treatment-year horizon")
+    return {"schema": SCENARIO_SCHEMA, "status": "reviewed_scenarios",
+            "cases": results, "weights": None,
+            "decision_limit": "Sensitivity cases, not probabilities or automatic route approval."}
