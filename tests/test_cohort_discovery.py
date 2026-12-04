@@ -101,7 +101,7 @@ class DiscoveryTest(unittest.TestCase):
             return root,lic,{'sha256':'c'*64}
         r=discover(Client(total=20),'Synthetic disease',article_loader=count_loader)
         count=next(x for x in r['candidates'] if x['metric_hint']=='reported_count')
-        self.assertEqual(count['raw_value'],1234)
+        self.assertEqual(count['raw_value'],'1,234')
         self.assertEqual(count['unit_hint'],'persons_or_cases_unverified')
         self.assertIsNone(count['territory'])
         self.assertFalse(count['usable_as_eligible_population'])
@@ -111,6 +111,17 @@ class DiscoveryTest(unittest.TestCase):
         metadata=discover(Client(),'Synthetic disease')
         self.assertFalse(metadata['coverage_summary']['full_text_enabled'])
         self.assertEqual(metadata['coverage_summary']['full_text_not_checked'],1)
+
+    def test_count_excludes_ages_rates_and_ratios(self):
+        from radar.commercial.cohort_discovery import COUNT
+        for phrase in ("registered patients were 12%", "treated patients were 8 years old",
+                       "registered patients numbered 12%", "eligible cases numbered 40 of 100 patients",
+                       "incident cases numbered 12 per 100,000", "registered patients numbered 12.5%",
+                       "registered patients numbered 1,234.5"):
+            with self.subTest(phrase=phrase):
+                self.assertIsNone(COUNT.search(phrase))
+        self.assertEqual(COUNT.search("registered patients numbered 1,234 in 2020")[1],"1,234")
+        self.assertEqual(COUNT.search("eligible cases count was 350")[1],"350")
 
     def test_not_open_access_never_loaded(self):
         r=discover(Client([dict(pmid='123',pmcid='PMC123',isOpenAccess='N')]),'Synthetic disease',article_loader=loader)
