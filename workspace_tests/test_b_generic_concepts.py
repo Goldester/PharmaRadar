@@ -29,4 +29,20 @@ class GenericConceptTests(unittest.TestCase):
         self.assertEqual(deferred[0]["representative"],groups[0]["condition"])
         self.assertEqual(deferred[0]["defer_reason"],"synonym_scope_already_selected")
 
+    def test_bare_acronym_uses_inventory_not_disease_whitelist(self):
+        for acronym,expanded in (("NSCLC","Non-Small Cell Lung Cancer"),("ABC","Arbitrary Beta Condition"),("СКВ","Системная красная волчанка")):
+            groups=[{"condition":acronym,"trials":[{"nct":"NCT00000001"}]},
+                    {"condition":expanded,"trials":[{"nct":"NCT00000002"}]},
+                    {"condition":expanded+" (stage 4)","trials":[{"nct":"NCT00000003"}]}]
+            chosen,deferred=select_distinct(groups,3)
+            self.assertEqual(len(chosen),2)
+            self.assertEqual(deferred[0]["defer_reason"],"acronym_scope_candidate_already_selected")
+            self.assertEqual(deferred[0]["trials"],groups[1]["trials"])
+            self.assertEqual(chosen[0]["trials"],groups[0]["trials"])
+    def test_ambiguous_acronym_remains_separate(self):
+        groups=[{"condition":x,"trials":[]} for x in ("ABC","Arbitrary Beta Condition","Another Brain Condition")]
+        chosen,deferred=select_distinct(groups,3)
+        self.assertEqual(chosen,groups)
+        self.assertEqual(deferred,[])
+
 if __name__=="__main__":unittest.main()
