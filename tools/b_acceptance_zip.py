@@ -53,9 +53,9 @@ def run(out, tracked=False, live=False):
         raise RuntimeError("ZIP static payload mismatch or unexpected fallback client.")
     print("ZIP:", archive, flush=True)
     print("ZIP SHA256:", hashlib.sha256(archive.read_bytes()).hexdigest(), flush=True)
-    tracked = hashes(ROOT / "pharmaradar" / "static")
+    tracked_assets = hashes(ROOT / "pharmaradar" / "static")
     receipt = {"zip_sha256":hashlib.sha256(archive.read_bytes()).hexdigest(),
-               "assets":built, "tracked_static_matches_build":tracked == built,
+               "assets":built, "tracked_static_matches_build":tracked_assets == built,
                "archive_mode":"tracked_git_archive" if tracked else "data_free_export",
                "readme_launch":"not_run","browser":"not_run","live":"not_run"}
     report = out / "receipt.json"
@@ -115,10 +115,12 @@ def run(out, tracked=False, live=False):
                 subprocess.run([str(extracted/".venv/bin/python"),str(ROOT/"tools/b_live_acceptance.py"),
                                 site,str(live_out),"--live","--timeout","420"],cwd=extracted,env=env,check=True)
                 report_data=json.loads((live_out/"report.json").read_text(encoding="utf8"))
-                receipt["live"]="attempted"
+                items=report_data["items"]
+                receipt["live"]="xlsx_parity_passed" if len(items)==2 and all(i.get("status")=="done" and i.get("xlsx_rows",0)>0 and not i.get("error") for i in items) else "incomplete"
+                receipt["live_summary"]=[{k:i.get(k) for k in ("query","job_id","status","identity_status","xlsx_rows","first_blocker","error")} for i in items]
                 save()
                 for item in report_data["items"]:
-                    summary={k:item.get(k) for k in ("query","job_id","status","dossier_status","identity_status","clinical_search_terms","first_blocker","indications","access_status","xlsx_rows","error")}
+                    summary={k:item.get(k) for k in ("query","job_id","status","dossier_status","identity_status","clinical_search_terms","first_blocker","indications","access_status","cohort_index","xlsx_rows","error")}
                     print("LIVE_ACCEPTANCE "+json.dumps(summary,ensure_ascii=False,allow_nan=False),flush=True)
         finally:
             if proc.poll() is None:
