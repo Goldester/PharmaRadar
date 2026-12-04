@@ -319,17 +319,6 @@ def build_dossier(payload):
             if entry.get("status") == "missing" and (entry.get("value") is not None or
                     not isinstance(entry.get("missing_reason"), str) or not entry["missing_reason"].strip()):
                 raise ValueError(f"patient_forecast.inputs.{field}: missing values require null and missing_reason")
-        if isinstance(evidence, list):
-            continue
-        if not isinstance(evidence, dict):
-            raise ValueError(f"patient_forecast.inputs.{field}: expected an evidence object")
-        if evidence.get("status") == "missing":
-            if evidence.get("value") is not None or not isinstance(
-                evidence.get("missing_reason"), str
-            ) or not evidence["missing_reason"].strip():
-                raise ValueError(
-                    f"patient_forecast.inputs.{field}: missing values require null and missing_reason"
-                )
 
     reviewed = _reviewed_evidence(candidate["reviewed_inputs"]["inputs"])
     duplicates = sorted(set(reviewed) & set(supplied))
@@ -846,7 +835,7 @@ def build_route_comparison(payload):
     options = payload.get("routes")
     if not isinstance(options, dict) or not options or set(options) - set(COMPARISON_ROUTES):
         raise ValueError("Unknown or missing route identifiers")
-    basis = None
+    basis, demand_population_basis = None, None
     rows, calculations, rates = {}, {}, {name: {} for name in SCENARIO_NAMES}
     for route in COMPARISON_ROUTES:
         option = options.get(route)
@@ -874,6 +863,14 @@ def build_route_comparison(payload):
                 basis = current
             elif current != basis:
                 raise ValueError("Routes must share identity, valuation horizon, currency, tax and unit basis")
+            metadata = calculated["patient_forecast"]["metadata"]
+            current_population_basis = {k: metadata.get(k) for k in (
+                "eligible_population_unit", "treatment_starts_unit", "treatment_courses_unit",
+                "population_input_fields")}
+            if demand_population_basis is None:
+                demand_population_basis = current_population_basis
+            elif current_population_basis != demand_population_basis:
+                raise ValueError("Routes must use the same demand population units and model fields")
             engine = case["cashflow_model"]["routes"]
             if route == "localization":
                 if engine.get("manufacturing_partner") != "contract_manufacturing":
@@ -929,14 +926,17 @@ def build_route_comparison(payload):
                 elif metric["status"] != "complete" or metric["expected_npv"] is None:
                     excluded.append(dict(route=route, reason=metric["status"]))
                 else:
-                    comparable.append(dict(route=route, expected_npv=metric["expected_npv"]))
+                    comparable.append(dict(route=route, expected_npv=metric["expected_npv"],
+                        delta_to_no_project=(metric["expected_npv"] - baseline["expected_npv"]
+                            if owner == "izvarino" and baseline["expected_npv"] is not None else None)))
             comparable.sort(key=lambda x: (-x["expected_npv"], x["route"]))
             owners[owner] = dict(comparable=comparable, excluded=excluded,
                                  status="partial" if excluded else "compared",
                                  discount_rate=rates[name].get(owner))
         rankings[name] = owners
     return dict(schema=ROUTE_COMPARISON_SCHEMA, status="reviewed_comparison_not_decision",
-                basis=basis, routes=rows, refusal=baseline, rankings=rankings,
+                basis={**basis, "demand_population_basis": demand_population_basis},
+                routes=rows, refusal=baseline, rankings=rankings,
                 calculations=calculations, weights=None,
                 decision=dict(action="review_alternatives", automatic_selection=False,
                               next_action="Resolve missing rights, feasibility and financial inputs",

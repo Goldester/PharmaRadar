@@ -11,7 +11,7 @@ from radar.commercial.sources import Snapshot, SourceError
 from radar.commercial.patient_forecast import calculate_forecast
 from radar.commercial import cohort_evidence, cohort_estimate, indication_funnel
 from datetime import date
-from pharmaradar.commerce import interface_contract
+from pharmaradar.commerce import interface_contract, augment_alternatives, registry
 from pharmaradar import labels
 
 
@@ -210,7 +210,53 @@ class LabelFallbackTest(unittest.TestCase):
         self.assertFalse(out["usable_in_financial_model"])
 
 
+class UniversalAlternativeTest(unittest.TestCase):
+    def test_generic_map_positive_only_and_registration_candidates(self):
+        result = dict(scope=dict(indication="unindexed disease"), candidates=[
+            dict(name="New Latin comparator", role="active_trial_comparator", ru_inn=None)],
+            sources=[])
+        common = dict(source_url="https://example.invalid/edition", timing=dict(edition="2026"),
+                      section="synthetic", polarity="positive", consumer_drug_projection_allowed=True)
+        maps = [dict(code="X00", version="fixture", countries=[dict(country="RU", recommendations=[
+            dict(common, inns=["новый аналог"]),
+            dict(common, inns=["не рекомендован"], polarity="negative"),
+            dict(common, inns=["не подтвержден"], consumer_drug_projection_allowed=False),
+            dict(common, inns=["комбинация 1", "комбинация 2"]),
+        ])])]
+        def grls(name, identity_lookup=False):
+            return dict(status="snapshot_parsed", as_of="2026-01-01",
+                        products=[dict(inn="кандидат" if identity_lookup else name, registration="synthetic")])
+        out = augment_alternatives(result, maps, grls, ["target"])
+        self.assertEqual(len(out["therapy_map_context"]), 4)
+        self.assertEqual(len(out["candidates"]), 2)
+        new = out["candidates"][1]
+        self.assertEqual(new["ru_inn"], "новый аналог")
+        self.assertEqual(new["russian_registration"]["status"], "exact_inn_matches")
+        self.assertFalse(new["usable_in_model"])
+        latin = out["candidates"][0]
+        self.assertIsNone(latin["ru_inn"])
+        self.assertEqual(latin["russian_registration_candidates"]["status"], "candidate_matches")
+
+
 class RegistryPaginationTest(unittest.TestCase):
+    def test_explicit_nct_outside_catalog_is_independently_checked(self):
+        class Client:
+            def intervention_search(self, term, page_size, **kw):
+                return Snapshot("https://clinicaltrials.gov/api/v2/studies", "2026-01-01", "a"*64,
+                                {"studies": []})
+            def trial(self, nct):
+                return Snapshot("https://clinicaltrials.gov/api/v2/studies/" + nct, "2026-01-01", "b"*64,
+                                study(nct, "unindexed molecule", ["Unindexed disease"]))
+        out = registry(Client(), {"label": "unindexed molecule", "search_terms": ["unindexed molecule"]},
+                       20, {}, "nct00000042")
+        self.assertEqual(out["exact_matches"][0]["nct"], "NCT00000042")
+        self.assertEqual(out["direct_nct_checks"][0]["status"], "exact_drug_match")
+        mismatch = registry(Client(), {"label": "different", "search_terms": ["different"]},
+                            20, {}, "NCT00000042")
+        self.assertFalse(mismatch["exact_matches"])
+        self.assertEqual(mismatch["direct_nct_checks"][0]["status"], "unconfirmed_intervention")
+
+
     def test_second_page_new_indication_and_bounded_coverage(self):
         class Client:
             def intervention_search(self, term, page_size, *, page_token=None):

@@ -195,7 +195,8 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
     failed = [s for s in searches if s.get("status") != "ok"]
     bounded = any(s.get("page_truncated") or (isinstance(s.get("reported_count"), int) and
                   s["reported_count"] > (s.get("results_scanned") or 0)) for s in searches)
-    registry_status = ("source_unavailable" if not searches or all(s.get("status") == "error" for s in searches) else
+    direct_success = any(s.get("status") == "exact_drug_match" for s in registry.get("direct_nct_checks", []))
+    registry_status = ("source_unavailable" if not direct_success and (not searches or all(s.get("status") == "error" for s in searches)) else
                        "partial" if failed or bounded else "searched_bounded")
     for row in dossiers:
         row["preliminary_potential"] = build_potential(row, russian, target_names=terms, cohort_bundle=cohort_bundle)

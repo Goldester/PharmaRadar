@@ -206,7 +206,9 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
         products = grls.get("products")
         coverage.append({"query": item["query"], "role": item["role"],
                          "registration_status": "error" if item.get("error") else
-                             ("exact_inn_matches" if products else "no_results_in_snapshot" if products == [] else "unknown"),
+                             ("exact_inn_matches" if products else "no_results_in_snapshot"
+                              if products == [] and grls.get("status") == "snapshot_parsed"
+                              else grls.get("status", "unknown")),
                          "grls_as_of": grls.get("as_of"), "price_status": price.get("status"),
                          "registration_conclusion": "exact_query_match_only" if products else "not_established",
                          "query_script": "cyrillic" if re.search(r"[а-яё]", item["query"], re.I) else "non_cyrillic",
