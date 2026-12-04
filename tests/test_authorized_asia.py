@@ -70,6 +70,8 @@ class AuthorizedAsiaTest(unittest.TestCase):
         urls = []
         def loader(url, hosts):
             urls.append(url)
+            self.assertNotIn("cs.medjournals.cn", hosts)
+            self.assertNotIn("cmab.yiigle.com", hosts)
             return b'[]', 'application/json', url
         r = discover_asia(dict(family_name_en='SYNTHETIC', family_name_zh='SYNTHETIC'), 'CN', loader=loader)
         self.assertEqual(len(urls), 1)
