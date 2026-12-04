@@ -27,43 +27,82 @@ def envelope(schema, inn, url, stamp):
                 source=dict(url=url, snapshot_date=None, observed_on=None))
 
 
+REG_STATUSES = {
+    "Действующий": "listed_active",
+    "Действует на подтверждении государственной регистрации": "listed_pending_confirmation",
+    "Действует в иностранных упаковках": "listed_foreign_packaging",
+    "Выдано по правилам ЕАЭС": "listed_eaeu_rules",
+}
+
+
 def registration(inn, lookup, normalize, stamp):
     out = envelope(REG_SCHEMA, inn, GRLS, stamp)
     try:
         snap = lookup(inn)
         if snap.get("status") == "not_installed":
             return dict(out, status="source_unavailable", reason="workspace_grls_not_imported")
+        coverage = snap.get("coverage", {})
+        counts = coverage.get("status_counts", {"Действующий": coverage.get("rows_scanned")})
+        rows = snap.get("status_products", snap.get("products"))
+        scanned = coverage.get("status_rows_scanned", coverage.get("rows_scanned"))
         source = dict(url=GRLS, snapshot_date=snap.get("as_of"), observed_on=None,
                       sha256=snap.get("sha256"), receipt=snap.get("receipt"),
                       imported_at=snap.get("imported_at"), provenance=snap.get("origin"),
-                      sheet="Действующий", legal_currentness_verified=False)
+                      sheets=list(counts) if isinstance(counts, dict) else [],
+                      legal_currentness_verified=False)
+        if source["sheets"] == ["Действующий"]:
+            source["sheet"] = "Действующий"
         out["source"] = source
         if (snap.get("status") != "snapshot_parsed" or not dated(source["snapshot_date"])
                 or not digest(source["sha256"]) or not source["receipt"]
-                or type(snap.get("coverage", {}).get("rows_scanned")) is not int
-                or snap["coverage"]["rows_scanned"] <= 0
-                or not isinstance(snap.get("products"), list)
-                or len(snap["products"]) > snap["coverage"]["rows_scanned"]):
+                or not isinstance(counts, dict) or not counts or set(counts) - set(REG_STATUSES)
+                or any(type(n) is not int or n <= 0 for n in counts.values())
+                or type(scanned) is not int or scanned != sum(counts.values())
+                or not isinstance(rows, list) or len(rows) > scanned):
             raise ValueError("workspace snapshot metadata incomplete")
         records = []
-        for row in snap["products"]:
+        seen = set()
+        by_certificate = {}
+        for row in rows:
+            label = row.get("status")
+            state = REG_STATUSES.get(label)
+            row_number = row.get("source_row")
             if (not normalize(row.get("inn") or "") or normalize(row["inn"]) != normalize(inn)
                     or row.get("receipt") != source["receipt"] or row.get("snapshot_date") != source["snapshot_date"]
-                    or row.get("status") != source["sheet"] or type(row.get("source_row")) is not int
-                    or row["source_row"] < 1 or not row.get("registration") or not row.get("product")):
+                    or label not in counts or type(row_number) is not int or row_number < 1
+                    or not row.get("registration") or not row.get("product") or (label,row_number) in seen):
                 raise ValueError("workspace record identity or provenance mismatch")
-            records.append(dict(source_record_id=f"GRLS:{source['sha256']}:{source['sheet']}:{row['source_row']}",
-                                territory="RU", source_status=source["sheet"], registration_status="listed_active",
-                                status_as_of=source["snapshot_date"], source_url=GRLS,
-                                locator=dict(sheet=source["sheet"], row=row["source_row"]),
-                                match_basis="exact_inn", matched_inn=row["inn"], registration_number=row["registration"],
-                                trade_name=row["product"], holder=row.get("holder"), holder_country=row.get("country"),
-                                dates=dict(registration_date=row.get("registered"), expiry_date=row.get("stated_expiry"), cancellation_date=None),
-                                forms_raw=row.get("forms"), actual_availability=None, original_product=None,
-                                access_programs=None, freedom_to_operate=None, manufacturing_readiness=None))
+            seen.add((label,row_number))
+            member_hash = row.get("workbook_sha256")
+            if "status_products" in snap and (len(counts) > 1 or row.get("archive_member")):
+                if (not digest(member_hash) or not row.get("archive_member") or not row.get("workbook_tab")
+                        or row.get("registration_status") != state):
+                    raise ValueError("workbook provenance missing or inconsistent")
+            locator = dict(sheet=label, row=row_number)
+            if member_hash:
+                locator.update(file=row["archive_member"], workbook_tab=row["workbook_tab"], workbook_sha256=member_hash)
+            # Never turn a date field into a verified current legal status.
+            conflict = bool(row.get("cancellation"))
+            record = dict(source_record_id=f"GRLS:{source['sha256']}:{label}:{row_number}",
+                          territory="RU", source_status=label, registration_status=state,
+                          status_as_of=source["snapshot_date"], source_url=GRLS, locator=locator,
+                          review_status="needs_manual_review" if conflict else "snapshot_listing_only",
+                          match_basis="exact_inn", matched_inn=row["inn"], registration_number=row["registration"],
+                          trade_name=row["product"], holder=row.get("holder"), holder_country=row.get("country"),
+                          dates=dict(registration_date=row.get("registered"), expiry_date=row.get("stated_expiry"),
+                                     cancellation_date=row.get("cancellation")),
+                          forms_raw=row.get("forms"), actual_availability=None, original_product=None,
+                          access_programs=None, freedom_to_operate=None, manufacturing_readiness=None)
+            records.append(record)
+            by_certificate.setdefault(normalize(row["registration"]), []).append(record)
+        for group in by_certificate.values():
+            if len({r["registration_status"] for r in group}) > 1:
+                for record in group:
+                    record["review_status"] = "needs_manual_review"
         return dict(out, status="found" if records else "not_found_in_checked_snapshot", coverage="partial",
-                    records=records, rows_scanned=snap["coverage"]["rows_scanned"],
-                    limits=["Imported active sheet only; source date and origin supplied by the workspace.",
+                    records=records, rows_scanned=scanned, checked_status_counts=counts,
+                    unchecked_statuses=sorted(set(REG_STATUSES) - set(counts)),
+                    limits=["Only imported status categories; not a complete historical register.",
                             "Not current legal status, an indication check or proof of non-registration."])
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         return dict(out, status="source_unavailable" if isinstance(exc, OSError) else "needs_manual_review",
