@@ -131,7 +131,10 @@ def assemble_chains(target, definition, records):
     bases, edges = [], {}
     for r in records:
         if r.get("kind") == "population_count":
-            if r.get("metric") == "population_count" and r.get("unit") == "patients" and r.get("population_id") and r.get("population_id") != target["population_id"]:
+            if (r.get("metric") == "population_count" and r.get("unit") == "patients"
+                    and r.get("population_basis") == "prevalent_patient_stock"
+                    and isinstance(r.get("population_id"), str) and r["population_id"].strip()
+                    and r["population_id"] != target["population_id"]):
                 bases.append(r)
             else:
                 audit.append({"kind": "assembled_chain", "candidate": r, "decision": "rejected",
