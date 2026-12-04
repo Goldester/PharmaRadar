@@ -257,7 +257,7 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     target.update({k: definition[k] for k in ("population_id", "metric", "unit")})
     target["definition_status"] = "source_defined_preliminary"
     target["criteria"] = definition["criteria"]
-    direct, chains = [], []
+    direct, chains, observations = [], [], []
     for r in scoped:
         if r.get("kind") == "direct":
             # A target population identifier is not enough if criteria differ.
