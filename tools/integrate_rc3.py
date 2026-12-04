@@ -46,7 +46,7 @@ def commerce():
     helper='def attach_ru_sources(store, result, hit, target, grls, query):\n'+raw+'    return result\n\n\n'
     b=replace(b,'def access_context(store, target):',helper+'def access_context(store, target):')
     b=replace(b,'    result["access"] = access_context(store, target)\n    result["label_evidence"]','    attach_ru_sources(store, result, hit, target, grls, op.query)\n    result["label_evidence"]')
-    b=replace(b,'                result["access"] = access_context(store, target)','                attach_ru_sources(store, result, hit, target, grls, op.query)')
+    b=replace(b,'                result["access"] = access_context(store, target)','        if "ru_source_bundle" not in result and safe(op.query.strip()) and ids.CYRILLIC.search(op.query):\n            attach_ru_sources(store, result, hit, op.query.strip(), grls, op.query)')
     b=replace(b,'    result["cohort_index"] = bundle(store, root)["published_index"]','    cohort_sources = bundle(store, root)\n    result["cohort_index"] = cohort_sources["published_index"]\n    result["cohort_reference_index"] = cohort_sources.get("reference_index", {})\n    result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})')
     # Supplemental per-indication contract must not expose a second contradictory RU bundle.
     b=replace(b,'        row["commercial_contract"] = interface_contract(row, result)','        row["commercial_contract"] = interface_contract(row, result)\n        row["commercial_contract"]["registration_access_context"] = result["ru_source_bundle"]')
