@@ -1,36 +1,56 @@
 # Agent B — card and acceptance (RC3)
 
-Base RC3: 61302632c9a8382a1c9d62ddb8bf2d13808d2055. RC2 reviewed at 8709b07aa1c1277e0da95582cdc6a701e3254eb1; Desktop PR18 head 90a05ded26652ea8571d8da62a97c87a93d98cc2.
+Base: 61302632c9a8382a1c9d62ddb8bf2d13808d2055. Draft PR #3. RC2 reviewed at 8709b07aa1c1277e0da95582cdc6a701e3254eb1; Desktop PR18 head 90a05ded26652ea8571d8da62a97c87a93d98cc2.
 
 ## Implemented
 
-- Common card projection and XLSX, six stages, scenario groups, distinct comparator positioning, cohort ranges without invented midpoint, historical programme-specific funnels, source status/date/links, and decision/next action/change conditions.
-- Actual RC3 GRLS snapshot_parsed is distinguished from exact match / absence in checked snapshot; original source status is retained. Not installed and unavailable are not negative registration evidence. Access inclusion is not funded share. No preliminary value is copied into approved finance.
-- XLSX uses literal strings, a separate numbered overflow sheet for fields beyond Excel's UTF-16 cell limit, and ranking provenance for batch items. Do not interpret a reference to the overflow sheet as a missing value.
-- Two review forms record explicit human decisions via POST /api/v1/review-approval: reviewer, date, rationale, identity evidence locator and three checks; then commercial assumptions confirmation. Actual existing backend digest functions are called, redoing identity clears commercial approval, stale identity rejects the second gate. Existing finance validation stays authoritative. Recording a review is not successful finance validation.
-- One-click ranking Top-N via POST /api/v1/commercial-batch. Server selects all matching ranks <= N (1–100), not just one page, and checks score date/model hash. One queued job processes individual stable IDs, retains each status/error/result and ranking provenance; failures do not discard other results. Explicit external-source consent, default offline. Individual JSON, card and XLSX available; the selected indication can prepare the normal review package. Ranking scores are not finance probabilities.
+- Shared preliminary card projection and XLSX: six stages, grouped scenarios, distinct comparator positioning, cohort ranges without an invented midpoint, historical programme-specific funnels, evidence status/date/links and decision conditions. Unknown is not zero. Preliminary values are never copied into approved finance.
+- Actual GRLS snapshot status is distinct from exact match/absence in checked snapshot. Not installed and unavailable are not negative registration evidence; access list inclusion is not funded share.
+- Excel uses literal strings and a numbered overflow sheet for long text. Batch workbook retains ranking provenance.
+- Two explicit human review forms use the existing server digests. Reapproving identity clears commercial approval; stale identity rejects the second gate. Existing finance validation remains authoritative.
+- Ranking Top-N (1–100) selects all matching ranks, checks the dated model and retains independent item outcomes. Explicit external-source consent, default offline. Individual JSON/card/XLSX; review package for selected indication.
+- Fresh Vite bundle tracked in pharmaradar/static, no Node required for ordinary launch. Original stale bundle replaced in commit 8208c5b63d8bee014328f48ab13a4d4bc0f66197.
 
-## Verified locally
+## Actual acceptance on 4 December 2026
 
-16/16 Python tests passed in an isolated extracted-route harness: eight card/XLSX tests, three review tests, three batch tests and two HTTP tests. The HTTP tests exercised real FastAPI request/response handling, a copied RC3 queue/catalog and the exact new card/batch modules against synthetic collection; the full app bootstrap and source adapters were not used. The test module and new business modules matched remote Git blob hashes. Tested card projection, review approval and batch modules and test files were copied from connector-visible code and matched to remote Git blob hashes. Local harness used the exact digest functions extracted from RC3 dossier.py and the Cancelled class, not a full RC3 import. No live clinical/regulatory calls. Test MNN labels, NCT identifiers, amounts and sources are synthetic. No old restricted indexes copied.
+CI run 47247804039, tracked-zip job 144756267695, checked out exactly 8208c5b63d8bee014328f48ab13a4d4bc0f66197. All three jobs completed successfully. Fresh npm ci/build matched all four tracked static files byte-for-byte. Exact git archive unpacked, sh start.sh launched on clean Python 3.12 profile; no web/dist fallback. Playwright 5/5 passed (11.2 s). Both successful Top-3 entries survived the synthetic failure; multi-indication switching, full downloaded XLSX parity, explicit review/stale digest rejection and ordinary launch passed. The previous export-only run 47246915464 also passed 5/5.
 
-## First outstanding step
+Artifact: https://github.com/Goldester/PharmaRadar/actions/runs/47247804039/artifacts/15798665136
+Inner ZIP SHA256: c2e9b5b6214cb5e1b077c3eb825e00d13ad19542924996625945d60ce31046dd.
+Downloaded artifact digest and inner ZIP receipt verified locally. All four static hashes verified. Extracted exact ZIP: 17/17 B Python tests passed locally under Python 3.13 (supplemental, not supported release runtime). Earlier export full workspace suite: 47 passed, 13 skipped (optional numerical dependencies). No Windows/macOS execution in this B acceptance.
 
-A full private-repository checkout and dependency installation are unavailable in the local container. Run the real application suite on a clean branch checkout with Python 3.12 and web dependencies. Rebuild browser assets (do not hand-edit checked-in bundles). No manual Actions dispatched. The HTTP integration tests passed only on the extracted local route harness. The actual complete application, release export and Playwright tests are not run here. A packaging allowlist omission of card_projection, commercial_batch and review_approval was fixed; the export allowlist regression test is added.
+### Live requests on the same ordinary README process
 
-Suggested commands from repository root, after installing the supported environment:
-- python -m unittest discover -s workspace_tests -p 'test_b_*.py' -v
-- cd web && npm ci && npm run build && npm run e2e
+Only Russian INN submitted, live=true; no NCT or indication preselected. Raw external replies remained in the ephemeral profile. Both jobs done, preliminary_not_approved, API workbook compared to card JSON with complete parity, 201 rows each. Not a real financial forecast.
 
-## Remaining acceptance
+| Input | Job | Identity | Indications / anchor |
+|---|---|---|---|
+| ралинепаг | 475c098f74024eddad1b989a3cfc0b7a | unresolved, search term ralinepag | PAH; Pulmonary Hypertension; Hypertension, Pulmonary — all NCT03626688 |
+| дупилумаб | c8d8d8b84ffe4355be60bca210330b77 | unique_source_candidate, DUPILUMAB / REGN-668 / REGN668 / SAR-231893 / SAR231893 | Atopic Dermatitis NCT02755649; Asthma NCT06191315; Bullous Pemphigoid NCT05649579 |
 
-1. Run existing regression suite and the new HTTP/Playwright tests. The new browser tests download XLSX and compare numbers/nulls/zero, units, status, dates, links, paths, contexts, all scenario groups and multiple indications; execute them in the supported environment. Reassemble overflow chunks by row/column/part before parity comparison. The original Playwright smoke test checks card and export link. A new independent fixture-server suite starts the actual app with a temporary SQLite ranking and mocked collector, checks visible row parity for two INNs, multi-indication selection, real XLSX download/readback, Top-3 partial failure and both approval forms. It requires built web/dist and Python test dependencies.
-2. Live: enter only ралинепаг, then дупилумаб. Check empty/seeded caches separately; require explicit network consent. Record job ID, resolved name, NCT, indication, source/date/status, deferred indications and first failure. Expected ralinepag candidate CHEMBL3301604 and PAH from old test; dupilumab atopic dermatitis. Do not force anchor or treat errors as absence.
-3. Check actual human-readable status, programme cohort/age restrictions, registration dates and source receipts with the current source adapter. Structured context is retained but further field-by-field UX improvements may be required.
-4. Run review form UI and verify server rejects incomplete assumptions, pending, one gate only, stale hashes, invalid data. The financial assumptions editor remains JSON; the two confirmation forms are not a complete financial-input form. Existing server financial gates remain unchanged.
-5. Run real batch Top 3/5/10 and >50 in a seeded local ranking. Check selected filters, model snapshot, cancellation, incomplete sources and partial failures. Current implementation is capped at 100 and retains completed results in the job queue; retry-failed-only and durable persistence/resume across app restarts are not implemented. A cancelled batch does not publish a complete result.
-6. Verify decision action/changes with evidence, not ranking score. No automatic licensing or financial recommendation.
+All six indication rows: actual funnel partial; first blocked stage eligible, missing eligible_patients. All six actual values null, all three scenarios insufficient_evidence. Access status not_installed. No zero substituted for unknown. Shared NCT labels are not independent markets and must not be summed. Identity unresolved is a separate review blocker even when a search hint yields protocols. Registry candidate is not human approval. No source response licenses or snapshots redistributed. Raw XLSX files are not stored in CI artifacts.
 
-No main changes, no merge. All additions require application build and live acceptance before release.
+### Exact handoff to PR #1 and PR #2
 
-Focused browser run after building: cd web && npx playwright test tests/b-card-e2e.spec.ts. The suite starts its own localhost fixture server and requires no external source calls. PHARMARADAR_PYTHON may specify the supported Python executable. The current private-repository workspace workflow skips its jobs on pull_request; an authorized manual workflow_dispatch or local checkout is required for full build verification.
+- PR #2: reproduce identity with query ралинепаг and clean profile, compare resolve_molecule return search terms / status / matched candidate/source coverage. Three strings for NCT03626688 need cohort-aware alias grouping or explicit distinct-scope justification; do not deduplicate solely by NCT. PR #2 also owns indication-specific applicability and population inputs to build_potential / build_indication_funnel, not approval of guessed values.
+- PR #1: on clean profile, access index not_installed. The source adapter must provide a dated exact RU registration/access result and cohort evidence or explicit absence/unavailability. For both INNs provide evidence for eligible_patients by indication and cohort, not general prevalence, and applicable population period/denominator. RC3 bundle consumes imported published_cohorts/cohort_input. Do not invent access fraction, current treated counts or manufacturer net price.
+- PR #3: display and export are verified with real result, further usability work is distinct from proving source data or financial validity.
+
+### JSON-only financial assumptions
+
+candidate.review_decisions kind/selected evidence/reviewed assumptions; patient_forecast inputs base year/horizon, existing/new eligible, access/share and profiles, dose, duration/discontinuation, net price, costs/royalties; integration currency, treatment unit, price basis, launch event; cashflow_model cash flows, routes, owner, events, probabilities, tax, discount rate and money basis; cashflow_coverage for both perspectives. Two review forms do not edit or populate these.
+
+## Reproduce
+
+From repository root with Node 24 and Python 3.12:
+```sh
+cd web
+npm ci
+npm run build
+npx playwright install --with-deps chromium
+cd ..
+python tools/b_acceptance_zip.py ../b-acceptance --tracked
+```
+Use --live only with explicit network consent. Live acceptance can also be run against an ordinary local server using python tools/b_live_acceptance.py http://127.0.0.1:PORT ../live-report --live. Reports stay local. The exact ZIP requires committed static assets equal to the build. The previous temporary static-publication job has been removed from the branch workflow; subsequent PR runs have contents:read only and fail on stale assets. Manual dispatch may opt into live sources (default false). No repeated automatic live queries on PR synchronization.
+
+Remaining: merge coordination with A; full integration with PR #1 and #2 on their accepted SHAs; seeded-profile retest with dated actual authorized source inputs; finance input editor (JSON still required); real batch and durable resume; broader platform regression. The successful ZIP is a tested RC3 candidate, not approval of a market forecast or release merge.
