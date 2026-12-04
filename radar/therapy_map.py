@@ -7,7 +7,7 @@ from html.parser import HTMLParser
 import json
 from pathlib import Path
 import re
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 
 SCHEMA = "pharmaradar.therapy_map.v1"
 COUNTRIES = ("RU", "US", "JP", "CN")
@@ -98,10 +98,15 @@ class Text(HTMLParser):
 def probe(url, markers, timeout=12):
     """Bounded optional HTML access check; no authentication, no paywall bypass."""
     from radar.asia_catalog_probe import rights_restricted
-    if rights_restricted(url):
-        return {"status":"source_unavailable","reason":"rights_permission_required","attempted_at":datetime.now(timezone.utc).isoformat()}
+    class RightsRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            if rights_restricted(newurl):
+                raise ValueError("rights_permission_required")
+            return super().redirect_request(req, fp, code, msg, headers, newurl)
     try:
-        with urlopen(Request(url,headers={"User-Agent":"PharmaRadar/1.0 (research source check)"}),timeout=timeout) as response:
+        if rights_restricted(url):
+            return {"status":"source_unavailable","reason":"rights_permission_required","attempted_at":datetime.now(timezone.utc).isoformat()}
+        with build_opener(RightsRedirect()).open(Request(url,headers={"User-Agent":"PharmaRadar/1.0 (research source check)"}),timeout=timeout) as response:
             if "html" not in response.headers.get_content_type():
                 return {"status":"needs_manual_review","reason":"non-HTML source"}
             raw=response.read(2_000_001)
