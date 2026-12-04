@@ -3,7 +3,7 @@
 from radar.asia_catalog_probe import allowed, discover_asia, fetch
 
 
-def official_asia(country, selected, net):
+def official_asia(country, selected, net, *, catalogue_permissions=()):
     def loader(url, hosts):
         if not allowed(url, hosts):
             raise ValueError("Outside catalogue allow-list")
@@ -33,4 +33,4 @@ def official_asia(country, selected, net):
             redirect_verified=False,
         )
 
-    return discover_asia(selected, country, loader=loader)
+    return discover_asia(selected, country, loader=loader, catalogue_permissions=catalogue_permissions)
