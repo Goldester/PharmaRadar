@@ -405,6 +405,24 @@ def extract_pages(pages,doc,lex,receipt):
                          disease_match_basis=doc["match_basis"],subtype_applicability="not_established",
                          timing=dict(status="needs_manual_review" if candidate else "already_recommended_in_edition",edition=doc["edition"],exact_date=None,precision=None,interval=None,evidence_doc_ids=[doc["id"]]),
                          registration=None,actual_use=None,grls_name_reference=receipt["grls"]))
+    from radar.ru_class_directives import extract_rows as class_rows
+    # Reuse the same validated chapter and source locator, even with empty GRLS.
+    by_hash={r["locator"]["statement_sha256"]:i for i,r in enumerate(rows)}
+    classes=class_rows(blocks,doc,receipt,cohort_fields)
+    stats["class_blocks"]=len(classes)
+    stats["class_directives"]=sum(r["evidence_status"]=="machine_extracted_class" for r in classes)
+    for r in classes:
+        i=by_hash.get(r["locator"]["statement_sha256"])
+        if i is None:
+            rows.append(r)
+        elif rows[i]["evidence_status"]=="unclassified_treatment_candidate":
+            rows[i]=r
+        else:
+            # Same source block: keep the existing regimen/modality record, add
+            # lexical context only. Never make a second independently usable item.
+            rows[i]["class_mentions"]=r["class_mentions"]
+            rows[i]["class_context_status"]=r["evidence_status"]
+            rows[i]["class_mapping_basis"]=r["class_mapping_basis"]
     return rows,stats
 
 def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
@@ -428,7 +446,11 @@ def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
         if identity["status"]!="found":
             raise ValueError(identity["reason"])
         # Complication/subtype scope is never equated to entire disease.
-        lex,grls=dictionary()
+        try:
+            lex,grls=dictionary()
+        except (OSError,ValueError,KeyError,ImportError,TypeError) as exc:
+            lex,grls={},dict(source="GRLS",status="not_installed" if isinstance(exc,FileNotFoundError) else "source_unavailable",
+                             reason=type(exc).__name__,scope="Class and modality extraction remain independent.")
         receipt["grls"]=grls
         rows,stats=extract_pages(pages,doc,lex,receipt)
         receipt.update(stats,status="found" if rows else "needs_manual_review",reason=None if rows else "No eligible explicit graded treatment directive in checked text")
