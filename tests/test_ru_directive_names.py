@@ -1,6 +1,7 @@
 import hashlib
 import unittest
 from radar.ru_directive_names import NameIndex
+from radar.ru_class_directives import extract_rows
 from radar.ru_directive_scope import assess, matches_query, norm
 
 SOURCES = {k: dict(status='found', sha256=c*64) for k,c in [('en','a'),('ru','b')]}
@@ -80,6 +81,16 @@ class NameScopeTest(unittest.TestCase):
     def test_receipt_changed(self):
         r,p=make('Пациентам с синтетической анемией рекомендуется назначение диуретиков.')
         self.assertFalse(matches_query(r,DOC,{'code':'X01'},dict(p,directive_name_reference=dict(p['directive_name_reference'],nsi_sha256='d'*64))))
+
+    def test_real_class_extractor_with_name_index(self):
+        index=NameIndex(EN,RU,SOURCES)
+        doc=dict(DOC,edition='2',url='https://example.invalid/fixture.pdf',match_basis='exact_code')
+        receipt=dict(sha256='c'*64,title_identity={'status':'found'},directive_name_reference=index.receipt,grls={'status':'not_installed'})
+        lines=[('3.1 Лечение','Пациентам с синтетической анемией рекомендуется назначение диуретиков.'),('3.1 Лечение','УУР A (УДД 2)')]
+        row,=extract_rows([(9,lines)],doc,receipt,lambda *_:dict(age=None,severity=None,stage=None,population=[]),name_index=index)
+        self.assertTrue(matches_query(row,doc,{'code':'X01'},receipt))
+        self.assertFalse(matches_query(row,doc,{'code':'X00'},receipt))
+        self.assertFalse(row['consumer_drug_projection_allowed'])
 
     def test_no_literal_diagnosis_exported(self):
         r,p=make('Пациентам с синтетической анемией рекомендуется назначение диуретиков.')
