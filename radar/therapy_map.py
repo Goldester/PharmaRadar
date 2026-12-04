@@ -116,8 +116,9 @@ def probe(url, markers, timeout=12):
     except (OSError,ValueError) as exc:
         return {"status":"source_unavailable","reason":str(exc),"attempted_at":datetime.now(timezone.utc).isoformat()}
 
-def build(query, *, index=None, live=False, fetch=probe, classification=None, modification=None, release=None, selection=None, discover_missing=True, reference=None, discovery_loader=None, ru_discovery_loader=None):
-    index = json.loads(DATA.read_text(encoding="utf-8")) if index is None else index
+def build(query, *, index=None, live=False, fetch=probe, classification=None, modification=None, release=None, selection=None, discover_missing=True, reference=None, discovery_loader=None, ru_discovery_loader=None, asia_discovery_loader=None):
+    from radar.source_profile import load_therapy_index
+    index, index_receipt = load_therapy_index(DATA, index)
     index = copy.deepcopy(index)
     resolution=resolve(query,index,classification,modification,release,selection)
     if resolution["status"]=="needs_manual_review" and discover_missing and classification in (None,"ICD-10") and modification is None and release in (None,"2019") and "icd-10-cm" not in key(query):
@@ -135,7 +136,9 @@ def build(query, *, index=None, live=False, fetch=probe, classification=None, mo
     docs={d["id"]:d for d in index["documents"]}
     result={"schema":SCHEMA,"resolution":resolution,"mode":"indexed_with_live_check" if live else "reviewed_index",
             "warning":"Partial evidence map; absence is not non-use or non-registration. Not a prescribing guide.",
-            "countries":[]}
+            "countries":[], "index_receipt":index_receipt}
+    if index_receipt["status"] in ("missing", "invalid_or_unreadable"):
+        result["mode"]="discovery_without_index" if discover_missing else "index_unavailable"
     cache={}
     for country in COUNTRIES:
         country_docs=[d for d in docs.values() if selected and d["disease"]==selected["id"] and d["country"]==country]
@@ -174,19 +177,20 @@ def build(query, *, index=None, live=False, fetch=probe, classification=None, mo
             if c["recommendations"]:
                 c["discovery"]={"status":"not_needed_indexed"}
                 continue
-            if c["country"] in ("RU","US"):
-                if c["country"]=="RU":
-                    from radar.ru_guideline_discovery import discover_ru
-                    found=discover_ru(selected,**({"loader":ru_discovery_loader} if ru_discovery_loader else {}))
-                else:
-                    found=discover(selected,**({"loader":discovery_loader} if discovery_loader else {}))
-                found["catalogs"]=c["catalogs"]
-                found["documents"]=c["documents"]+found["documents"]
-                found["status_counts"]={s:sum(d["status"]==s for d in found["documents"]) for s in ("found","needs_manual_review","source_unavailable","not_found_in_checked_edition")}
-                result["countries"][i]=found
-                result["mode"]="indexed_plus_discovery"
+            if c["country"]=="RU":
+                from radar.ru_guideline_discovery import discover_ru
+                found=discover_ru(selected,**({"loader":ru_discovery_loader} if ru_discovery_loader else {}))
+            elif c["country"]=="US":
+                found=discover(selected,**({"loader":discovery_loader} if discovery_loader else {}))
             else:
-                c.update(discovery={"status":"search_not_connected"},gap_reason="No automated document discovery connected for this country.")
+                from radar.asia_catalog_probe import discover_asia
+                found=discover_asia(selected,c["country"],**({"loader":asia_discovery_loader} if asia_discovery_loader else {}))
+            found["catalogs"]=c["catalogs"] if c["country"] in ("RU","US") else sorted({r["query_url"].split("?")[0] for r in found["source_receipts"] if r["source"]!="Wikidata translation candidates"})
+            found["documents"]=c["documents"]+found["documents"]
+            found["status_counts"]={s:sum(d["status"]==s for d in found["documents"]) for s in ("found","needs_manual_review","source_unavailable","not_found_in_checked_edition")}
+            result["countries"][i]=found
+            if index_receipt["status"] not in ("missing","invalid_or_unreadable"):
+                result["mode"]="indexed_plus_discovery"
     return result
 
 def main(argv=None):
