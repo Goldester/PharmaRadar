@@ -86,7 +86,7 @@ def fetch(url=URL):
         return raw
 
 
-def search(inn, *, aliases=(), index=INDEX, live=False, loader=fetch):
+def search(inn, *, aliases=(), index=None, live=False, loader=fetch):
     names = [inn, *aliases]
     if any(not isinstance(n, str) or not norm(n) for n in names):
         raise ValueError("Nonempty INN or explicit aliases required")
@@ -94,13 +94,17 @@ def search(inn, *, aliases=(), index=INDEX, live=False, loader=fetch):
     result = dict(schema=SCHEMA, query=dict(inn=inn, aliases=list(aliases)), territory="RU",
                   program="Круг добра", checked_at=datetime.now(timezone.utc).isoformat(),
                   coverage="none", records=[], funded_patients=None, funded_share=None)
+    from radar.source_profile import access_index_path
+    if index is None:
+        index = access_index_path(INDEX)
     try:
         data, digest = read_index(index)
-    except (OSError, ValueError, KeyError) as exc:
-        return dict(result, status="source_unavailable", error=str(exc))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return dict(result, status="source_unavailable" if isinstance(exc, OSError) else "needs_manual_review",
+                    source=dict(url=URL, observed_on=None, legal_currentness_verified=False), error=str(exc))
     source = dict(url=data["source_url"], observed_on=data["observed_on"],
                   provenance=data["provenance"], sha256=digest, counts=data["counts"],
-                  scope=data["scope"], legal_currentness_verified=False)
+                  scope=data["scope"], raw_sha256=data.get("raw_sha256"), legal_currentness_verified=False)
     result.update(source=source, general_age_rule=data["general_age_rule"])
     rows = data["rows"]
     if live:
@@ -149,9 +153,10 @@ def main():
     cli.add_argument("inn")
     cli.add_argument("--alias", action="append", default=[])
     cli.add_argument("--live", action="store_true")
+    cli.add_argument("--index", type=Path, help="Local approved access snapshot")
     cli.add_argument("--out", type=Path)
     args = cli.parse_args()
-    result = search(args.inn, aliases=args.alias, live=args.live)
+    result = search(args.inn, aliases=args.alias, live=args.live, index=args.index)
     output = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)+"\n"
     if args.out:
         args.out.write_text(output, encoding="utf-8")
