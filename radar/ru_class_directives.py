@@ -113,7 +113,7 @@ def directive(statement):
                 candidate=candidate, reason="negative_or_ambiguous_class_context" if candidate else None)
 
 
-def extract_rows(blocks, doc, receipt, cohort_fields):
+def extract_rows(blocks, doc, receipt, cohort_fields, *, name_index=None):
     """Reuse validated treatment chapter boundaries and hash the source block."""
     from radar.ru_directive_scope import assess as assess_scope
     offsets, locations, parts, pos = [], [], [], 0
@@ -186,5 +186,5 @@ def extract_rows(blocks, doc, receipt, cohort_fields):
             timing=dict(status="needs_manual_review" if candidate else "already_recommended_in_edition",
                         edition=doc["edition"],exact_date=None,precision=None,interval=None,evidence_doc_ids=[doc["id"]]),
             grls_name_reference=receipt.get("grls")))
-        rows[-1]["directive_scope"] = assess_scope(statement,section,doc,receipt,rows[-1]["locator"])
+        rows[-1]["directive_scope"] = assess_scope(statement,section,doc,receipt,rows[-1]["locator"],name_index=name_index)
     return rows
