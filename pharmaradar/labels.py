@@ -254,7 +254,7 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
                     errors.append(type(exc).__name__)
             diagnostics.append(dict(source="DailyMed", query=term,
                 status="partial" if errors else "checked_bounded", checked=checked, matched=matched,
-                page_records=len(rows), errors=errors, source=listing.reference()))
+                page_records=len(rows), errors=errors, receipt=listing.reference()))
     else:
         diagnostics.append(dict(source="DailyMed", status="remote_not_requested",
                                 reason="Registry dossier available; local labels checked separately"))
