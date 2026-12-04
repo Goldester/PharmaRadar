@@ -152,6 +152,9 @@ def import_data(store, source, path, stamp, doc, job):
         data, _ = ru_access.read_index(path)
         if data.get("source_url") != ru_access.URL:
             raise Problem("Неизвестный источник перечня.")
+        if stamp and stamp != data["observed_on"]:
+            raise Problem("Дата импорта не совпала с датой снимка перечней.")
+        meta["date"] = data["observed_on"]
         return save("access_index", "Круг добра · перечни " + data["observed_on"], "access")
     if source == "europe_pmc" and raw.lstrip().startswith(b"{"):
         data = json.loads(raw)
@@ -184,17 +187,10 @@ def import_data(store, source, path, stamp, doc, job):
 
 def access_sync(store, job):
     raw, ref = Network(store, True, job).read(ru_access.URL, limit=8_000_000)
-    rows = ru_access.parse_tables(raw, {"1": 42, "2": 47})
-    data = dict(
-        rows=rows,
-        counts={str(k): sum(r["list"] == k for r in rows) for k in (1, 2)},
-        source_url=ru_access.URL,
-        observed_on=ref["retrieved_at"][:10],
-        provenance="public_html",
-        scope="Перечни 1 и 2",
-        general_age_rule=None,
-        source=ref,
-    )
+    from radar.source_profile import rebuild_access
+    data = rebuild_access(raw, ref["retrieved_at"][:10], {"1": 42, "2": 47},
+                          parser=ru_access.parse_tables, source_url=ru_access.URL)
+    data.update(provenance="public_html", source=ref)
     from tempfile import TemporaryDirectory
     from pathlib import Path
 
