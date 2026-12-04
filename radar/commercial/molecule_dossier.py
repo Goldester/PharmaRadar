@@ -289,6 +289,12 @@ def render_molecule(result):
                 out.append(table(["Показатель", "Значение", "Единица", "Статус", "Основание / пробел"], [
                     (k, cohort[k]["value"], cohort[k]["unit"], cohort[k]["status"], cohort[k].get("reason"))
                     for k in ("eligible_patients", "observed_treated_patients", "annual_new_starts", "access_fraction", "prescribing_share")]))
+                if cohort.get("reference_observations"):
+                    out.append("<p>Справочные наблюдения (не национальная или подходящая когорта)</p>")
+                    out.append(table(["Исход", "Значение", "Единица", "95% ДИ", "Территория / когорта", "Период", "Знаменатель", "Источник", "Ограничения"], [
+                        (x["outcome"], x["value"], x["unit"], x.get("confidence_interval_95"),
+                         x["geography"]+"; "+x["population"], x["observation_years"], x["denominator"], x["source"], x["limitations"])
+                        for x in cohort["reference_observations"]]))
                 for hist in cohort["historical_scenarios"]:
                     out.append("<p>Историческая модель · "+e(hist["scope"])+"</p>")
                     out.append(table(["Шаг", "Значение", "Единица", "Формула / допущение", "Статус", "Источник"], [
