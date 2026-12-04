@@ -15,6 +15,14 @@ def allowed(url,hosts):
     return p.scheme=='https' and p.hostname in hosts and not p.username and not p.password and p.port in (None,443)
 
 
+
+RESTRICTED_HOSTS={'minds.jcqhc.or.jp','cs.medjournals.cn','cmab.yiigle.com'}
+
+def rights_restricted(url):
+    host=urlsplit(url).hostname or ''
+    return any(host==h or host.endswith('.'+h) for h in RESTRICTED_HOSTS)
+
+
 def fetch(url,hosts):
     class Redirect(HTTPRedirectHandler):
         def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -41,15 +49,23 @@ class Links(HTMLParser):
 def now(): return datetime.now(timezone.utc).isoformat()
 
 
-def discover_asia(selected,country,*,loader=fetch):
+def discover_asia(selected,country,*,loader=fetch,catalogue_permissions=()):
     hosts=HOSTS[country]
     lang='ja' if country=='JP' else 'zh'
     term=selected.get('family_name_en') or selected.get('name_en')
     local=selected.get('family_name_'+lang) or selected.get('name_'+lang)
     receipts=[]; docs=[]; seen=set()
+    restricted=RESTRICTED_HOSTS
+    permissions=set(catalogue_permissions)
+    if country=='JP' and 'minds.jcqhc.or.jp' not in permissions:
+        r=dict(source='Minds public search',query_url='https://minds.jcqhc.or.jp/search/',status='source_unavailable',reason='rights_permission_required',checked_at=now())
+        return dict(country=country,status='source_unavailable',coverage='none',documents=[],recommendations=[],guideline_evidence=[],guideline_candidates=[],therapy_evidence=[],edition_history=[],source_receipts=[r],discovery=dict(status='source_unavailable',sources=[r]),gap_reason='Minds rights permission required; use authorized local documents.')
     def request(name,url,allowed_hosts):
         receipt=dict(source=name,query_url=url,checked_at=now())
         receipts.append(receipt)
+        if urlsplit(url).hostname in restricted-permissions:
+            receipt.update(status='source_unavailable',reason='rights_permission_required')
+            return None
         try:
             response=loader(url,allowed_hosts)
             raw,ctype,final=response[:3]
