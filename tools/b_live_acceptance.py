@@ -137,12 +137,12 @@ def run(site,out,timeout,names=NAMES):
                 item.update(summarize(dossier))
                 if dossier.get("test_fixture"):
                     raise ValueError("Synthetic result received on live route")
-                if dossier.get("indication_dossiers"):
-                    projection=get(site,f"jobs/{ident}/card")
-                    xlsx=call(site,f"jobs/{ident}/card.xlsx")
-                    item["xlsx_rows"]=parity(xlsx,projection)
-                    save(out/f"{i}-card.json",projection)
-                    (out/f"{i}-card.xlsx").write_bytes(xlsx)
+                projection=get(site,f"jobs/{ident}/card")
+                xlsx=call(site,f"jobs/{ident}/card.xlsx")
+                item["diagnostic"]=projection.get("diagnostic",False)
+                item["xlsx_rows"]=parity(xlsx,projection)
+                save(out/f"{i}-card.json",projection)
+                (out/f"{i}-card.xlsx").write_bytes(xlsx)
         except HTTPError as exc:
             item["http_error"]=exc.code
             item["error"]=exc.read().decode("utf8",errors="replace")[:1000]
