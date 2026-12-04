@@ -353,8 +353,15 @@ def run(store, op, job):
         if not re.fullmatch(r"PMC\d+", pmcid):
             raise ValueError("Invalid PMCID")
         url = "https://www.ebi.ac.uk/europepmc/webservices/rest/" + pmcid + "/fullTextXML"
-        raw, receipt = net.read(url, lambda raw, _meta: checked_article(raw, pmid),
-                                ttl=30 * 86400, limit=8_000_000)
+        from urllib.parse import urlsplit
+
+        def verify(raw, meta):
+            final = urlsplit(meta.get("final", url))
+            if final.scheme != "https" or final.netloc != "www.ebi.ac.uk":
+                raise ValueError("Unexpected full-text response host")
+            checked_article(raw, pmid)
+
+        raw, receipt = net.read(url, verify, ttl=30 * 86400, limit=8_000_000)
         xml, license_url = checked_article(raw, pmid)
         return xml, license_url, receipt
 
