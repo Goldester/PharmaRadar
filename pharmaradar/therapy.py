@@ -14,6 +14,7 @@ from radar import (
 from radar.registries.regulatory_refresh import atomic
 from . import credentials, connections as links, guidelines, library_files as library, labels as spl
 from .network import Network, now
+from .asia_sources import official_asia
 
 INPUTS = [
     *library.COUNTRY,
@@ -342,7 +343,7 @@ def attach(page, store):
     )
     if page["country"] in ("CN", "JP"):
         page["scope"] = (
-            "Поиск публикаций по названию и авторам, локальные разделы рекомендаций. Национальный каталог целиком не проверяется."
+            "Поиск публикаций и метаданных национальных каталогов, локальные разделы рекомендаций. Полнота каталога и применимость терапии не подтверждены."
         )
 
 
@@ -353,7 +354,7 @@ def read_index(store):
 
 def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
-    version = links.fingerprint(store, INPUTS)
+    version = "official-asia-v1:" + links.fingerprint(store, INPUTS)
     personal_index = read_index(store)
     index = library.team_index(store)
     resolution = resolve(store, net, request, index)
@@ -384,6 +385,10 @@ def build(store, request, job):
         jobs.extend(
             (country, "Europe PMC", partial(regional, country, s, net, store, request.full_text))
             for country in NATIONS
+        )
+        jobs.extend(
+            (country, "Национальные каталоги", partial(official_asia, country, s, net))
+            for country in ("JP", "CN")
         )
     else:
         result["language_warning"] = (
@@ -420,6 +425,8 @@ def build(store, request, job):
             page.setdefault("discovery", {}).setdefault("sources", []).extend(
                 found.get("discovery", {}).get("sources", [])
             )
+            if found.get("source_receipts"):
+                page.setdefault("source_receipts", []).extend(found["source_receipts"])
             job.preview(country + " · " + label, found)
     for p in pages.values():
         attach(p, store)
