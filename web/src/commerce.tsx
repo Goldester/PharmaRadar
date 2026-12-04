@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { request } from "./shared"
 import { PreliminaryCard } from "./preliminary-card"
 import { ReviewForms } from "./review-forms"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
@@ -487,7 +488,11 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               </button>
             )}
           </div>
-          <ReviewForms text={text} disabled={busy || finance.busy} save={edit} />
+          <ReviewForms text={text} disabled={busy || finance.busy} submit={(gate, record) => void run(async () => {
+            const packet = JSON.parse(text)
+            const result = await request<Obj>("review-approval", "POST", {packet, gate, record})
+            edit(JSON.stringify(result, null, 2))
+          })} />
           <textarea
             aria-label="Пакет проверки"
             className="input h-72 font-mono text-sm"
