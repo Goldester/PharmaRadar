@@ -97,4 +97,56 @@ class CardProjectionTests(unittest.TestCase):
         self.assertIn(marker['value'],[v[4] for v in list(w.active.values)[1:]])
         w.close()
 
+    def test_new_source_contract_precedence_and_snapshot_semantics(self):
+        d=fixture('synthetic','x','NCT00000001',[1]*6)
+        src={'url':'https://example.invalid/source','observed_on':'2026-01-02'}
+        d['ru_source_bundle']={'schema':'pharmaradar.ru_source_bundle.v1','finance_ready':False,
+            'registration':{'schema':'pharmaradar.ru_registration_evidence.v1','status':'found','source':src,
+                'records':[{'registration_number':'synthetic','registration_status':'listed_pending_confirmation','status_as_of':'2026-01-02','source_url':src['url']}]},
+            'access_programs':[{'schema':'pharmaradar.ru_access_evidence.v1','status':'found','source':src,
+                'records':[{'status':'listed_in_checked_snapshot','funded_share':None,'status_as_of':'2026-01-02'}]},
+                {'schema':'pharmaradar.ru_access_evidence.v1','status':'source_unavailable','source':src,'records':[]}]}
+        rows=project(d)['cards'][0]['rows']
+        reg=[r for r in rows if r['group']=='ГРЛС']
+        self.assertEqual(reg[0]['status'],'found')
+        self.assertEqual(reg[0]['path'],'/ru_source_bundle/registration')
+        self.assertIn('2026-01-02',reg[1]['dates'])
+        access=[r for r in rows if r['group']=='Программы доступа']
+        self.assertEqual([r['status'] for r in access],['found','listed_in_checked_snapshot','source_unavailable'])
+        self.assertEqual(access[2]['path'],'/ru_source_bundle/access_programs/1')
+        self.assertTrue(all(r['value'] is None for r in rows[:6]))
+
+    def test_optional_scoped_funnel_and_reference_only_rows(self):
+        d=fixture('synthetic','x','NCT00000001',[1]*6)
+        row=d['indication_dossiers'][0];f=row['preliminary_potential']['indication_funnel']
+        scope={'indication':'x','population_id':'synthetic','metric':'eligible_courses','period':'2026'}
+        source={'url':'https://example.invalid/fixture','source_date':'2026-01-01'}
+        f['cohort_estimate']={'scope':scope,'official_statistics':[{'value':1000,'unit':'persons','source':source}],
+                              'reference_observations':[{'value':0.1,'source':source}]}
+        f['scoped_market_funnel']={'schema':'pharmaradar.commercial.scoped_market_funnel.v1','scope':scope,
+            'usable_in_financial_model':False,'status':'partial','basis':'single_course','first_blocked_stage':'manufacturer_revenue',
+            'stages':[{'id':k,'value':v,'unit':u,'status':'derived_estimate' if v is not None else 'unknown','source':source}
+                for k,v,u in zip(STAGES,[100,50,10,500,50,None],['courses_per_year','courses_per_year','completed_courses_per_year','mg_per_year','pack_equivalents_per_year','RUB_per_year'])]}
+        f['regimen_exposure']={'usable_in_financial_model':False,'status':'conditional_exposure','observations':[
+            {'usable_in_financial_model':False,'exposure':{'administered_quantity':'50','dosage_unit':'mg','pack_equivalents':'5','whole_packs_for_one_exposure':5},
+             'source_record':source,'price_references':[{'price_basis':'registered_ceiling_ex_vat','price_per_pack':'100','source':source,'manufacturer_net_price':None}]}]}
+        f['foreign_price_references']={'usable_in_financial_model':False,'status':'reference_only','observations':[
+            {'usable_in_financial_model':False,'rub_per_comparable_exposure':{'value':10000,'unit':'RUB_per_exposure','status':'reference_only','source':source}}]}
+        row['cohort_discovery']={'status':'ok','candidates':[{'value':333,'source':source}]}
+        p=project(d);rows=p['cards'][0]['rows']
+        self.assertTrue(all(r['value'] is None for r in rows[:6]))
+        scoped=[r for r in rows if r['group']=='Уточнённая воронка · фиксированная экспозиция']
+        self.assertEqual([r['value'] for r in scoped[1:7]],[100,50,10,500,50,None])
+        self.assertEqual(scoped[5]['unit'],'pack_equivalents_per_year')
+        self.assertIn('2026-01-01',scoped[5]['dates'])
+        for title in ['Официальная статистика — справочный контекст','Публикации — справочная эпидемиология','Зарубежные цены — только сравнение','Режим и упаковка — условная экспозиция','Поиск публикаций']:
+            self.assertTrue(any(r['group']==title for r in rows),title)
+        self.assertFalse(p['usable_in_financial_model'])
+        w=load_workbook(BytesIO(workbook(p)))
+        self.assertEqual(list(w.active.values)[1:],[tuple(r[k] if r[k]!='' else None for k in COLS) for r in rows]); w.close()
+        f['scoped_market_funnel']['scope']={'indication':'other'}
+        rows=project(d)['cards'][0]['rows']
+        scoped=[r for r in rows if r['group']=='Уточнённая воронка · фиксированная экспозиция']
+        self.assertEqual([r['value'] for r in scoped],['scope_not_verified'])
+
 if __name__=='__main__': unittest.main()
