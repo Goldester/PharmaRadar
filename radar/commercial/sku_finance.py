@@ -8,6 +8,8 @@ from .market_reference import concept
 from .regimen_exposure import key, stamp, text
 
 SCHEMA = "pharmaradar.commercial.sku_finance.v1"
+EXTERNAL = "izvarino_external_variable_cogs"
+CONTRACT = "contract_manufacturing_per_pack"
 
 
 def amount(item, unit, as_of):
@@ -64,8 +66,12 @@ def annual_rows(config, forecast, candidate, *, as_of):
     schedule = forecast.get("annual_schedule")
     if not isinstance(schedule, list) or not schedule or not isinstance(terms, list) or len(terms) != len(schedule):
         raise ValueError("One SKU terms schedule row per forecast year required")
-    if config.get("currency") != "RUB" or config.get("cost_basis") != "izvarino_external_variable_cogs":
-        raise ValueError("Explicit RUB external variable cost paid by Izvarino required")
+    basis = config.get("cost_basis")
+    if config.get("currency") != "RUB" or basis not in {EXTERNAL, CONTRACT} or config.get("money_basis") not in {"nominal", "real"}:
+        raise ValueError("Explicit RUB cost ownership and money basis required")
+    contract = basis == CONTRACT
+    if contract and not all(config.get(k) is True for k in ("contract_terms_confirmed", "costs_nonoverlap_confirmed")):
+        raise ValueError("Reviewed contract terms and nonoverlapping costs required")
     result = []
     with localcontext() as ctx:
         ctx.prec = 50
@@ -88,10 +94,24 @@ def annual_rows(config, forecast, candidate, *, as_of):
                 if not isinstance(term,dict) or term.get("price_basis") != "manufacturer_net" or term.get("cost_basis") != config["cost_basis"]:
                     raise ValueError("No registered ceiling, retail or unowned cost may enter SKU cash flow")
                 price = amount(term.get("net_price_per_pack"), "RUB_per_pack_manufacturer_net", as_of)
-                cost = amount(term.get("variable_cost_per_pack"), "RUB_per_pack_external_variable_cogs", as_of)
+                partner_fields = ("manufacturing_fee_per_pack", "partner_variable_cost_per_pack", "izvarino_nonmanufacturing_cost_per_pack")
+                if contract:
+                    if "variable_cost_per_pack" in term:
+                        raise ValueError("Contract mode forbids ambiguous legacy variable cost")
+                    fee = amount(term.get(partner_fields[0]), "RUB_per_pack_contract_manufacturing_fee", as_of)
+                    partner_cost = amount(term.get(partner_fields[1]), "RUB_per_pack_partner_variable_cogs", as_of)
+                    cost = amount(term.get(partner_fields[2]), "RUB_per_pack_izvarino_nonmanufacturing_variable_cost", as_of)
+                else:
+                    if any(k in term for k in partner_fields):
+                        raise ValueError("External cost mode cannot silently ignore contract terms")
+                    cost = amount(term.get("variable_cost_per_pack"), "RUB_per_pack_external_variable_cogs", as_of)
                 units = courses*packs if courses is not None else None
-                revenue = units*price if units is not None and price is not None else None
-                cogs = units*cost if units is not None and cost is not None else None
+                def multiply(v):
+                    return units*v if units is not None and v is not None else None
+                revenue = multiply(price)
+                cogs = multiply(cost)
+                fee_total = multiply(fee) if contract else Decimal(0)
+                partner_cogs = multiply(partner_cost) if contract else None
                 def numeric(x):
                     if x is None: return None
                     v=float(x)
@@ -99,42 +119,66 @@ def annual_rows(config, forecast, candidate, *, as_of):
                     return v
                 rows.append(dict(presentation_id=ident, packs_per_course=packs, forecast_packs=numeric(units),
                     revenue=numeric(revenue), variable_cogs=numeric(cogs),
-                    contribution=numeric(revenue-cogs) if revenue is not None and cogs is not None else None,
+                    contribution=numeric(revenue-cogs-fee_total) if all(v is not None for v in (revenue,cogs,fee_total)) else None,
                     economic_evidence=deepcopy(term)))
+                if contract:
+                    rows[-1].update(manufacturing_fee=numeric(fee_total), partner_variable_cogs=numeric(partner_cogs),
+                        partner_contribution=numeric(fee_total-partner_cogs) if fee_total is not None and partner_cogs is not None else None)
             def total(field):
                 return sum(r[field] for r in rows) if all(r[field] is not None for r in rows) else None
             result.append(dict(calendar_year=year, treatment_courses=numeric(courses), presentations=rows,
                 revenue=total("revenue"), variable_cogs=total("variable_cogs"), contribution=total("contribution")))
-    return dict(schema=SCHEMA, status="partial" if any(y["contribution"] is None for y in result) else "complete",
+            if contract:
+                result[-1].update(manufacturing_fee=total("manufacturing_fee"), partner_variable_cogs=total("partner_variable_cogs"),
+                                  partner_contribution=total("partner_contribution"))
+    partial = any(y["contribution"] is None or (contract and y["partner_contribution"] is None) for y in result)
+    return dict(schema=SCHEMA, status="partial" if partial else "complete", cost_basis=basis,
                 allocation=allocation, annual_schedule=result, currency="RUB", money_basis=config.get("money_basis"),
-                limitation="Conditional full-course sales and Izvarino external variable COGS only; no automatic fixed costs, tax, partner margin or net price from ceilings.")
+                limitation="Conditional full-course sales and explicit variable costs; no automatic fixed costs, tax, or net price from ceilings.")
 
 
 def attach(model, sku, launch_id):
-    """Map explicit SKU revenue and external COGS to the existing launch-conditioned ledger."""
-    if (model.get("currency") != sku["currency"] or model.get("money_basis") != sku["money_basis"]
-            or (model.get("routes") or {}).get("manufacturing_partner") is not None):
-        raise ValueError("SKU external cost mode requires same currency/basis and no modelled manufacturing partner")
+    """Map SKU economics to owned flows; contract fees are paired internal transfers."""
+    basis = sku.get("cost_basis")
+    contract = basis == CONTRACT
+    partner_route = (model.get("routes") or {}).get("manufacturing_partner")
+    if (basis not in {EXTERNAL, CONTRACT} or model.get("currency") != sku["currency"] or model.get("money_basis") != sku["money_basis"]
+            or partner_route != ("contract_manufacturing" if contract else None)):
+        raise ValueError("SKU cost mode requires matching currency/basis and partner route")
     flows = model.get("cash_flows")
-    if not isinstance(flows,list) or any(f.get("category") in {"sales_revenue", "product_cogs", "manufacturing_service"} for f in flows):
-        raise ValueError("Refusing duplicate sales, product COGS or manufacturing service")
+    duplicate = {"sales_revenue", "product_cogs", "manufacturing_service", "manufacturing_revenue", "production_cogs"}
+    if contract:
+        duplicate.update({"materials", "labor", "utilities", "quality_release"})
+    if not isinstance(flows,list) or any(not isinstance(f,dict) or f.get("category") in duplicate for f in flows):
+        raise ValueError("Refusing duplicate sales, service or variable production costs")
     events = [e for e in model.get("events",[]) if e.get("id") == launch_id]
     base, horizon = model.get("base_year"), model.get("horizon_years")
-    if not launch_id or len(events)!=1 or not isinstance(base,int) or not isinstance(horizon,int):
+    if not launch_id or len(events)!=1 or any(isinstance(v,bool) or not isinstance(v,int) for v in (base,horizon,events[0].get("year"))):
         raise ValueError("Explicit unique launch event and valuation horizon required")
+    launch = events[0]["year"]
+    if not 1 <= horizon <= 30 or not 0 <= launch <= horizon or [y.get("calendar_year") for y in sku["annual_schedule"]] != list(range(base+launch,base+horizon+1)):
+        raise ValueError("SKU forecast must cover every year from launch through valuation horizon")
     generated = []
     for y in sku["annual_schedule"]:
         year = y["calendar_year"]-base
         if not events[0]["year"] <= year <= horizon:
             raise ValueError("SKU year outside launch-conditioned horizon")
         for i,r in enumerate(y["presentations"]):
-            for field,category,direction in (("revenue","sales_revenue","inflow"),("variable_cogs","product_cogs","outflow")):
+            entries = [("revenue","izvarino","sales_revenue","inflow",None),
+                       ("variable_cogs","izvarino","product_cogs","outflow",None)]
+            if contract:
+                transaction = f"sku_fee_{year}_{i}"
+                entries += [("manufacturing_fee","izvarino","manufacturing_service","outflow",transaction),
+                            ("manufacturing_fee","manufacturing_partner","manufacturing_revenue","inflow",transaction),
+                            ("partner_variable_cogs","manufacturing_partner","production_cogs","outflow",None)]
+            for field,owner,category,direction,transaction in entries:
                 value = r[field]
                 # Demand is a conditional forecast, never a verified actual sale.
                 trace = dict(presentation_id=r["presentation_id"], packs_per_course=r["packs_per_course"],
                              forecast_packs=r["forecast_packs"], evidence=r["economic_evidence"])
                 a = dict(value=value,status="scenario",assumption="Reviewed conditional forecast of full courses multiplied by exact SKU packs and independent unit economics",input_trace=trace) if value is not None else dict(value=None,status="missing",missing_reason="SKU volume or unit economics unresolved",input_trace=trace)
-                generated.append(dict(id=f"sku_{year}_{i}_{field}",owner="izvarino",category=category,year=year,direction=direction,
-                                      amount=a,currency=sku["currency"],conditional_on=dict(event_id=launch_id,outcome="success"),internal_transfer=False,transaction_id=None))
+                generated.append(dict(id=f"sku_{year}_{i}_{owner}_{field}",owner=owner,category=category,year=year,direction=direction,
+                                      amount=a,currency=sku["currency"],conditional_on=dict(event_id=launch_id,outcome="success"),
+                                      internal_transfer=transaction is not None,transaction_id=transaction))
     result=deepcopy(model); result["cash_flows"]+=generated
     return result

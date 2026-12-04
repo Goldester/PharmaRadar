@@ -358,7 +358,12 @@ def build_dossier(payload):
         reviewed_at = date.fromisoformat(candidate["review"]["reviewed_at"])
         if reviewed_at > date.today():
             raise ValueError("SKU financial approval cannot be future dated")
-        sku = annual_rows(payload.get("sku_finance"), forecast, candidate, as_of=reviewed_at)
+        sku_config = payload.get("sku_finance")
+        scope = payload.get("commercial_scope")
+        if scope is not None and (not isinstance(scope, dict) or scope.get("territory") != "RU"
+                or not isinstance(sku_config, dict) or scope.get("population_id") != sku_config.get("population_id")):
+            raise ValueError("SKU population must match explicit commercial scope")
+        sku = annual_rows(sku_config, forecast, candidate, as_of=reviewed_at)
         integrated_model = attach(cashflow_model, sku, integration.get("launch_event_id"))
         # The existing approval digest covers all SKU assumptions and evidence.
         # Coverage must attest the actual ledger, including generated missing lines.
@@ -378,7 +383,7 @@ def build_dossier(payload):
     cashflow = calculate_cashflow(integrated_model)
     perspectives = cashflow["perspectives"]
     statuses = [
-        forecast["status"],
+        sku["status"] if sku is not None else forecast["status"],
         perspectives["izvarino"]["status"],
         perspectives["manufacturing_partner"]["status"],
     ]
@@ -399,7 +404,7 @@ def build_dossier(payload):
         "cashflow_model": integrated_model,
         "cashflow": cashflow,
         "warnings": [
-            ("SKU mode maps full-course volume to separately reviewed net sales and external variable product COGS; scalar forecast economics remain unused."
+            ("SKU mode maps full-course volume to separate net sales, reviewed owned variable costs and, when enabled, paired manufacturing fees; scalar forecast economics remain unused."
              if sku is not None else "Only product sales are mapped from the patient forecast, to Izvarino and conditional on launch success."),
             "Patient forecast manufacturing cost, royalty, fixed cost and operating contribution outputs are not mapped to either owner's cash flow.",
             "Manufacturing partner economics require explicit owner-labelled cash-flow rows and contract terms.",
@@ -755,8 +760,14 @@ def build_scenarios(payload):
                        "discount_rate_basis", "tax_treatment", "routes")),
                    tuple((key, integration.get(key)) for key in (
                        "currency", "treatment_unit", "price_basis", "launch_event_id")))
+        if integration.get("price_basis") == "per_sku_pack":
+            sku_config = case.get("sku_finance")
+            if not isinstance(sku_config, dict):
+                raise ValueError("SKU scenario requires a reviewed allocation and terms")
+            current += (tuple((key, sku_config.get(key)) for key in (
+                "population_id", "allocation_record", "approved_phase_allocations", "cost_basis", "exposure_basis")),)
         if signature is not None and current != signature:
-            raise ValueError("Scenarios must use the same evidence, route and valuation basis")
+            raise ValueError("Scenarios must use the same evidence, route, valuation basis and SKU allocation")
         signature = current
     # build_dossier repeats and enforces all original validations, not merely
     # the digest/status preflight above. Failure returns no scenario envelope.

@@ -17,7 +17,7 @@ def fixture():
         cost_basis="izvarino_external_variable_cogs",annual_terms=[dict(calendar_year=2027,money_basis="nominal",presentations=terms)])
     forecast=dict(kind="acute",annual_schedule=[dict(year_index=0,calendar_year=2027,treatment_courses=100)])
     candidate=dict(label=r["inn"],indication=r["indication"])
-    model=dict(currency="RUB",money_basis="nominal",base_year=2026,horizon_years=3,routes=dict(izvarino="own_development",manufacturing_partner=None),events=[dict(id="launch",year=1)],cash_flows=[])
+    model=dict(currency="RUB",money_basis="nominal",base_year=2026,horizon_years=1,routes=dict(izvarino="own_development",manufacturing_partner=None),events=[dict(id="launch",year=1)],cash_flows=[])
     return config,forecast,candidate,model
 
 
