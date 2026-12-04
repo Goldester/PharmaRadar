@@ -47,6 +47,11 @@ class RussianRegimenTest(unittest.TestCase):
                      "5 мг внутрь 2 раза в сутки в течение 2 месяцев."):
             self.assertTrue(candidate(text)[0]["flags"])
 
+    def test_multiple_schedules_not_independent_courses(self):
+        rows = candidate("5 мг внутрь 2 раза в сутки. 10 мг внутрь 1 раз в сутки.")
+        self.assertEqual(len(rows),2)
+        self.assertTrue(all("multiple_schedules_in_directive" in c["flags"] for c in rows))
+
     def test_review_requires_currentness_and_exact_ingredient(self):
         _,p,d=fixture(); s=candidate(); d.update(schedule_id=s[0]["id"]); d.pop("ru_regimen_evidence")
         with self.assertRaises(ValueError): prepare_import(s,p,d,d["indication"],as_of=TODAY)

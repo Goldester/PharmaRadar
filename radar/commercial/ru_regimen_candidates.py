@@ -47,8 +47,9 @@ def extract(statement, row, doc, receipt, *, as_of=None):
     observed = str(year) if stamp(str(year), as_of) else None
     source = {k:ref[k] for k in ("url", "sha256", "receipt", "retrieved_at") if k in ref}
     out = []
-    for m in sorted([m for p in PATTERNS for m in p.finditer(statement)], key=lambda m:m.start()):
-        flags = []
+    matches = sorted([m for p in PATTERNS for m in p.finditer(statement)], key=lambda m:m.start())
+    for m in matches:
+        flags = ["multiple_schedules_in_directive"] if len(matches) != 1 else []
         if CAUTION.search(statement) or re.search(r"(?:[-–—+<>≤≥~±]|\b(?:до|от))\s*$", statement[max(0,m.start()-30):m.start()], re.I):
             flags.append("complex_or_conditional_schedule")
         if re.search(r"\d(?:[.,]\s*|\s+)$", statement[max(0,m.start()-30):m.start()]):

@@ -415,6 +415,7 @@ def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
     from pypdf.errors import PdfReadError
     digest=hashlib.sha256(raw).hexdigest()
     receipt=dict(sha256=digest,final_url=final,checked_at=datetime.now(timezone.utc).isoformat())
+    receipt["source"]=dict(url=final,sha256=digest,retrieved_at=receipt["checked_at"])
     try:
         reader=PdfReader(io.BytesIO(raw))
         if reader.is_encrypted or len(reader.pages)>600: raise ValueError("Encrypted PDF or page limit")

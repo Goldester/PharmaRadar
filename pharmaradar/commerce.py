@@ -299,8 +299,19 @@ def russian_regimen_context(store, condition, target, net, *, selection=None):
         if resolution.get("status") != "resolved" or not selected:
             return dict(status="indication_unresolved", resolution=resolution, schedule_candidates=[], documents=[])
         selected = dict(selected)
+        # The pinned reviewed index predates the independent resolver's shape.
+        # Reuse therapy_map.build's explicit code/family normalization.
+        if "code" not in selected:
+            codes = selected.get("codes") or []
+            if not codes:
+                return dict(status="indication_unresolved", resolution=resolution, schedule_candidates=[], documents=[])
+            family = codes[0].split(".")[0]
+            requested = (resolution.get("classification") or {}).get("input_code") or family
+            selected.update(code=requested, family_code=family, family_name_en=selected.get("name_en"),
+                            family_name_ru=selected.get("name_ru"))
         selected.setdefault("family_code", selected["code"].split(".")[0])
         selected.setdefault("family_name_ru", selected.get("name_ru"))
+        resolution = dict(resolution, selected=selected)
         report = guidelines.russian(store, selected, net)
         rows = from_report(report, target)
         documents = [dict(id=d.get("id"), url=d.get("url"), title=d.get("title"),
@@ -313,7 +324,7 @@ def russian_regimen_context(store, condition, target, net, *, selection=None):
                     resolution=resolution, schedule_candidates=rows, documents=documents,
                     sources=(report.get("discovery") or {}).get("sources", []),
                     coverage="bounded", usable_in_financial_model=False)
-    except (SourceError, OSError, KeyError, TypeError, ValueError) as exc:
+    except (SourceError, OSError, KeyError, TypeError, ValueError, ImportError) as exc:
         return dict(status="source_unavailable", error=str(exc)[:180], schedule_candidates=[], documents=[])
 
 
@@ -455,7 +466,7 @@ def run(store, op, job):
             job.progress("Повторная сверка инструкции и упаковки из локальной библиотеки")
             label_evidence = labels.molecule_label_context(store, terms, net, search_remote=True)
             schedules = [s for r in label_evidence["records"] for s in r.get("regimen_candidates", [])]
-            ru = russian_regimen_context(store, op.indication, target, net, selection=op.selection)
+            ru = russian_regimen_context(store, op.indication, target, net, selection=getattr(op, "selection", None))
             schedules.extend(ru["schedule_candidates"])
             result = market.market(store, net, grls, target, root / "prices", True)
             packs = pack_candidates(price_anchors(dict(query=target, result=result), "target"))
@@ -654,13 +665,14 @@ def run(store, op, job):
     from radar.commercial.discovery import market_research
     # Supplemental metadata is separate from the checksummed clinical packet.
     # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
-    ru_net = Network(store, net.live and op.icd_consent, job)
+    ru_consent = getattr(op, "icd_consent", False)
+    ru_net = Network(store, net.live and ru_consent, job)
     def supplement(row):
         job.progress("Рыночные публикации · " + row["indication"])
         row["local_therapy_maps"] = maps(store, row["indication"])
         row["russian_regimen_context"] = russian_regimen_context(store, row["indication"], target, ru_net,
-            selection=op.selection if op.indication == row["indication"] else None)
-        if net.live and not op.icd_consent:
+            selection=getattr(op, "selection", None) if op.indication == row["indication"] else None)
+        if net.live and not ru_consent:
             row["russian_regimen_context"]["remote_access"] = "consent_required_local_cache_only"
         search_names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
         try:
