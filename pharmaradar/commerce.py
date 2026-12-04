@@ -410,6 +410,27 @@ def run(store, op, job):
         result = dossier.search_alternatives(*a, grls_loader=grls, **kw)
         return augment_alternatives(result, maps(store, a[2]), grls, a[3])
 
+    if is_review and op.operation == "regimen-evidence-review":
+        from radar.commercial.regimen_candidates import pack_candidates, prepare_import
+        from radar.commercial.preliminary_potential import price_anchors
+        try:
+            packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
+            if not op.query.strip() or not op.indication:
+                raise ValueError("Explicit molecule and indication required")
+            hit = resolve(client, op.query.strip())
+            terms = hit["clinical_search_terms"]
+            target = hit.get("russian_inn_candidate")
+            if not terms or not target:
+                raise ValueError("Molecule and Russian INN must be resolved")
+            job.progress("Повторная сверка инструкции и упаковки из локальной библиотеки")
+            label_evidence = labels.molecule_label_context(store, terms, net, search_remote=True)
+            schedules = [s for r in label_evidence["records"] for s in r.get("regimen_candidates", [])]
+            result = market.market(store, net, grls, target, root / "prices", True)
+            packs = pack_candidates(price_anchors(dict(query=target, result=result), "target"))
+            return prepare_import(schedules, packs, packet, op.indication)
+        except (ValueError, KeyError, TypeError, OSError, SourceError) as exc:
+            raise Problem("Схема терапии не подготовлена: " + str(exc)) from None
+
     if is_review and op.operation == "market-evidence-review":
         from radar.commercial.discovery import market_research
         from radar.commercial.numeric_evidence import prepare_import
@@ -612,10 +633,18 @@ def run(store, op, job):
         list(pool.map(supplement, result["indication_dossiers"]))
     result["access"] = access_context(store, target)
     result["label_evidence"] = labels.molecule_label_context(
-        store, terms, net, search_remote=not bool(result["indication_dossiers"]))
+        store, terms, net, search_remote=True)
     result["evidence_path"] = ("registry_indication_dossier" if result["indication_dossiers"] else
         "label_context_only" if result["label_evidence"]["records"] else "no_confirmed_indication_in_checked_sources")
+    from radar.commercial.regimen_candidates import CANDIDATE_SCHEMA, pack_candidates
+    schedules = [s for r in result["label_evidence"]["records"] for s in r.get("regimen_candidates", [])]
     for row in result["indication_dossiers"]:
+        packs = pack_candidates((row.get("preliminary_potential") or {}).get("price_anchors", []))
+        row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
+            status="review_required" if schedules and any(p["parsed"] and p["role"] == "target" for p in packs) else "partial",
+            schedule_candidates=schedules, pack_candidates=packs, review_operation="regimen-evidence-review",
+            usable_in_financial_model=False,
+            limitation="US schedule candidates are unassigned to indication; independent RU regimen and exact presentation review required.")
         row["commercial_contract"] = interface_contract(row, result)
     result["cohort_index"] = bundle(store, root)["published_index"]
     result["sources"] = list(net.log.values())
@@ -674,6 +703,7 @@ def interface_contract(row, result):
                    for name in ("pessimistic", "base", "optimistic")},
         reference_scenario_groups=funnel.get("scenario_groups", []),
         market_research=row.get("market_research"),
+        regimen_source_candidates=row.get("regimen_source_candidates"),
         generic_procurement_references=(potential.get("source_market_evidence") or {}).get("generic_procurement_references"),
         historical_cohort_estimates=(funnel.get("cohort_estimate") or {}).get("historical_normalized_estimates", []),
         registration_access_context=dict(

@@ -22,7 +22,7 @@ MODULES = {
     "radar/commercial": """__main__ cashflow_engine catboost catboost_dossier cohort_coverage cohort_estimate cohort_evidence
          competitors direct_review discovery dossier evidence_triage funnel_applicability identity_resolution indication_funnel
          manifest market market_reference molecule_dossier numeric_evidence patient_cashflow_adapter patient_forecast preliminary_potential
-         presentation prices ranking_views regimen_exposure report review source_catalog source_market_evidence sources therapeutic_alternatives valuation workflow""",
+         presentation prices ranking_views regimen_candidates regimen_exposure report review source_catalog source_market_evidence sources therapeutic_alternatives valuation workflow""",
     "phase_rank": "extract features historical_mira identity panel train verify",
     "phase_rank/multitarget": "calendar_time condition_vocabulary registry_targets target_definitions targets train train_population train_report train_selection",
 }

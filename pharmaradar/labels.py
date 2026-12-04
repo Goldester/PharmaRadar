@@ -32,12 +32,17 @@ def spl(raw):
     ]
     chunks.extend(us.clean(" ".join(e.itertext())) for e in sections)
     chunks = [re.sub(r"\bindicated:\s*[•·]?\s*", "indicated ", x, flags=re.I) for x in chunks]
+    dosage = get(".//d:section[d:code/@code='34068-7']")
+    dose_chunks = [us.clean(" ".join(node.itertext())) for section in dosage
+        for node in section.xpath(".//d:text/d:paragraph[not(ancestor::d:table)] | .//d:text/d:list/d:item[not(.//d:paragraph) and not(ancestor::d:table)]",
+                                  namespaces={"d": "urn:hl7-org:v3"})]
     return dict(
         set_id=ident,
         id=scalar("./d:id/@root"),
         effective_time=scalar("./d:effectiveTime/@value"),
         version=scalar("./d:versionNumber/@value"),
         indications_and_usage=chunks,
+        dosage_and_administration=dose_chunks,
         openfda=dict(
             substance_name=active,
             generic_name=active,
@@ -174,7 +179,8 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
         sid = row.get("set_id")
         if not isinstance(sid, str) or not UUID.fullmatch(sid):
             return False
-        edition = (sid.lower(), *(str(row.get(k) or "") for k in ("id", "version", "effective_time")))
+        edition = (sid.lower(), *(str(row.get(k) or "") for k in ("id", "version", "effective_time")),
+                   origin, str(receipt.get("sha256") or receipt.get("receipt") or ""))
         if edition in seen:
             return False
         section = row.get("indications_and_usage")
@@ -190,7 +196,7 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
                 date.fromisoformat(observed_date)
         except ValueError:
             observed_date = None
-        records.append(dict(
+        entry = dict(
             set_id=sid, version=row.get("version"), source_date=observed_date,
             url="https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=" + sid,
             origin=origin, source=receipt, active_ingredients=active, generic_names=generic,
@@ -202,7 +208,10 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
             indication_text_candidates=[t[:4000] for t in section[:4] if isinstance(t, str) and t.strip()],
             jurisdiction="US", status="label_indication_candidate",
             review_status="pending", anchor_nct=None, usable_in_financial_model=False,
-        ))
+        )
+        from radar.commercial.regimen_candidates import fixed_schedules
+        entry["regimen_candidates"] = fixed_schedules(row.get("dosage_and_administration"), entry)
+        records.append(entry)
         return True
 
     for source in ("openfda", "dailymed"):
