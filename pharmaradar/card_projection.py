@@ -35,7 +35,7 @@ def metadata(x):
         elif isinstance(v,str):
             if v.startswith(('https://','http://')) and (key in ('source','sources','url','official_catalog') or key.endswith('_url')):
                 links.append(v)
-            if ('date' in key or key in ('as_of','checked_at','retrieved_at','observed_on','edition','guideline_edition','effective_raw','period')):
+            if ('date' in key or key in ('as_of','checked_at','retrieved_at','observed_on','edition','guideline_edition','effective_raw','period','status_as_of','imported_at')):
                 dates.append(key+': '+v)
     walk(x)
     return '\n'.join(dict.fromkeys(dates)), '\n'.join(dict.fromkeys(links))
@@ -59,18 +59,21 @@ def project(dossier, ranking_context=None):
             dates,links=metadata(meta)
             value=fact.get('value')
             out.append(dict(zip(COLS,(indication,nct,group,field,compact(value),fact.get('unit'),fact.get('status') or 'unknown',dates,links,
-                                      fact.get('missing_reason') or fact.get('reason') or fact.get('assumption') or ('Значение не передано' if value is None else ''),path,compact(meta)))))
+                                      compact(fact.get('missing_reason') or fact.get('reason') or fact.get('assumption') or ('Значение не передано' if value is None else '')),path,compact(meta)))))
         def range_rows(group, field, fact, path, context=None):
             fact=obj(fact)
             for bound, title in (('low','нижняя граница'),('high','верхняя граница')):
                 if bound in fact:
                     add(group,field+' · '+title,{**fact,'value':fact[bound]},path+'/'+bound,context)
-        def chain(group, case, path, scope=None):
+        def chain(group, case, path, scope=None, suppress=()):
             case=obj(case)
             stages={obj(s).get('id'):(j,obj(s)) for j,s in enumerate(arr(case.get('stages')))}
             for stage,label in STAGES.items():
                 j,fact=stages.get(stage,(None,{}))
-                deps={k:obj(case.get('inputs')).get(k) or obj(case.get('independent_coefficients')).get(k) for k in arr(fact.get('depends_on'))}
+                if stage in suppress:
+                    j,fact=None,{'missing_reason':'Только позиционирование компаратора; не объём или выручка целевого препарата.'}
+                keys=arr(fact.get('depends_on')) or arr(fact.get('dependencies')) or arr(fact.get('blocked_by'))
+                deps={k:obj(case.get('inputs')).get(k) or obj(case.get('independent_coefficients')).get(k) for k in keys}
                 add(group,label,{'unit':UNITS[stage],**fact},f'{path}/stages/{j}' if j is not None else f'{path}/missing/{stage}',{'scope':scope,'dependencies':deps})
                 range_rows(group+' · диапазон',label,fact,f'{path}/stages/{j}',scope)
             for key,fact in obj(case.get('inputs')).items():
@@ -93,11 +96,10 @@ def project(dossier, ranking_context=None):
             for sid in CASES:
                 j,case=indexed.get(sid,(None,{})); path=f'{fp}/scenario_groups/{g}/scenarios/{j}' if j is not None else f'{fp}/missing/{sid}'
                 # Comparator expenditure must never be promoted to target packs/revenue.
-                if basis=='comparator_annual_cost_positioning_only':
-                    case={**case,'stages':[s for s in arr(case.get('stages')) if obj(s).get('id') not in ('packs','manufacturer_revenue')]}
+                suppress=('packs','manufacturer_revenue') if basis=='comparator_annual_cost_positioning_only' else ()
                 title=f'Сценарий {g+1} · {basis} · {sid}'
                 group_scope={'scope':scope,'basis':basis,**{k:group.get(k) for k in ('inn','regimen_id','price_registry_id','presentation')}}
-                chain(title,case,path,group_scope)
+                chain(title,case,path,group_scope,suppress)
                 positioning=obj(case.get('conditional_price_positioning_rub'))
                 if positioning:
                     range_rows(title+' · только позиционирование', 'Условная стоимость относительно компаратора (не выручка)',positioning,path+'/conditional_price_positioning_rub',group_scope)
@@ -109,10 +111,65 @@ def project(dossier, ranking_context=None):
                 chain(f'Историческая программная когорта {j+1} — не текущий доступ',model.get('funnel'),f'{fp}/published_cohort_funnels/{j}/funnel',model.get('scope'))
             for key in ('reference_therapy','prices','fixed_course','input_assessment','cohort_estimate'):
                 if key in f: add('Контекст воронки',key,{'value':f[key],'status':'context_only'},fp+'/'+key,f[key])
+        # New optional contracts from the independently developed source and
+        # commercial streams. Keep fixed-exposure arithmetic separate from RC3
+        # legacy annual estimates; never silently replace or sum their results.
+        if valid:
+            scoped=obj(f.get('scoped_market_funnel'))
+            cohort=obj(f.get('cohort_estimate'))
+            scoped_scope=obj(scoped.get('scope'))
+            cohort_scope=obj(cohort.get('scope'))
+            sp=fp+'/scoped_market_funnel'
+            if scoped:
+                compatible=(scoped.get('schema')=='pharmaradar.commercial.scoped_market_funnel.v1'
+                            and scoped.get('usable_in_financial_model') is False
+                            and bool(cohort_scope) and scoped_scope==cohort_scope
+                            and bool(scoped_scope.get('indication')))
+                group='Уточнённая воронка · фиксированная экспозиция'
+                add(group,'Статус',{'value':scoped.get('status') if compatible else 'scope_not_verified',
+                    'status':'context_only' if compatible else 'needs_review',
+                    'reason':scoped.get('limitation') if compatible else 'Контракт или область когорты не совпадают.'},sp,scoped_scope)
+                if compatible:
+                    chain(group,scoped,sp,{'scope':scoped_scope,'basis':scoped.get('basis')})
+                    add(group,'Первый блокер',{'value':scoped.get('first_blocked_stage'),'status':'needs_review'},sp+'/first_blocked_stage',scoped_scope)
+                    add(group+' · аудит','Проверка входов',{'value':scoped.get('audit'),'status':'context_only'},sp+'/audit',scoped_scope)
+            for key,title in (('regimen_exposure','Режим и упаковка — условная экспозиция'),
+                              ('foreign_price_references','Зарубежные цены — только сравнение')):
+                evidence=obj(f.get(key))
+                if not evidence: continue
+                ep=fp+'/'+key
+                safe=evidence.get('usable_in_financial_model') is False
+                add(title,'Статус',{'value':evidence.get('status') if safe else 'contract_not_verified',
+                    'status':'reference_only' if safe else 'needs_review','reason':evidence.get('limitation')},ep)
+                if safe:
+                    for j,obs in enumerate(arr(evidence.get('observations'))):
+                        if not isinstance(obs,dict) or obs.get('usable_in_financial_model') is not False: continue
+                        op=ep+'/observations/'+str(j)
+                        if key=='foreign_price_references':
+                            add(title,'Стоимость сравнимой экспозиции',obs.get('rub_per_comparable_exposure'),op+'/rub_per_comparable_exposure',obs)
+                        else:
+                            for field,unit in (('administered_quantity',obj(obs.get('exposure')).get('dosage_unit')),('pack_equivalents','pack_equivalents'),('whole_packs_for_one_exposure','whole_packs')):
+                                v=obj(obs.get('exposure')).get(field)
+                                add(title,field,{'value':v,'unit':unit,'status':'conditional_exposure'},op+'/exposure/'+field,obs)
+                            for k,price in enumerate(arr(obs.get('price_references'))):
+                                add(title,'Потолок цены — не цена нетто',{'value':price,'status':'reference_only'},op+'/price_references/'+str(k),price)
+            for key,title in (('reference_observations','Публикации — справочная эпидемиология'),
+                              ('official_statistics','Официальная статистика — справочный контекст')):
+                for j,obs in enumerate(arr(cohort.get(key))):
+                    add(title,'Наблюдение '+str(j+1),{'value':obs,'status':'reference_only'},fp+'/cohort_estimate/'+key+'/'+str(j),obs)
+        research=obj(row.get('cohort_discovery'))
+        if research:
+            add('Поиск публикаций','Статус',{'value':research.get('status'),'status':'context_only'},root+'/cohort_discovery/status',research)
+            for j,obs in enumerate(arr(research.get('candidates'))):
+                add('Поиск публикаций','Кандидат — не вход модели',{'value':obs,'status':'candidate'},root+'/cohort_discovery/candidates/'+str(j),obs)
         ru=obj(dossier.get('desktop_ru_evidence'))
         registration=obj(ru.get('registration')); access=obj(ru.get('access') or dossier.get('access'))
         candidates=[(j,obj(m)) for j,m in enumerate(arr(dossier.get('russian_market_evidence'))) if obj(m).get('role')=='target']
-        if registration:
+        bundle=obj(dossier.get('ru_source_bundle'))
+        bundle_valid=bundle.get('schema')=='pharmaradar.ru_source_bundle.v1' and bundle.get('finance_ready') is False
+        if bundle_valid and obj(bundle.get('registration')).get('schema')=='pharmaradar.ru_registration_evidence.v1':
+            candidates=[(-3,{'result':{'grls':bundle['registration']}})]
+        elif registration:
             candidates=[(-1,{'result':{'grls':registration}})]
         for j,m in candidates or [(-2,{})]:
             data=obj(obj(m.get('result')).get('grls'))
@@ -121,18 +178,24 @@ def project(dossier, ranking_context=None):
             status=source_status or ('records_present_unreviewed' if data.get('products') else 'unknown')
             if source_status == 'snapshot_parsed':
                 status='found_in_checked_snapshot' if data.get('products') else 'not_found_in_checked_snapshot'
-            rp='/desktop_ru_evidence/registration' if j==-1 else f'/russian_market_evidence/{j}/result/grls' if j>=0 else '/missing/registration'
-            add('ГРЛС','Результат проверки',{'value':status,'status':status,'reason':data.get('limitation') or data.get('error') or m.get('error')},rp,data)
+            rp='/ru_source_bundle/registration' if j==-3 else '/desktop_ru_evidence/registration' if j==-1 else f'/russian_market_evidence/{j}/result/grls' if j>=0 else '/missing/registration'
+            add('ГРЛС','Результат проверки',{'value':status,'status':status,'reason':data.get('reason') or data.get('limitation') or data.get('error') or m.get('error')},rp,data)
             if source_status and source_status != status:
                 add('ГРЛС','Исходный статус адаптера',{'value':source_status,'status':source_status},rp+'/status',data.get('source'))
             for record_key in ('products','records'):
                 for k,rec in enumerate(arr(data.get(record_key))):
                     record_context={k:v for k,v in data.items() if k not in ('products','records')}
                     add('ГРЛС',f'Запись {k+1}',{'value':rec,'status':status},f'{rp}/{record_key}/{k}',record_context)
-        status=access.get('status') or 'unknown'
-        ap='/desktop_ru_evidence/access' if ru.get('access') else '/access'
-        add('Программы доступа','Результат проверки',{'value':status,'status':status},ap,access)
-        for k, rec in enumerate(arr(access.get('records'))): add('Программы доступа',f'Запись {k+1}',{'value':rec,'status':status},f'{ap}/records/{k}',access.get('source'))
+        access_rows=[('/desktop_ru_evidence/access' if ru.get('access') else '/access',access)]
+        if bundle_valid and arr(bundle.get('access_programs')):
+            access_rows=[('/ru_source_bundle/access_programs/'+str(j),rec) for j,rec in enumerate(bundle['access_programs'])
+                         if obj(rec).get('schema')=='pharmaradar.ru_access_evidence.v1']
+            if not access_rows: access_rows=[('/ru_source_bundle/access_programs',{'status':'needs_manual_review'})]
+        for ap,access in access_rows:
+            status=access.get('status') or 'unknown'
+            add('Программы доступа','Результат проверки',{'value':status,'status':status,'reason':access.get('reason')},ap,access)
+            for k, rec in enumerate(arr(access.get('records'))):
+                add('Программы доступа',f'Запись {k+1}',{'value':rec,'status':obj(rec).get('status') or status},f'{ap}/records/{k}',{'source':access.get('source'),'record':rec})
         next_action=obj(p.get('next_action'))
         add('Решение','Следующее действие',{'value':next_action.get('action') or 'Проверить первый недостающий вход и его применимость к когорте','status':'preliminary','reason':next_action.get('basis')},root+'/preliminary_potential/next_action/action',next_action)
         for j, change in enumerate(arr(next_action.get('changes_if')) or ['Подтверждение клинической пользы и когорты','Доступ и цена нетто РФ','Территориальные права и реализуемость']):
