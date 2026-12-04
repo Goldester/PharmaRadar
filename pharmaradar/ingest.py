@@ -42,7 +42,7 @@ PLAN = {
     "grls": (
         "probe import",
         None,
-        "XLSX с листом «Действующий» и именованными колонками. Укажи дату официальной выгрузки.",
+        "XLSX с листом «Действующий» или официальный ZIP из четырёх статусных XLSX. Укажи дату выгрузки.",
     ),
     "clinicaltrials": (
         "probe",
@@ -438,9 +438,19 @@ def ingest_file(store, source, path, job, stamp, origin):
     if source == "grls":
         if not stamp:
             raise Problem("Укажи дату выгрузки ГРЛС.")
+        if Day.fromisoformat(stamp) > Day.today():
+            raise Problem("Дата выгрузки ГРЛС не может быть в будущем.")
         if sha=="eb38a34fda499636a1c40c24ee74e406743be6e9203358e4ba352378aa1ccc65" and stamp!="2026-11-26":
             raise Problem("Эта выгрузка ГРЛС датирована 26.11.2026.")
-        return publish(store, source, grls_rows(path, job), job, meta, mode="replace")
+        from .grls_archive import archive_rows, STATUS
+        with ZipFile(path) as z:
+            is_workbook = "[Content_Types].xml" in z.namelist()
+        if is_workbook:
+            meta["grls_scope"] = "active_sheet_only"
+            return publish(store, source, grls_rows(path, job), job, meta, mode="replace")
+        meta["grls_scope"] = "four_status_archive"
+        meta["grls_statuses"] = list(STATUS.values())
+        return publish(store, source, archive_rows(path, stamp), job, meta, mode="replace")
     if source == "guideline_metadata":
         return guideline_index(store, job, path)
     if source == "ncit":
