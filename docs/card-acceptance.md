@@ -1,21 +1,34 @@
 # Agent B — card and acceptance (RC3)
 
-Base: 61302632c9a8382a1c9d62ddb8bf2d13808d2055. RC2 reviewed at 8709b07aa1c1277e0da95582cdc6a701e3254eb1; Desktop PR18 head 90a05ded26652ea8571d8da62a97c87a93d98cc2.
+Base RC3: 61302632c9a8382a1c9d62ddb8bf2d13808d2055. RC2 reviewed at 8709b07aa1c1277e0da95582cdc6a701e3254eb1; Desktop PR18 head 90a05ded26652ea8571d8da62a97c87a93d98cc2.
 
-## Scope and verified results
+## Implemented
 
-- Common projection for preliminary commercial card and XLSX; six stages, scenario groups, registration/access status, explicit unknowns and preliminary next action. Sources, dates, units, paths and contexts retained; no promotion of preliminary values to finance.
-- Four Python unit tests ran successfully in a separate local prototype (two synthetic Russian INNs; exact row parity; scope/ambiguity; comparator; formula injection). No live clinical or registration claim follows from synthetic fixtures.
-- Browser fixture smoke test added, not executed. Actual application build and live end-to-end acceptance remain pending. Existing static assets not rebuilt.
-- Local container cannot clone the private GitHub repository. Changes transferred via repository connector to an isolated feature branch, with RC3 source anchors checked. No main changes or manual Actions dispatch.
+- Common card projection and XLSX, six stages, scenario groups, distinct comparator positioning, cohort ranges without invented midpoint, historical programme-specific funnels, source status/date/links, and decision/next action/change conditions.
+- Actual RC3 GRLS snapshot_parsed is distinguished from exact match / absence in checked snapshot; original source status is retained. Not installed and unavailable are not negative registration evidence. Access inclusion is not funded share. No preliminary value is copied into approved finance.
+- XLSX uses literal strings, a separate numbered overflow sheet for fields beyond Excel's UTF-16 cell limit, and ranking provenance for batch items. Do not interpret a reference to the overflow sheet as a missing value.
+- Two review forms record explicit human decisions via POST /api/v1/review-approval: reviewer, date, rationale, identity evidence locator and three checks; then commercial assumptions confirmation. Actual existing backend digest functions are called, redoing identity clears commercial approval, stale identity rejects the second gate. Existing finance validation stays authoritative. Recording a review is not successful finance validation.
+- One-click ranking Top-N via POST /api/v1/commercial-batch. Server selects all matching ranks <= N (1–100), not just one page, and checks score date/model hash. One queued job processes individual stable IDs, retains each status/error/result and ranking provenance; failures do not discard other results. Explicit external-source consent, default offline. Individual JSON, card and XLSX available; the selected indication can prepare the normal review package. Ranking scores are not finance probabilities.
 
-## Acceptance checklist
+## Verified locally
 
-1. Build web assets and run existing tests; do not hand-edit bundled assets. Verify actual funnel scope, source receipts, date and status vocabulary with backend/source streams. Registration and access records are currently displayed as structured raw context; improve human-readable fields. Large provenance cells must fail explicitly rather than silently truncate; add a split provenance sheet if necessary.
-2. Live: enter only ралинепаг, then дупилумаб. Test empty/seeded caches separately, explicit network consent. Record job ID, resolved name, NCT, indication, source/date/status, deferred indications, first failure. Ralinepag expected candidate CHEMBL3301604 and PAH from old test; dupilumab atopic dermatitis. Do not force an anchor or treat source error as absence.
-3. Real fixture end-to-end: stub source client, not just browser routes; use actual jobs API, render card, click download, read XLSX, compare numbers/nulls/zero, units, status, dates, sources, paths, contexts, all scenario groups, multiple indications and stale jobs. No formula cells. Existing browser test only asserts card/link.
-4. Gate 1: reviewer, date YYYY-MM-DD, rationale, evidence locator, explicit molecule/intervention/indication checks. Server identity_sha256 must be stored in candidate.identity_review.approved_evidence_sha256. Gate 2: only after gate 1, independent reviewer/date/rationale and evidence/assumption review, fresh candidate_sha256 stored in candidate.review.approved_input_sha256. Editing reviewed inputs invalidates applicable gates; server build_dossier remains authoritative. Pending, one gate only, stale digest and invalid inputs must be rejected. The form is not implemented in this branch.
-5. Decision block: explicit first blocker, next action and evidence that can change the decision. Present block is basic diagnostic; no automatic recommendation from model rank.
-6. Top-N integration point: web/src/lists.tsx ranking -> existing one-molecule entry in web/src/dossier.tsx -> web/src/commerce.tsx draft.submit. Proposed commercial_batch operation requires selected stable IDs, actual rank/model/snapshot, network consent, per-row result/error/status, bounded queue/cancel, deduplication and selection across pages. Test 3/5/10 and >50, partial success and retry failed only. Not implemented.
+13/13 isolated Python tests passed: seven card/XLSX tests, three review tests, three batch tests. Tested card projection, review approval and batch modules and test files were copied from connector-visible code and matched to remote Git blob hashes. Local harness used the exact digest functions extracted from RC3 dossier.py and the Cancelled class, not a full RC3 import. No live clinical/regulatory calls. Test MNN labels, NCT identifiers, amounts and sources are synthetic. No old restricted indexes copied.
 
-No old restricted indexes copied. Test NCTs, sources and values are invented. No financial estimates may be inferred from them.
+## First outstanding step
+
+A full private-repository checkout and dependency installation are unavailable in the local container. Run the real application suite on a clean branch checkout with Python 3.12 and web dependencies. Rebuild browser assets (do not hand-edit checked-in bundles). No manual Actions dispatched. New HTTP integration tests (actual API/queue with mocked source responses) and Playwright fixture smoke test are present but not run here.
+
+Suggested commands from repository root, after installing the supported environment:
+- python -m unittest discover -s workspace_tests -p 'test_b_*.py' -v
+- cd web && npm ci && npm run build && npm run e2e
+
+## Remaining acceptance
+
+1. Run existing regression suite and new HTTP/Playwright tests. Full browser test must download XLSX and compare actual numbers/nulls/zero, units, status, dates, links, paths, contexts, all scenario groups and multiple indications. Reassemble overflow chunks by row/column/part before parity comparison. Existing Playwright fixture only checks card and export link; HTTP integration downloads and reads XLSX with mocked sources.
+2. Live: enter only ралинепаг, then дупилумаб. Check empty/seeded caches separately; require explicit network consent. Record job ID, resolved name, NCT, indication, source/date/status, deferred indications and first failure. Expected ralinepag candidate CHEMBL3301604 and PAH from old test; dupilumab atopic dermatitis. Do not force anchor or treat errors as absence.
+3. Check actual human-readable status, programme cohort/age restrictions, registration dates and source receipts with the current source adapter. Structured context is retained but further field-by-field UX improvements may be required.
+4. Run review form UI and verify server rejects incomplete assumptions, pending, one gate only, stale hashes, invalid data. The financial assumptions editor remains JSON; the two confirmation forms are not a complete financial-input form. Existing server financial gates remain unchanged.
+5. Run real batch Top 3/5/10 and >50 in a seeded local ranking. Check selected filters, model snapshot, cancellation, incomplete sources and partial failures. Current implementation is capped at 100 and retains completed results in the job queue; retry-failed-only and durable persistence/resume across app restarts are not implemented. A cancelled batch does not publish a complete result.
+6. Verify decision action/changes with evidence, not ranking score. No automatic licensing or financial recommendation.
+
+No main changes, no merge. All additions require application build and live acceptance before release.
