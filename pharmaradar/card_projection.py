@@ -38,6 +38,8 @@ def metadata(x):
                 links.append(v)
             if ('date' in key or key in ('as_of','checked_at','retrieved_at','observed_on','edition','guideline_edition','effective_raw','period','status_as_of','imported_at')):
                 dates.append(key+': '+v)
+        elif type(v) is int and key in ('year','observation_years','publication_year','period'):
+            dates.append(key+': '+str(v))
     walk(x)
     return '\n'.join(dict.fromkeys(dates)), '\n'.join(dict.fromkeys(links))
 
@@ -160,12 +162,21 @@ def project(dossier, ranking_context=None):
             for key,title in (('reference_observations','Публикации — справочная эпидемиология'),
                               ('official_statistics','Официальная статистика — справочный контекст')):
                 for j,obs in enumerate(arr(cohort.get(key))):
-                    add(title,'Наблюдение '+str(j+1),{'value':obs,'status':'reference_only'},fp+'/cohort_estimate/'+key+'/'+str(j),obs)
+                    obs=obj(obs)
+                    safe=obs.get('usable_in_financial_model') is False
+                    add(title,obs.get('metric') or 'Наблюдение '+str(j+1),
+                        {'value':obs.get('value') if safe else None,'unit':obs.get('unit'),
+                         'status':('missing_in_source' if obs.get('value') is None else 'reference_only') if safe else 'needs_review',
+                         'reason':'Справочная популяция, не подходящая когорта для расчёта.'},
+                        fp+'/cohort_estimate/'+key+'/'+str(j),obs)
         research=obj(row.get('cohort_discovery'))
         if research:
             add('Поиск публикаций','Статус',{'value':research.get('status'),'status':'context_only'},root+'/cohort_discovery/status',research)
             for j,obs in enumerate(arr(research.get('candidates'))):
-                add('Поиск публикаций','Кандидат — не вход модели',{'value':obs,'status':'candidate'},root+'/cohort_discovery/candidates/'+str(j),obs)
+                obs=obj(obs)
+                add('Поиск публикаций','Кандидат — не вход модели',{'value':obs.get('raw_value') if obs.get('usable_in_financial_model') is False else None,
+                    'unit':obs.get('unit_hint'),'status':'needs_manual_review',
+                    'reason':'Число из поиска не подтверждает территорию, период, когорту или пригодность для расчёта.'},root+'/cohort_discovery/candidates/'+str(j),obs)
         ru=obj(dossier.get('desktop_ru_evidence'))
         registration=obj(ru.get('registration')); access=obj(ru.get('access') or dossier.get('access'))
         candidates=[(j,obj(m)) for j,m in enumerate(arr(dossier.get('russian_market_evidence'))) if obj(m).get('role')=='target']
