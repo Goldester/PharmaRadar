@@ -310,6 +310,12 @@ def render_molecule(result):
                     out.append(table(["Численный кандидат (не финансовый параметр)", "Значение", "Единица", "Числитель", "Знаменатель", "Локатор", "Источник"], [
                         (x["metric_hint"], x["raw_value"], x["unit_hint"], x["numerator_candidate"], x["denominator_candidate"], x["locator"], x["source"])
                         for x in research.get("candidates", [])]))
+                if cohort.get("official_statistics"):
+                    out.append("<p>Официальная статистика · справочно, не численность пригодной когорты</p>")
+                    out.append(table(["Группа / коды", "Год", "Территория", "Показатель", "Значение", "Единица", "Охват", "Источник"], [
+                        (x["disease"]+"; "+", ".join(x["codes"]), x["year"], x["geography"], x["metric"],
+                         x["value"], x["unit"], x["match_scope"], x["source"])
+                        for x in cohort["official_statistics"]]))
                 if cohort.get("reference_observations"):
                     out.append("<p>Справочные наблюдения (не национальная или подходящая когорта)</p>")
                     out.append(table(["Исход", "Значение", "Единица", "95% ДИ", "Территория / когорта", "Период", "Знаменатель", "Источник", "Ограничения"], [
