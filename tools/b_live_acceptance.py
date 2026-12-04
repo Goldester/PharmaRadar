@@ -108,12 +108,12 @@ def parity(xlsx, projection):
         book.close()
 
 
-def run(site,out,timeout):
+def run(site,out,timeout,names=NAMES):
     if not re.fullmatch(r"http://(?:127\.0\.0\.1|localhost):[0-9]{1,5}",site):
         raise ValueError("Use the exact local app address (loopback only).")
     out.mkdir(parents=True,exist_ok=False)
     report={"checked_at":datetime.now(timezone.utc).isoformat(),"initial_profile":get(site,"status"),"items":[]}
-    for i,name in enumerate(NAMES,1):
+    for i,name in enumerate(names,1):
         item={"query":name,"status":"not_run"}
         try:
             # Do not send an international name, selected disease or NCT.
@@ -151,5 +151,6 @@ if __name__=="__main__":
     parser.add_argument("out",type=Path)
     parser.add_argument("--live",action="store_true",required=True,help="Explicit consent to the application's external requests")
     parser.add_argument("--timeout",type=int,default=1200)
+    parser.add_argument("--name", action="append", help="Arbitrary INN; repeat for multiple independent queries")
     args=parser.parse_args()
-    run(args.site,args.out,args.timeout)
+    run(args.site,args.out,args.timeout,args.name or NAMES)
