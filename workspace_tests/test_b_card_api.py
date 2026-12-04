@@ -7,7 +7,7 @@ from time import monotonic, sleep
 from unittest.mock import patch
 import unittest
 
-from fastapi.testclient import TestClient
+from workspace_tests.b_http_client import TestClient
 from openpyxl import load_workbook
 from pharmaradar import catalog
 from pharmaradar.api import create_app
