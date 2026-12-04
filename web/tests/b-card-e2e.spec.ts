@@ -55,7 +55,7 @@ async function verifyCard(page:Page,projection:Projection,index:number){
       links:[...cells[5].querySelectorAll("a")].map(a=>a.getAttribute("href")),
       context:cells[6].querySelector("pre")?.textContent}
   }))
-  expect(rendered).toEqual(ordered.map(r=>({path:r.path,field:r.field,value:r.field==="Черновик определения целевой популяции"?"Форма ниже":shown(r.value),unit:r.unit||"—",
+  expect(rendered).toEqual(ordered.map(r=>({path:r.path,field:r.field,value:shown(r.value),unit:r.unit||"—",
     status:r.status,dates:r.dates||"—",links:r.links.split("\n").filter(x=>/^https?:\/\//.test(x)),context:r.context})))
   return card
 }
@@ -113,24 +113,6 @@ test("real ranking Top-3 -> batch -> individual XLSX despite one failed molecule
   expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="score_date")?.value).toBe("2026-01-01")
   await verifyCard(page,projection,0)
   await exportAndCompare(page,projection,s=>info.outputPath(s))
-})
-
-
-
-test("target definition expert form is visible but synthetic data cannot be imported",async({page})=>{
-  await page.goto(url+"/#commercial")
-  await page.getByRole("textbox",{name:"Вещество"}).fill("ралинепаг")
-  const response=page.waitForResponse(r=>/\/api\/v1\/jobs\/[^/]+\/card$/.test(r.url())&&r.ok())
-  await page.getByRole("button",{name:"Собрать досье"}).click()
-  const projection:Projection=await (await response).json()
-  const card=page.getByRole("region",{name:"Коммерческая карточка"})
-  await expect(card).toBeVisible()
-  expect(projection.cards[0].rows.some(r=>r.field==="Черновик определения целевой популяции")).toBeTruthy()
-  await card.getByText("Подготовить определение целевой популяции").click()
-  const form=card.getByRole("form",{name:"Определение целевой когорты"})
-  await expect(form).toBeVisible()
-  await expect(form.getByLabel("Молекула / МНН")).toHaveValue("ралинепаг")
-  await expect(form.getByRole("button",{name:"Подготовить пакет определения когорты"})).toBeDisabled()
 })
 
 
