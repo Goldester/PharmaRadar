@@ -408,7 +408,7 @@ def read_index(store):
 
 def cache_version(store):
     has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
-    return "official-asia-v4:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    return "official-asia-v5:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
 
 
 def population_context(store, net, selected):
