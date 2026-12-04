@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-test = ["httpx==0.29.0"]
+test = ["httpx==0.29.0", "httpx2==2.17.1"]
 explain = ["catboost==1.2.8", "polars==1.43.2", "numpy==2.2.6", "scikit-learn==1.6.1", "pyarrow==19.0.1", "pandas==2.3.3"]
 
 [project.scripts]

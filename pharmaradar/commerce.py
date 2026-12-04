@@ -915,7 +915,10 @@ def interface_contract(row, result):
         next_action=("repair_clinical_evidence" if row.get("error") else
                      "resolve_" + blocker if blocker else "prepare_review"),
         source_date_note="Use each source observation date or stated period; missing dates stay unknown.",
-        reconsider_if=(potential.get("next_action") or {}).get("changes_if", []),
+        reconsider_if=(potential.get("next_action") or {}).get("changes_if") or (
+            ["Подтверждение точного показания и клинических критериев по первичному источнику",
+             "Подтверждённая численность пригодной когорты и независимая проверка регистрационных/доступных статусов РФ"]
+            if row.get("evidence_basis") == "label_topic_only" else []),
         review_gates=dict(identity="pending", commercial="pending"),
         usable_in_financial_model=False,
     )
