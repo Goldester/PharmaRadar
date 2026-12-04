@@ -338,6 +338,7 @@ def extract_pages(pages,doc,lex,receipt):
     stats=dict(pages_with_treatment=len(blocks),grade_anchors=0,explicit_blocks=0,matched_blocks=0,unmatched_blocks=0,modality_blocks=0,unclassified_blocks=0,class_blocks=0,class_directives=0)
     rows=[]
     if not text: return rows,stats
+    from radar.ru_directive_scope import assess as assess_scope
     starts=recommendation_starts(text,lex)
     seen=set()
     previous_grade_end=0
@@ -366,11 +367,12 @@ def extract_pages(pages,doc,lex,receipt):
         elif methods: stats["modality_blocks"]+=1
         else: stats["unclassified_blocks"]+=1
         p1,section=locations[bisect_right(offsets,start)-1]
-        p2,_=locations[bisect_right(offsets,grade.end()-1)-1]
+        p2,grade_section=locations[bisect_right(offsets,grade.end()-1)-1]
         # Never infer an exact date of introduction from one document edition.
         sha=hashlib.sha256(statement.encode()).hexdigest()
-        if sha in seen: continue
-        seen.add(sha)
+        anchor=(sha,section,p1)
+        if anchor in seen: continue
+        seen.add(anchor)
         level=GRADE_MAP[grade[1].upper()]
         names=[m["name_ru"] for m in hit]
         scope=regimen_scope(statement,target,hit) if hit else "named_modality" if methods else "unclassified_treatment_candidate"
@@ -405,14 +407,18 @@ def extract_pages(pages,doc,lex,receipt):
                          disease_match_basis=doc["match_basis"],subtype_applicability="not_established",
                          timing=dict(status="needs_manual_review" if candidate else "already_recommended_in_edition",edition=doc["edition"],exact_date=None,precision=None,interval=None,evidence_doc_ids=[doc["id"]]),
                          registration=None,actual_use=None,grls_name_reference=receipt["grls"]))
+        if grade_section==section and p2-p1<=2:
+            rows[-1]["directive_scope"]=assess_scope(statement,section,doc,receipt,rows[-1]["locator"])
     from radar.ru_class_directives import extract_rows as class_rows
     # Reuse the same validated chapter and source locator, even with empty GRLS.
-    by_hash={r["locator"]["statement_sha256"]:i for i,r in enumerate(rows)}
+    def block_key(r):
+        return (r["locator"]["statement_sha256"],r["section"],r["locator"]["pdf_page"])
+    by_hash={block_key(r):i for i,r in enumerate(rows)}
     classes=class_rows(blocks,doc,receipt,cohort_fields)
     stats["class_blocks"]=len(classes)
     stats["class_directives"]=sum(r["evidence_status"]=="machine_extracted_class" for r in classes)
     for r in classes:
-        i=by_hash.get(r["locator"]["statement_sha256"])
+        i=by_hash.get(block_key(r))
         if i is None:
             rows.append(r)
         elif rows[i]["evidence_status"]=="unclassified_treatment_candidate":
@@ -426,6 +432,8 @@ def extract_pages(pages,doc,lex,receipt):
             rows[i]["class_span_basis"]=r["class_span_basis"]
             rows[i]["class_context_reason"]=r["class_context_reason"]
             rows[i]["redistribution_allowed"]=False
+            if "directive_scope" in r and "directive_scope" not in rows[i]:
+                rows[i]["directive_scope"]=r["directive_scope"]
     return rows,stats
 
 def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
