@@ -27,17 +27,26 @@ def hashes(folder):
             for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
-def run(out):
+def run(out, tracked=False, live=False):
     if sys.version_info[:2] != (3, 12) or os.name != "posix":
         raise RuntimeError("Use Python 3.12 on Linux/macOS for this ZIP acceptance runner.")
     out = out.resolve()
     out.mkdir(parents=True, exist_ok=False)
-    candidate = out / "candidate"
-    stage(candidate)
     built = hashes(ROOT / "web" / "dist")
-    if not built or built != hashes(candidate / "pharmaradar" / "static"):
-        raise RuntimeError("Packaged assets differ from the fresh build.")
-    archive = Path(shutil.make_archive(str(out / "PharmaRadar-B"), "zip", candidate))
+    if not built:
+        raise RuntimeError("Missing fresh client build.")
+    if tracked:
+        if hashes(ROOT / "pharmaradar" / "static") != built:
+            raise RuntimeError("Tracked static assets differ from the fresh build.")
+        archive = out / "PharmaRadar-B.zip"
+        subprocess.run(["git","archive","--format=zip","--output="+str(archive),"HEAD"],
+                       cwd=ROOT,check=True)
+    else:
+        candidate = out / "candidate"
+        stage(candidate)
+        if built != hashes(candidate / "pharmaradar" / "static"):
+            raise RuntimeError("Packaged assets differ from the fresh build.")
+        archive = Path(shutil.make_archive(str(out / "PharmaRadar-B"), "zip", candidate))
     extracted = out / "unpacked"
     shutil.unpack_archive(archive, extracted)
     if hashes(extracted / "pharmaradar" / "static") != built or (extracted / "web" / "dist").exists():
@@ -47,7 +56,8 @@ def run(out):
     tracked = hashes(ROOT / "pharmaradar" / "static")
     receipt = {"zip_sha256":hashlib.sha256(archive.read_bytes()).hexdigest(),
                "assets":built, "tracked_static_matches_build":tracked == built,
-               "readme_launch":"not_run","browser":"not_run"}
+               "archive_mode":"tracked_git_archive" if tracked else "data_free_export",
+               "readme_launch":"not_run","browser":"not_run","live":"not_run"}
     report = out / "receipt.json"
 
     def save():
@@ -98,6 +108,18 @@ def run(out):
             save()
             if result.returncode:
                 raise SystemExit(result.returncode)
+            if live:
+                # Separate opt-in phase on the actual clean README process.
+                # Raw dossier files stay on the ephemeral runner, not in artifacts.
+                live_out=out/"live-local"
+                subprocess.run([str(extracted/".venv/bin/python"),str(ROOT/"tools/b_live_acceptance.py"),
+                                site,str(live_out),"--live","--timeout","420"],cwd=extracted,env=env,check=True)
+                report_data=json.loads((live_out/"report.json").read_text(encoding="utf8"))
+                receipt["live"]="attempted"
+                save()
+                for item in report_data["items"]:
+                    summary={k:item.get(k) for k in ("query","job_id","status","dossier_status","identity_status","clinical_search_terms","first_blocker","indications","access_status","xlsx_rows","error")}
+                    print("LIVE_ACCEPTANCE "+json.dumps(summary,ensure_ascii=False,allow_nan=False),flush=True)
         finally:
             if proc.poll() is None:
                 os.killpg(proc.pid,signal.SIGTERM)
@@ -111,4 +133,7 @@ def run(out):
 if __name__ == "__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("out",type=Path)
-    run(parser.parse_args().out)
+    parser.add_argument("--tracked",action="store_true",help="Verify git archive HEAD, not a rebuilt export")
+    parser.add_argument("--live",action="store_true",help="After synthetic checks, opt in to live public source queries")
+    args=parser.parse_args()
+    run(args.out,args.tracked,args.live)
