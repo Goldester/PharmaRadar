@@ -350,15 +350,17 @@ def build_dossier(payload):
     sku = None
     if integration.get("price_basis") == "per_sku_pack":
         from .sku_finance import annual_rows, attach
-        if integration.get("currency") != "RUB" or integration.get("treatment_unit") != "full_treatment_course":
-            raise ValueError("SKU mode requires explicit RUB and full_treatment_course")
+        sku_config = payload.get("sku_finance")
+        exposure_basis = sku_config.get("exposure_basis") if isinstance(sku_config, dict) else None
+        required_unit = {"full_treatment_courses": "full_treatment_course", "active_patient_months": "active_patient_month"}.get(exposure_basis)
+        if integration.get("currency") != "RUB" or required_unit is None or integration.get("treatment_unit") != required_unit:
+            raise ValueError("SKU mode requires explicit RUB and matching course or active-month treatment unit")
         if any((forecast_inputs.get(k) or {}).get("value") is not None for k in (
                 "units_per_month", "net_price_per_unit", "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost")):
             raise ValueError("SKU mode forbids duplicate scalar economics; royalty and fixed cash flows must be explicit ledger rows")
         reviewed_at = date.fromisoformat(candidate["review"]["reviewed_at"])
         if reviewed_at > date.today():
             raise ValueError("SKU financial approval cannot be future dated")
-        sku_config = payload.get("sku_finance")
         scope = payload.get("commercial_scope")
         if scope is not None and (not isinstance(scope, dict) or scope.get("territory") != "RU"
                 or not isinstance(sku_config, dict) or scope.get("population_id") != sku_config.get("population_id")):
@@ -404,7 +406,7 @@ def build_dossier(payload):
         "cashflow_model": integrated_model,
         "cashflow": cashflow,
         "warnings": [
-            ("SKU mode maps full-course volume to separate net sales, reviewed owned variable costs and, when enabled, paired manufacturing fees; scalar forecast economics remain unused."
+            ("SKU mode maps full-course or reviewed active-month volume to separate net sales, owned variable costs and, when enabled, paired manufacturing fees; scalar forecast economics remain unused."
              if sku is not None else "Only product sales are mapped from the patient forecast, to Izvarino and conditional on launch success."),
             "Patient forecast manufacturing cost, royalty, fixed cost and operating contribution outputs are not mapped to either owner's cash flow.",
             "Manufacturing partner economics require explicit owner-labelled cash-flow rows and contract terms.",
@@ -765,7 +767,7 @@ def build_scenarios(payload):
             if not isinstance(sku_config, dict):
                 raise ValueError("SKU scenario requires a reviewed allocation and terms")
             current += (tuple((key, sku_config.get(key)) for key in (
-                "population_id", "allocation_record", "approved_phase_allocations", "cost_basis", "exposure_basis")),)
+                "population_id", "allocation_record", "approved_phase_allocations", "dispensing_plan", "cost_basis", "exposure_basis")),)
         if signature is not None and current != signature:
             raise ValueError("Scenarios must use the same evidence, route, valuation basis and SKU allocation")
         signature = current

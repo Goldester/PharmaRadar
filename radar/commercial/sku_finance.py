@@ -42,26 +42,35 @@ def annual_rows(config, forecast, candidate, *, as_of):
     """Replay the reviewed allocation; price and cost inputs are independent of reference ceilings."""
     if not isinstance(config, dict) or config.get("schema") != SCHEMA or config.get("scope_confirmed") is not True:
         raise ValueError("Reviewed SKU scope and schema required")
-    record = config.get("allocation_record")
-    if not isinstance(record, dict) or record.get("kind") != "regimen_multi_pack" or record.get("basis") != "single_course":
-        raise ValueError("Only explicit reviewed single-course allocation supported")
-    identity = candidate.get("identity_resolution") or {}
-    names = [candidate.get("label"), identity.get("russian_inn_candidate"), *identity.get("clinical_search_terms", [])]
-    if (key(record.get("inn")) not in {key(n) for n in names if n}
-            or record.get("territory") != "RU" or concept(record.get("indication")) != concept(candidate.get("indication"))
-            or not record.get("population_id") or not isinstance(record.get("criteria"), dict)):
-        raise ValueError("Allocation must match approved identity, indication and defined Russian population")
-    if forecast.get("kind") not in {"acute", "one_time", "prevention"}:
-        raise ValueError("SKU full-course adapter cannot extrapolate chronic/staged treatment months")
-    if config.get("exposure_basis") != "full_treatment_courses" or config.get("course_completion_confirmed") is not True:
-        raise ValueError("Explicit full-course dispensing assumption required")
-    if config.get("population_id") != record["population_id"]:
-        raise ValueError("Forecast population does not match reviewed allocation")
-    allocation = allocate(record, as_of, config.get("reference_anchors") or [])
-    chosen = allocation["allocation"]
-    if config.get("approved_phase_allocations") != chosen["phase_allocations"]:
-        raise ValueError("Replayed phase allocation changed or was not approved")
-    quantities = {p["presentation_id"]:p["whole_packs"] for p in chosen["presentations"] if p["whole_packs"] > 0}
+    from .chronic_sku import BASIS as MONTHLY, volumes
+    monthly = config.get("exposure_basis") == MONTHLY
+    if monthly:
+        ids, monthly_rows, plan = volumes(config, forecast, candidate, as_of)
+        allocation, quantities = None, dict.fromkeys(ids)
+    else:
+        if "dispensing_plan" in config:
+            raise ValueError("Full-course mode cannot ignore a monthly dispensing plan")
+        monthly_rows, plan = None, None
+        record = config.get("allocation_record")
+        if not isinstance(record, dict) or record.get("kind") != "regimen_multi_pack" or record.get("basis") != "single_course":
+            raise ValueError("Only explicit reviewed single-course allocation supported")
+        identity = candidate.get("identity_resolution") or {}
+        names = [candidate.get("label"), identity.get("russian_inn_candidate"), *identity.get("clinical_search_terms", [])]
+        if (key(record.get("inn")) not in {key(n) for n in names if n}
+                or record.get("territory") != "RU" or concept(record.get("indication")) != concept(candidate.get("indication"))
+                or not record.get("population_id") or not isinstance(record.get("criteria"), dict)):
+            raise ValueError("Allocation must match approved identity, indication and defined Russian population")
+        if forecast.get("kind") not in {"acute", "one_time", "prevention"}:
+            raise ValueError("SKU full-course adapter cannot extrapolate chronic/staged treatment months")
+        if config.get("exposure_basis") != "full_treatment_courses" or config.get("course_completion_confirmed") is not True:
+            raise ValueError("Explicit full-course dispensing assumption required")
+        if config.get("population_id") != record["population_id"]:
+            raise ValueError("Forecast population does not match reviewed allocation")
+        allocation = allocate(record, as_of, config.get("reference_anchors") or [])
+        chosen = allocation["allocation"]
+        if config.get("approved_phase_allocations") != chosen["phase_allocations"]:
+            raise ValueError("Replayed phase allocation changed or was not approved")
+        quantities = {p["presentation_id"]:p["whole_packs"] for p in chosen["presentations"] if p["whole_packs"] > 0}
     terms = config.get("annual_terms")
     schedule = forecast.get("annual_schedule")
     if not isinstance(schedule, list) or not schedule or not isinstance(terms, list) or len(terms) != len(schedule):
@@ -84,7 +93,8 @@ def annual_rows(config, forecast, candidate, *, as_of):
             data = t.get("presentations")
             if not isinstance(data,dict) or set(data) != set(quantities):
                 raise ValueError("Terms must cover exactly the consumed presentation IDs")
-            courses = y.get("treatment_courses")
+            monthly_row = monthly_rows[i] if monthly else None
+            courses = None if monthly else y.get("treatment_courses")
             if courses is not None and (isinstance(courses,bool) or not isinstance(courses,(int,float)) or not isfinite(courses) or courses < 0):
                 raise ValueError("Invalid forecast course volume")
             courses = Decimal(str(courses)) if courses is not None else None
@@ -105,7 +115,7 @@ def annual_rows(config, forecast, candidate, *, as_of):
                     if any(k in term for k in partner_fields):
                         raise ValueError("External cost mode cannot silently ignore contract terms")
                     cost = amount(term.get("variable_cost_per_pack"), "RUB_per_pack_external_variable_cogs", as_of)
-                units = courses*packs if courses is not None else None
+                units = monthly_row["pack_volumes"][ident] if monthly else courses*packs if courses is not None else None
                 def multiply(v):
                     return units*v if units is not None and v is not None else None
                 revenue = multiply(price)
@@ -121,6 +131,8 @@ def annual_rows(config, forecast, candidate, *, as_of):
                     revenue=numeric(revenue), variable_cogs=numeric(cogs),
                     contribution=numeric(revenue-cogs-fee_total) if all(v is not None for v in (revenue,cogs,fee_total)) else None,
                     economic_evidence=deepcopy(term)))
+                if monthly:
+                    rows[-1].update(dispensing_basis=MONTHLY, dispensing_trace=monthly_row["age_band_exposures"])
                 if contract:
                     rows[-1].update(manufacturing_fee=numeric(fee_total), partner_variable_cogs=numeric(partner_cogs),
                         partner_contribution=numeric(fee_total-partner_cogs) if fee_total is not None and partner_cogs is not None else None)
@@ -128,13 +140,16 @@ def annual_rows(config, forecast, candidate, *, as_of):
                 return sum(r[field] for r in rows) if all(r[field] is not None for r in rows) else None
             result.append(dict(calendar_year=year, treatment_courses=numeric(courses), presentations=rows,
                 revenue=total("revenue"), variable_cogs=total("variable_cogs"), contribution=total("contribution")))
+            if monthly:
+                result[-1].update({k:monthly_row[k] for k in ("patient_months", "treatment_starts", "active_patients_year_end", "age_band_exposures")})
             if contract:
                 result[-1].update(manufacturing_fee=total("manufacturing_fee"), partner_variable_cogs=total("partner_variable_cogs"),
                                   partner_contribution=total("partner_contribution"))
     partial = any(y["contribution"] is None or (contract and y["partner_contribution"] is None) for y in result)
     return dict(schema=SCHEMA, status="partial" if partial else "complete", cost_basis=basis,
-                allocation=allocation, annual_schedule=result, currency="RUB", money_basis=config.get("money_basis"),
-                limitation="Conditional full-course sales and explicit variable costs; no automatic fixed costs, tax, or net price from ceilings.")
+                allocation=allocation, dispensing_plan=plan, exposure_basis=config["exposure_basis"],
+                annual_schedule=result, currency="RUB", money_basis=config.get("money_basis"),
+                limitation="Conditional course or reviewed active-month sales and explicit variable costs; no automatic fixed costs, tax, or net price from ceilings.")
 
 
 def attach(model, sku, launch_id):
@@ -175,8 +190,9 @@ def attach(model, sku, launch_id):
                 value = r[field]
                 # Demand is a conditional forecast, never a verified actual sale.
                 trace = dict(presentation_id=r["presentation_id"], packs_per_course=r["packs_per_course"],
-                             forecast_packs=r["forecast_packs"], evidence=r["economic_evidence"])
-                a = dict(value=value,status="scenario",assumption="Reviewed conditional forecast of full courses multiplied by exact SKU packs and independent unit economics",input_trace=trace) if value is not None else dict(value=None,status="missing",missing_reason="SKU volume or unit economics unresolved",input_trace=trace)
+                             forecast_packs=r["forecast_packs"], evidence=r["economic_evidence"],
+                             exposure_basis=sku.get("exposure_basis"), dispensing_trace=r.get("dispensing_trace"))
+                a = dict(value=value,status="scenario",assumption="Reviewed conditional course or active-month SKU volume multiplied by independent unit economics",input_trace=trace) if value is not None else dict(value=None,status="missing",missing_reason="SKU volume or unit economics unresolved",input_trace=trace)
                 generated.append(dict(id=f"sku_{year}_{i}_{owner}_{field}",owner=owner,category=category,year=year,direction=direction,
                                       amount=a,currency=sku["currency"],conditional_on=dict(event_id=launch_id,outcome="success"),
                                       internal_transfer=transaction is not None,transaction_id=transaction))
