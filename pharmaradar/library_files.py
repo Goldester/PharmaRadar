@@ -158,6 +158,14 @@ def import_data(store, source, path, stamp, doc, job):
         return save("access_index", "Круг добра · перечни " + data["observed_on"], "access")
     if source == "europe_pmc" and raw.lstrip().startswith(b"{"):
         data = json.loads(raw)
+        from radar.commercial import cohort_reference
+        if isinstance(data, dict) and data.get("schema") == cohort_reference.SCHEMA:
+            try:
+                rows, _ = cohort_reference.parse(raw)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise Problem("Некорректные справочные наблюдения когорт: " + str(exc)) from None
+            return save("cohort_reference", "Справочные наблюдения когорт", "cohort-reference",
+                        reference_count=len(rows))
         reviewed = pinned(raw, "cohorts")
         if not reviewed and (
             data.get("schema") != cohort_evidence.SCHEMA or not isinstance(data.get("records"), list)
