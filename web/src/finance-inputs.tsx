@@ -81,7 +81,7 @@ function SourceReview({field,label,value,candidates,change}:{field:string;label:
   const checks:Option[]=[["source_checked","Источник проверен"],["cohort_match","Соответствие целевой когорте подтверждено"],...(["existing_eligible","new_eligible_annual"].includes(field)?[["direct_eligible_count","Прямое число подходящих пациентов"] as Option]:[]),...(field==="new_eligible_annual"?[["annual_period","Годовой поток подтверждён"] as Option]:[])]
   const edit=(key:string,v:unknown)=>change({...r,[key]:v})
   return <details open><summary>{label} · проверка публикации</summary>
-    <Choice label={label+" · кандидат источника"} value={r.candidate_id} options={matching.map(x=>[string(x.id),string(x.raw_value)+" · "+string(x.id)])} change={v=>edit("candidate_id",v)}/>
+    <Choice label={label+" · кандидат источника"} value={r.candidate_id} options={matching.map(x=>[string(x.id),string(x.raw_value)+" · "+string(x.id)])} change={v=>change({candidate_id:v})}/>
     {selected&&<div className="notice"><div>{string(selected.raw_value)}</div><p>{string(selected.quote)}</p><p>{string(selected.url)}</p></div>}
     <p className="caption">Число из публикации определяет сервер после проверки всех признаков; ручное числовое значение здесь не вводится.</p>
     {reviewText.map(([key,title])=><TextField key={key} label={label+" · "+title} value={r[key]} kind={key==="reviewed_at"?"date":"text"} change={v=>edit(key,v)}/>)}
@@ -89,9 +89,10 @@ function SourceReview({field,label,value,candidates,change}:{field:string;label:
     {checks.map(([key,title])=><label key={key} className="row my-2"><input type="checkbox" checked={r[key]===true} onChange={e=>edit(key,e.target.checked)}/>{title}</label>)}
   </details>
 }
-function validateReview(field:string,value:unknown){
+function validateReview(field:string,value:unknown,candidates:Obj[]){
   const r=record(value)
   if(!string(r.candidate_id)||reviewText.some(([key])=>!string(r[key]).trim())||r.source_checked!==true||r.cohort_match!==true)throw Error(field+": завершите проверку публикации или удалите решение.")
+  if(!candidates.some(x=>x.id===r.candidate_id&&x.parameter===literatureParameter[field]&&x.status==="candidate"&&x.usable_in_model===false))throw Error(field+": выбранный кандидат отсутствует или не соответствует показателю.")
   const geo=string(r.geography).toUpperCase()
   if(!/^(?:[A-Z]{2}|WORLD)$/.test(geo)||! /^\d{4}-\d{2}-\d{2}$/.test(string(r.reviewed_at)))throw Error(field+": проверьте географию и дату.")
   if(geo!=="RU"&&!string(r.transfer_rationale).trim())throw Error(field+": требуется основание переноса.")
@@ -102,7 +103,7 @@ function validateReview(field:string,value:unknown){
 }
 function validateEvidence(value:unknown,label:string){
   const e=record(value)
-  if(!Object.keys(e).length)return
+  if(!Object.keys(e).length)throw Error(label+": требуется объект доказательства либо удаление входа.")
   const st=e.status
   if(st==="missing"){
     if(e.value!==null||!string(e.missing_reason).trim())throw Error(label+": укажи причину отсутствия; значение должно быть пустым.")
@@ -157,7 +158,7 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
         if(key in reviews||key in assumptions)throw Error(key+": значение дублирует решение по источнику или сценарий.")
       }
       for(const [key,value] of Object.entries(assumptions)){validateEvidence(value,key);if(record(value).status!=="scenario")throw Error(key+": допущение должно иметь статус scenario.")}
-      for(const [key,value] of Object.entries(reviews))validateReview(key,value)
+      for(const [key,value] of Object.entries(reviews))validateReview(key,value,candidates)
       for(const owner of owners.map(([x])=>x))validateEvidence(at([...m,"discount_rate",owner]),"Дисконтирование "+owner)
       for(const [n,row] of events.entries())validateEvidence(row.conditional_probability,"Событие "+(n+1))
       for(const [n,row] of flows.entries())validateEvidence(row.amount,"Денежный поток "+(n+1))
