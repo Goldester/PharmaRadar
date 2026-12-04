@@ -1,9 +1,12 @@
 """Run bounded metadata-only acceptance against real providers in a new RC3 profile."""
 
+from argparse import ArgumentParser
+from collections import Counter
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
+from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
@@ -31,6 +34,25 @@ def source_states(rows):
             for row in rows]
 
 
+def guideline_details(page):
+    evidence = page.get("guideline_evidence", [])
+    candidates = page.get("guideline_candidates", [])
+    related = page.get("related_document_evidence", [])
+    return dict(
+        **page.get("guideline_coverage", {}),
+        class_rows=dict(evidence=sum(r.get("kind") == "class" for r in evidence),
+                        candidates=sum(r.get("kind") == "class" for r in candidates),
+                        document_only=sum(r.get("kind") == "class" for r in related)),
+        scope_exclusions=Counter((r.get("directive_scope") or {}).get("reason") or r.get("document_scope") or "unspecified"
+                                 for r in related),
+        candidate_reasons=Counter(r.get("class_context_reason") or r.get("evidence_status") or "unspecified"
+                                  for r in candidates),
+        pdf_checks=[dict(edition=(doc.get("locator") or {}).get("code_version"), status=check.get("status"),
+                         reason=check.get("reason"), class_blocks=(check.get("extraction") or {}).get("class_blocks"))
+                    for doc in page.get("documents", []) if (check := doc.get("official_pdf_check"))],
+    )
+
+
 def therapy_summary(result):
     resolution = result.get("resolution", {})
     context = result.get("population_context", {})
@@ -44,6 +66,7 @@ def therapy_summary(result):
                         recommendations=len(p["recommendations"]),
                         label_evidence=len(p.get("therapy_evidence", [])),
                         guideline_evidence=len(p.get("guideline_evidence", [])),
+                        guidelines=guideline_details(p),
                         sources=source_states(p.get("discovery", {}).get("sources", [])))
                    for p in result.get("countries", [])],
         cohort_documents=len(literature.get("documents", [])),
@@ -74,11 +97,24 @@ def report(label, result):
     print(json.dumps({"scenario": label, **result}, ensure_ascii=False), flush=True)
 
 
+def one_attempt(fetch, emit, label):
+    emit(label)
+    return fetch()
+
+
 def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("--guidelines-only", action="store_true", help="Run N18/G40 once each, without network retries.")
+    args = parser.parse_args()
     with TemporaryDirectory(prefix="pharmaradar-sources-") as profile:
         assert all(not (Path(profile) / (name + ".json")).exists()
                    for name in ("therapy_map_index", "ru_access_index", "cohort_publications"))
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
+            if args.guidelines_only:
+                with patch("pharmaradar.network.retry", one_attempt):
+                    for code in ("N18", "G40"):
+                        report(code, therapy_summary(run(client, kind="therapy", query=code, live=True, icd_consent=True)))
+                return
             for query, code in (("N18", "N18"), ("Хроническая болезнь почек", "N18"),
                                 ("G40", "G40"), ("Эпилепсия", "G40")):
                 operation = dict(kind="therapy", query=query, live=True, icd_consent=True)

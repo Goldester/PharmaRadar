@@ -2,6 +2,10 @@ name: Local workspace candidate
 on:
   workflow_dispatch:
     inputs:
+      linux_sources_only:
+        description: Run the source regression once on Linux, with only the relevant browser check
+        type: boolean
+        default: false
       live_sources:
         description: Check real source metadata and the public access lists on a new profile
         type: boolean
@@ -17,7 +21,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, windows-2025, macos-15]
+        os: ${{ fromJSON(inputs.linux_sources_only && '["ubuntu-24.04"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults:
@@ -35,25 +39,48 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          package-manager-cache: false
+          package-manager-cache: ${{ inputs.linux_sources_only || false }}
+          cache: ${{ inputs.linux_sources_only && 'npm' || '' }}
+          cache-dependency-path: web/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
       - name: Build browser assets
         working-directory: web
         run: |
-          npm ci
+          npm ci --prefer-offline
           npm run build
       - name: Verify tracked Web client matches the build
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && !inputs.linux_sources_only
         run: diff -r web/dist pharmaradar/static
       - name: Save rebuilt Web client
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && !inputs.linux_sources_only
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sources-web-${{ github.sha }}
           path: web/dist/
           if-no-files-found: error
+      - name: Capture verified frontend bytes for this branch update
+        if: inputs.linux_sources_only
+        run: |
+          python - <<'PY'
+          from base64 import b64encode
+          from hashlib import sha256
+          from io import BytesIO
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+          root = Path('web/dist')
+          packet = BytesIO()
+          with ZipFile(packet, 'w', ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root))
+          raw = packet.getvalue()
+          data = b64encode(raw).decode('ascii')
+          print('WEB_BUNDLE_SHA256', sha256(raw).hexdigest())
+          for offset in range(0, len(data), 2048):
+              print('WEB_BUNDLE_DATA', data[offset:offset + 2048])
+          PY
       - name: Prepare a new data-free tree
         run: |
           if test -f tools/export_workspace.py; then
@@ -66,7 +93,7 @@ jobs:
             cp -R web/dist/. ../candidate/pharmaradar/static/
           fi
       - name: Scan exported tree for secrets
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !inputs.linux_sources_only
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o scan.tar.gz
@@ -74,6 +101,7 @@ jobs:
           tar xzf scan.tar.gz gitleaks
           ./gitleaks dir --redact=100 --max-archive-depth=3 "$GITHUB_WORKSPACE/../candidate"
       - name: Check API and source adapters in the exported tree
+        if: ${{ !inputs.linux_sources_only }}
         run: |
           cd ../candidate
           python -m venv ../freeze
@@ -87,13 +115,14 @@ jobs:
           python -m unittest discover -s tests
           python -m unittest discover -s workspace_tests
       - name: Check live source coverage
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources && !inputs.linux_sources_only
         timeout-minutes: 15
         run: |
           cd ../candidate
           source ../freeze/bin/activate
           python tools/accept_sources_live.py
       - name: Build and launch standalone executable
+        if: ${{ !inputs.linux_sources_only }}
         run: |
           cd ../candidate
           if test -f ../freeze/Scripts/activate; then
@@ -103,11 +132,11 @@ jobs:
           fi
           python tools/package_workspace.py ../desktop
       - name: Inspect standalone archive for secrets
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !inputs.linux_sources_only
         run: |
           "$RUNNER_TEMP/gitleaks" dir --redact=100 --max-archive-depth=3 ../desktop
       - name: Check optional numeric engine and first-run browser flow
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !inputs.linux_sources_only
         run: |
           source ../freeze/bin/activate
           cd ../candidate
@@ -121,3 +150,32 @@ jobs:
           cd "$GITHUB_WORKSPACE/web"
           npx playwright install --with-deps chromium
           npm run e2e
+      - name: Regress packaged Sources on Linux
+        if: inputs.linux_sources_only
+        run: |
+          cd ../candidate
+          python -m venv ../freeze
+          source ../freeze/bin/activate
+          python -m pip install '.[test,explain]'
+          python -m pip check
+          python -m unittest discover -s tests
+          python -m unittest discover -s workspace_tests
+      - name: Search N18 and G40 once on a clean profile
+        if: inputs.linux_sources_only && inputs.live_sources
+        timeout-minutes: 6
+        run: |
+          cd ../candidate
+          source ../freeze/bin/activate
+          python tools/accept_sources_live.py --guidelines-only
+      - name: Verify guideline and FDA separation in the packaged UI
+        if: inputs.linux_sources_only
+        run: |
+          source ../freeze/bin/activate
+          cd ../candidate
+          export PHARMARADAR_HOME="$RUNNER_TEMP/browser-profile"
+          python -m pharmaradar --port 8643 --no-browser &
+          service=$!
+          trap 'kill "$service"' EXIT
+          cd "$GITHUB_WORKSPACE/web"
+          npx playwright install chromium --only-shell
+          npm run e2e -- -g 'therapy view presents population evidence'

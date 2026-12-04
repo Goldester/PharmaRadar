@@ -1,7 +1,7 @@
 """Build, persist and query the personal therapy map with independent country coverage."""
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from functools import partial
+from functools import cache, partial
 import json
 import re
 from urllib.parse import urlencode
@@ -71,11 +71,11 @@ def reference(store, net):
     return data["en"], data["ru"], info
 
 
-def resolve(store, net, request, index):
+def resolve(store, net, request, index, *, load_reference=None):
     resolved = engine.resolve(request.query, index, selection=request.selection)
     if resolved["status"] != "needs_manual_review":
         return resolved
-    ref = reference(store, net)
+    ref = load_reference() if load_reference is not None else reference(store, net)
     resolved = icd.resolve(
         request.query,
         reference=ref,
@@ -440,7 +440,12 @@ def build(store, request, job):
     version = cache_version(store)
     personal_index = read_index(store)
     index = library.team_index(store)
-    resolution = resolve(store, net, request, index)
+
+    @cache
+    def load_reference():
+        return reference(store, net)
+
+    resolution = resolve(store, net, request, index, load_reference=load_reference)
     s = resolution.get("selected")
     result = engine.build(request.query, index=index, selection=request.selection, discover_missing=False)
     if not s:
@@ -465,7 +470,7 @@ def build(store, request, job):
         pages[country].setdefault("guideline_evidence", []).extend(rows)
     def russian_guidelines():
         from radar.ru_directive_names import NameIndex
-        en, ru, sources = reference(store, net)
+        en, ru, sources = load_reference()
         names = NameIndex(en, ru, sources)
         return guidelines.russian(store, s, net, name_index=names)
 
