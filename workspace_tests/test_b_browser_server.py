@@ -33,6 +33,9 @@ def synthetic_collect(store, op, job):
     if op.query == "M-" + f"{2:032x}":
         raise ValueError("Synthetic source failure")
     name = {"M-" + f"{1:032x}":"ралинепаг", "M-" + f"{3:032x}":"дупилумаб"}.get(op.query,op.query)
+    if name in ("цимелотан","юмифлоксан"):
+        from workspace_tests.test_b_diagnostic_card import incomplete
+        return incomplete(name,name=="цимелотан")
     if name not in CASES:
         raise ValueError("Unknown synthetic input")
     job.progress("Synthetic source result")
