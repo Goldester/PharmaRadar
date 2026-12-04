@@ -1,4 +1,4 @@
-name: RC3 integrated candidate
+name: RC3 integrated acceptance
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -26,100 +26,33 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24'
-      - name: Integrate pinned commits in detached checkout
-        run: python tools/integrate_rc3.py
+      - name: Confirm integrated ancestry
+        run: |
+          git merge-base --is-ancestor 1e90795662060f1e8bfea3fe1e9cded274e9052f HEAD
+          git merge-base --is-ancestor b2d673ad25b5f48f975e1c777dcd9bbfc6991316 HEAD
+          git merge-base --is-ancestor e3ac13e52c32a74051c5df44ee39c539cd28965b HEAD
       - name: Build one combined frontend
         working-directory: web
         run: |
           npm ci
           npm run build
           npx playwright install --with-deps chromium
-      - name: Commit verified candidate static in disposable checkout
-        run: |
-          rm -rf pharmaradar/static
-          cp -a web/dist pharmaradar/static
-          git add -A pharmaradar/static
-          git diff --cached --quiet || git commit -m 'Build combined RC3 frontend'
-          git rev-parse HEAD
       - name: Data-free export, README launch, B acceptance
         run: |
-          python tools/b_acceptance_zip.py "$RUNNER_TEMP/integrated"
+          python tools/b_acceptance_zip.py "$RUNNER_TEMP/integrated" --tracked
       - name: Run full workspace and source regression suites on supported runtime
         run: |
           cd "$RUNNER_TEMP/integrated/unpacked"
           .venv/bin/python -m unittest discover -s workspace_tests -v
           .venv/bin/python -m unittest discover -s tests -v
-      - name: Produce integration patch against branch head
-        if: always()
-        env:
-          START: ${{ github.event.pull_request.head.sha }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/integration-patch"
-          git diff --binary "$START" HEAD -- . > "$RUNNER_TEMP/integration-patch/integration.patch"
-          git rev-parse HEAD > "$RUNNER_TEMP/integration-patch/candidate-sha.txt"
-          git rev-parse HEAD^{tree} > "$RUNNER_TEMP/integration-patch/candidate-tree.txt"
       - name: Upload data-free integrated candidate and receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: integrated-candidate
+          name: integrated-tracked-zip
           path: |
             ${{ runner.temp }}/integrated/PharmaRadar-B.zip
             ${{ runner.temp }}/integrated/receipt.json
             ${{ runner.temp }}/integrated/launch.log
           if-no-files-found: warn
           retention-days: 3
-      - name: Upload source patch (private repository artifact)
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: integration-patch
-          path: ${{ runner.temp }}/integration-patch
-          if-no-files-found: warn
-          retention-days: 3
-  publish-candidate:
-    needs: integrate
-    # One-time, same-repository draft PR only. No user data or network collector.
-    if: github.event.pull_request.number == 4 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/b-integrated-rc3'
-    permissions:
-      contents: write
-      actions: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          fetch-depth: 0
-          persist-credentials: true
-          lfs: false
-          submodules: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
-        with:
-          name: integration-patch
-          path: ${{ runner.temp }}/verified-patch
-      - name: Commit only the tree that passed offline acceptance
-        env:
-          START: ${{ github.event.pull_request.head.sha }}
-        run: |
-          set -euo pipefail
-          branch=refs/heads/codex/b-integrated-rc3
-          test "$(git rev-parse HEAD)" = "$START"
-          test "$(git ls-remote origin "$branch" | cut -f1)" = "$START"
-          sources=1e90795662060f1e8bfea3fe1e9cded274e9052f
-          backend=b2d673ad25b5f48f975e1c777dcd9bbfc6991316
-          if git merge-base --is-ancestor "$sources" "$START" && git merge-base --is-ancestor "$backend" "$START"; then
-            echo "Already integrated; no publication needed"
-            exit 0
-          fi
-          git apply --index --binary "$RUNNER_TEMP/verified-patch/integration.patch"
-          tree=$(git write-tree)
-          test "$tree" = "$(cat "$RUNNER_TEMP/verified-patch/candidate-tree.txt")"
-          git config user.email 'integration@users.noreply.github.com'
-          git config user.name 'RC3 verified integration'
-          commit=$(printf 'Integrate verified RC3 source, backend and card candidate\n\nTested tree: %s\n' "$tree" | git commit-tree "$tree" -p "$START" -p "$sources" -p "$backend")
-          test "$(git ls-remote origin "$branch" | cut -f1)" = "$START"
-          git push origin "$commit:$branch"
-          echo "PUBLISHED_INTEGRATED_SHA $commit"
