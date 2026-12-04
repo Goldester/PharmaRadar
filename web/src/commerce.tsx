@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { PreliminaryCard } from "./preliminary-card"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -170,6 +171,7 @@ function Draft({
                   </p>
                   <Tree value={row.preliminary_potential} />
                 </Fold>
+                <PreliminaryCard id={id} index={index} />
               </>
             )}
             <Evidence label="Все сведения по показанию" value={row} />
