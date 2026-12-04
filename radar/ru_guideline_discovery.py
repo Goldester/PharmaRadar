@@ -149,17 +149,33 @@ def discover_ru(selected,*,loader=load,check=pdf_check):
         for doc in checked:
             checked_pdf=check(doc)
             extracted=checked_pdf.pop("evidence",[])
-            # A directive within a document spanning multiple unrelated ICD families
-            # is not automatically applicable to the queried family. Keep source-level facts.
+            # A multi-family document remains document-level evidence unless the
+            # actual directive contains one explicit exact cohort code, with
+            # checked PDF identity and matching source anchors. Never infer
+            # clinical eligibility from this document-local scope.
             if len(doc.get("matched_code_families",[]))>1:
+                from radar.ru_directive_scope import matches_query
+                scoped=[]
                 for x in extracted:
+                    if matches_query(x,doc,selected,checked_pdf.get("extraction",{})):
+                        x.update(document_scope="multi_family_explicit_cohort_code_machine_review_required",
+                                 document_code_families=doc["matched_code_families"],
+                                 query_scope_code=selected["code"],
+                                 clinical_applicability_verified=False,
+                                 consumer_drug_projection_allowed=False,redistribution_allowed=False)
+                        scoped.append(x)
+                        continue
                     x.update(document_polarity=x.get("polarity"),polarity=None,
                              document_timing=x.get("timing"),timing=dict(status="needs_manual_review",edition=doc["edition"],exact_date=None,precision=None,interval=None),
                              document_scope="multi_family_document_query_applicability_unverified",
                              document_code_families=doc["matched_code_families"],
-                             source_status="needs_manual_review",review_status="needs_manual_review")
+                             source_status="needs_manual_review",review_status="needs_manual_review",
+                             consumer_drug_projection_allowed=False,redistribution_allowed=False)
                     related.append(x)
-                extracted=[]
+                checked_pdf["directive_scope_routing"]={"matched_query_code":len(scoped),
+                    "document_only":len(extracted)-len(scoped),"requested_code":selected["code"],
+                    "clinical_applicability_verified":False}
+                extracted=scoped
             usable=[x for x in extracted if x.get("evidence_status") in ("machine_extracted_directive","machine_extracted_class")]
             methods=[x for x in extracted if x.get("evidence_status")=="machine_extracted_modality"]
             evidence.extend(usable)
