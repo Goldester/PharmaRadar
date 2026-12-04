@@ -373,3 +373,21 @@ test("changing literature candidate discards attestations and never auto-promote
   await panel.getByRole("button",{name:"Отменить правки предпосылок"}).click()
   expect(JSON.parse(await editor.inputValue())).toEqual(packet)
 })
+
+
+for(const [name,blocker] of [["цимелотан","identity"],["юмифлоксан","registry/indication"]] as const){
+  test("no fabricated NCT: diagnostic card and workbook "+name,async({page},info)=>{
+    await page.goto(url+"/#commercial")
+    await page.getByRole("textbox",{name:"Вещество"}).fill(name)
+    const response=page.waitForResponse(r=>/\/api\/v1\/jobs\/[^/]+\/card$/.test(r.url())&&r.ok())
+    await page.getByRole("button",{name:"Собрать досье"}).click()
+    const projection=await (await response).json()
+    expect(projection.diagnostic).toBe(true)
+    expect(projection.cards[0].nct).toBeNull()
+    expect(projection.cards[0].rows.find((r:Row)=>r.field==="Первый блокер").value).toBe(blocker)
+    expect(projection.cards[0].rows.filter((r:Row)=>r.group==="Воронка не построена").map((r:Row)=>r.value)).toEqual(Array(6).fill(null))
+    await verifyCard(page,projection,0)
+    await exportAndCompare(page,projection,s=>info.outputPath(s))
+    await expect(page.getByRole("button",{name:/Подготовить пакет проверки/})).toHaveCount(0)
+  })
+}
