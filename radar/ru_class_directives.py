@@ -150,7 +150,9 @@ def extract_rows(blocks, doc, receipt, cohort_fields):
             continue
         seen.add(digest)
         page, section = locations[bisect_right(offsets,start)-1]
-        last, _ = locations[bisect_right(offsets,grade.end()-1)-1]
+        last, grade_section = locations[bisect_right(offsets,grade.end()-1)-1]
+        if grade_section != section or last-page > 2:
+            continue
         target, candidate = parsed["target"], parsed["candidate"]
         cohort = cohort_fields(statement, doc)
         cohort["individual_drug_applicability_verified"] = False
@@ -165,7 +167,8 @@ def extract_rows(blocks, doc, receipt, cohort_fields):
         status = "needs_manual_review" if candidate else "machine_extracted_needs_clinical_review"
         rows.append(dict(doc_id=doc["id"], country="RU", kind="class", original=target["literal"],
             class_id=target["class_id"], class_kind=target["class_kind"], class_mentions=[target,*parsed["context"]],
-            class_mapping_basis="bounded_lexical_pattern_not_atc", inns=[], drug_mentions=[], regimen_mentions=[],
+            class_mapping_basis="bounded_lexical_pattern_not_atc", class_span_basis="normalized_statement",
+            class_context_reason=parsed["reason"], inns=[], drug_mentions=[], regimen_mentions=[],
             route=None, form=None, line=None, cohort=cohort, polarity=None if candidate else "positive",
             strength=dict(system="RU_UUR_UDD",uur=GRADE_MAP[grade[1].upper()],udd=int(grade[2]) if grade[2] else None),
             statement="Explicit class wording in a graded treatment block; check full source, scope and regimen.",
