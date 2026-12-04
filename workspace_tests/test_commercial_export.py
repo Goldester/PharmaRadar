@@ -86,8 +86,9 @@ class CommercialExportTest(unittest.TestCase):
         self.assertTrue(any(row[2] == "expected_npv" or row[5] == 500 for row in book["Сценарии"].values))
 
     def test_formula_text_is_exported_as_text(self):
-        book = load_workbook(BytesIO(render({"status": "draft", "molecule": "=HYPERLINK(\\"https://evil\\")"})), data_only=True)
-        self.assertEqual(book["Итог"]["B3"].value, "'=HYPERLINK(\\"https://evil\\")")
+        molecule = "=HYPERLINK(" + chr(34) + "https://evil" + chr(34) + ")"
+        book = load_workbook(BytesIO(render({"status": "draft", "molecule": molecule})), data_only=True)
+        self.assertEqual(book["Итог"]["B4"].value, "'" + molecule)
 
     def test_api_download_requires_completed_job(self):
         fixture = preliminary()
