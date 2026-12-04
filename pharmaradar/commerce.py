@@ -287,6 +287,36 @@ def maps(store, condition):
 
 
 
+def russian_regimen_context(store, condition, target, net, *, selection=None):
+    """Read official Russian guideline sources via the shared adapter, without writing therapy maps."""
+    from types import SimpleNamespace
+    from . import guidelines
+    from radar.commercial.ru_regimen_candidates import from_report
+    try:
+        request = SimpleNamespace(query=condition, selection=selection)
+        resolution = therapy.resolve(store, net, request, library_files.team_index(store))
+        selected = resolution.get("selected")
+        if resolution.get("status") != "resolved" or not selected:
+            return dict(status="indication_unresolved", resolution=resolution, schedule_candidates=[], documents=[])
+        selected = dict(selected)
+        selected.setdefault("family_code", selected["code"].split(".")[0])
+        selected.setdefault("family_name_ru", selected.get("name_ru"))
+        report = guidelines.russian(store, selected, net)
+        rows = from_report(report, target)
+        documents = [dict(id=d.get("id"), url=d.get("url"), title=d.get("title"),
+                          edition=d.get("edition"), match_basis=d.get("match_basis"),
+                          check=d.get("official_pdf_check"))
+                     for d in report.get("documents", [])]
+        checked = [d for d in documents if (d.get("check") or {}).get("status") == "found_pdf"]
+        return dict(status="review_required" if rows else "no_fixed_schedule_in_checked_documents" if checked else
+                    "no_readable_document_in_checked_catalog" if documents else "no_catalog_match",
+                    resolution=resolution, schedule_candidates=rows, documents=documents,
+                    sources=(report.get("discovery") or {}).get("sources", []),
+                    coverage="bounded", usable_in_financial_model=False)
+    except (SourceError, OSError, KeyError, TypeError, ValueError) as exc:
+        return dict(status="source_unavailable", error=str(exc)[:180], schedule_candidates=[], documents=[])
+
+
 def augment_alternatives(result, therapy_maps, grls, target_terms, *, max_registration_queries=12):
     """Read the source stream's country maps for any resolved indication.
 
@@ -425,6 +455,8 @@ def run(store, op, job):
             job.progress("Повторная сверка инструкции и упаковки из локальной библиотеки")
             label_evidence = labels.molecule_label_context(store, terms, net, search_remote=True)
             schedules = [s for r in label_evidence["records"] for s in r.get("regimen_candidates", [])]
+            ru = russian_regimen_context(store, op.indication, target, net, selection=op.selection)
+            schedules.extend(ru["schedule_candidates"])
             result = market.market(store, net, grls, target, root / "prices", True)
             packs = pack_candidates(price_anchors(dict(query=target, result=result), "target"))
             return prepare_import(schedules, packs, packet, op.indication)
@@ -621,9 +653,15 @@ def run(store, op, job):
             pass
     from radar.commercial.discovery import market_research
     # Supplemental metadata is separate from the checksummed clinical packet.
+    # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
+    ru_net = Network(store, net.live and op.icd_consent, job)
     def supplement(row):
         job.progress("Рыночные публикации · " + row["indication"])
         row["local_therapy_maps"] = maps(store, row["indication"])
+        row["russian_regimen_context"] = russian_regimen_context(store, row["indication"], target, ru_net,
+            selection=op.selection if op.indication == row["indication"] else None)
+        if net.live and not op.icd_consent:
+            row["russian_regimen_context"]["remote_access"] = "consent_required_local_cache_only"
         search_names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
         try:
             row["market_research"] = market_research(client, row["indication"], search_names)
@@ -631,6 +669,7 @@ def run(store, op, job):
             row["market_research"] = dict(status="invalid_search_scope", error=str(exc), publications=[])
     with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(supplement, result["indication_dossiers"]))
+    net.log.update(ru_net.log)
     result["access"] = access_context(store, target)
     result["label_evidence"] = labels.molecule_label_context(
         store, terms, net, search_remote=True)
@@ -640,11 +679,13 @@ def run(store, op, job):
     schedules = [s for r in result["label_evidence"]["records"] for s in r.get("regimen_candidates", [])]
     for row in result["indication_dossiers"]:
         packs = pack_candidates((row.get("preliminary_potential") or {}).get("price_anchors", []))
+        ru = row["russian_regimen_context"]
+        combined = [*ru["schedule_candidates"], *schedules]
         row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
-            status="review_required" if schedules and any(p["parsed"] and p["role"] == "target" for p in packs) else "partial",
-            schedule_candidates=schedules, pack_candidates=packs, review_operation="regimen-evidence-review",
-            usable_in_financial_model=False,
-            limitation="US schedule candidates are unassigned to indication; independent RU regimen and exact presentation review required.")
+            status="review_required" if combined and any(p["parsed"] and p["role"] == "target" for p in packs) else "partial",
+            schedule_candidates=combined, pack_candidates=packs, review_operation="regimen-evidence-review",
+            russian_guideline_discovery=ru, usable_in_financial_model=False,
+            limitation="RU official directives need currentness and cohort review; US schedules require independent RU evidence; exact presentation review required.")
         row["commercial_contract"] = interface_contract(row, result)
     result["cohort_index"] = bundle(store, root)["published_index"]
     result["sources"] = list(net.log.values())

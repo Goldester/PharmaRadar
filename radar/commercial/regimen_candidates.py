@@ -156,7 +156,18 @@ def prepare_import(schedules, packs, decision, indication, *, as_of=None):
     for k in ("source_checked", "identity_confirmed", "clinical_scope_confirmed", "presentation_verified", "ru_applicability_confirmed", "route_confirmed", "horizon_confirmed"):
         if decision.get(k) is not True:
             raise ValueError("Missing explicit confirmation: " + k)
-    ru = decision.get("ru_regimen_evidence")
+    if s.get("jurisdiction") == "RU":
+        from .ru_regimen_candidates import official
+        loc = s.get("locator") or {}
+        ref = s.get("source") or {}
+        if (decision.get("ru_currentness_confirmed") is not True or not official(s.get("url"))
+                or not official(ref.get("url")) or loc.get("document_sha256") != ref.get("sha256")
+                or len(s.get("active_ingredients") or []) != 1 or key(s["active_ingredients"][0]) != key(p["inn"])):
+            raise ValueError("Russian candidate requires exact ingredient, original PDF receipt and currentness review")
+        ru = dict(status="estimate", source_date=s.get("source_date"), method="Reviewed official Russian guideline directive",
+                  source=dict(ref, locator="PDF " + str(s.get("code_version")) + " page " + str(loc.get("pdf_page")), directive_locator=loc))
+    else:
+        ru = decision.get("ru_regimen_evidence")
     if not evidence(ru, as_of):
         raise ValueError("Independent dated Russian regimen source required")
     reviewer, reviewed_at = text(decision,"reviewer"), text(decision,"reviewed_at")
