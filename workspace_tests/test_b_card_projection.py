@@ -82,4 +82,19 @@ class CardProjectionTests(unittest.TestCase):
         self.assertFalse(any(c.data_type=='f' for sheet in w for row in sheet for c in row))
         w.close()
 
+    def test_molecule_and_fixture_marker_survive_export(self):
+        d=fixture('ралинепаг','x','NCT00000001',[1]*6)
+        d['identity_resolution']={'query':'ралинепаг','status':'unique_source_candidate'}
+        d['test_fixture']=True
+        p=project(d)
+        self.assertEqual(p['molecule'],'ралинепаг');self.assertTrue(p['test_fixture'])
+        rows=p['cards'][0]['rows']
+        self.assertEqual(next(r['value'] for r in rows if r['field']=='Молекула'),'ралинепаг')
+        self.assertEqual(next(r['value'] for r in rows if r['field']=='Исходный запрос'),'ралинепаг')
+        marker=next(r for r in rows if r['status']=='test_fixture')
+        self.assertIn('НЕ ДАННЫЕ РЫНКА',marker['value'])
+        w=load_workbook(BytesIO(workbook(p)))
+        self.assertIn(marker['value'],[v[4] for v in list(w.active.values)[1:]])
+        w.close()
+
 if __name__=='__main__': unittest.main()
