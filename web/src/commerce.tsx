@@ -290,6 +290,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   const [busy, setBusy] = useState(false)
   const [hashes, setHashes] = useState<Obj>()
   const [financeDirty, setFinanceDirty] = useState(false)
+  const [submittedFinance, setSubmittedFinance] = useState<string>()
   const edit = (s: string) => {
     setText(s)
     setFinanceDirty(false)
@@ -336,6 +337,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         setHashes(await response.json())
         return
       }
+      setSubmittedFinance(text)
       finance.submit("Расчёт · " + str(c.label) + " · " + str(c.indication) + " · " + str(c.nct), {
         kind: "finance",
         query: "",
@@ -537,7 +539,9 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 </div>
               </div>
             ))}
-          <Progress state={finance}>{(r) => <FinanceReport r={r} />}</Progress>
+          {finance.job?.status === "done" && (financeDirty || submittedFinance !== text) ? (
+            <p className="notice warn" role="status">Предыдущий расчёт относится к прежним предпосылкам. Примени правки, получи подтверждение и рассчитай заново.</p>
+          ) : <Progress state={finance}>{(r) => <FinanceReport r={r} />}</Progress>}
         </>
       )}
     </section>
