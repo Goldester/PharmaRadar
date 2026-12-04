@@ -6,7 +6,7 @@ from time import monotonic, sleep
 import json
 import unittest
 
-from fastapi.testclient import TestClient
+from workspace_tests.b_http_client import TestClient
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
 
