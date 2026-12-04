@@ -349,6 +349,8 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
     bundle = bundle if bundle is not None else load_bundle(None)
     target, protocol, definition, direct, chains, normalization = normalize(row, target_names, bundle, as_of=as_of)
     indication = target["indication"]
+    from .cohort_reference import matching as matching_references
+    reference_observations = matching_references(bundle.get("reference_records", []), indication, concept)
     # Historical publication is an independent, indexed example; not the general path.
     ad = indication == "atopic dermatitis" and any(key(x) in {"дупилумаб", "dupilumab"} for x in target_names)
     criteria = definition["criteria"] if definition else [
@@ -414,10 +416,11 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             eligible = field(reason="Different demand measure; no conversion to prevalent eligible patients.")
     return {"schema": SCHEMA, "scope": target, "criteria": criteria,
             "criteria_source": definition["source"] if definition else None,
-            "protocol_context": protocol, "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records"}},
+            "protocol_context": protocol, "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records", "reference_records"}},
             "status": "scoped_estimate" if exact else "historical_scenario_available" if hist or publications else "denominator_available_missing_filters" if denominators else "missing_eligible_denominator",
             "eligible_patients": eligible, "demand_estimate": demand,
             "eligible_estimate": exact, "historical_scenarios": hist, "published_cohort_estimates": publications,
+            "reference_observations": reference_observations,
             "denominator_observations": denominators, "clinical_subgroup_estimates": subgroups,
             "reference_fraction_observations": reference_fractions, "clinical_criteria_references": criteria_refs,
             "measurement_coverage_estimates": coverage,
