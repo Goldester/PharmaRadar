@@ -57,7 +57,7 @@ def run(out, tracked=False, live=False):
     receipt = {"zip_sha256":hashlib.sha256(archive.read_bytes()).hexdigest(),
                "assets":built, "tracked_static_matches_build":tracked_assets == built,
                "archive_mode":"tracked_git_archive" if tracked else "data_free_export",
-               "readme_launch":"not_run","browser":"not_run","live":"not_run"}
+               "readme_launch":"not_run","python_tests":"not_run","browser":"not_run","live":"not_run"}
     report = out / "receipt.json"
 
     def save():
@@ -101,6 +101,11 @@ def run(out, tracked=False, live=False):
             env.update(PHARMARADAR_RELEASE_ROOT=str(extracted),
                        PHARMARADAR_ZIP_URL=site,
                        PHARMARADAR_PYTHON=str(extracted/".venv/bin/python"))
+            python_result=subprocess.run([env["PHARMARADAR_PYTHON"],"-m","unittest","discover","-s","workspace_tests","-p","test_b_*.py","-v"],cwd=extracted,env=env)
+            receipt["python_tests"]="passed" if python_result.returncode==0 else "failed"
+            save()
+            if python_result.returncode:
+                raise SystemExit(python_result.returncode)
             # Browser runner stays outside ZIP; application never invokes Node.
             result=subprocess.run(["npm","run","e2e","--","tests/b-card-e2e.spec.ts"],
                                   cwd=ROOT/"web",env=env)
