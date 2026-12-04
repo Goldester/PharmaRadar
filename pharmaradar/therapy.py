@@ -19,6 +19,7 @@ from .network import Client, Network, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
 from radar.oa_guideline_rights import checked_article
+from radar import va_guidelines
 
 INPUTS = [
     *library.COUNTRY,
@@ -151,20 +152,54 @@ def labels(selected, net):
 
 
 def primary(selected, net, full):
-    def xml(pmc):
+    def xml(pmc, pmid):
         if not full:
             raise ValueError("Полные тексты отключены.")
+        if not re.fullmatch(r"PMC\d+", pmc):
+            raise ValueError("Invalid PMCID")
+        from urllib.parse import urlsplit
+
         url = guide.EPMC + pmc + "/fullTextXML"
-        raw, ref = net.read(url, ttl=30 * 86400, load=lambda: (guide.get_xml(pmc)[0], url))
+
+        def validate(raw, meta):
+            final = urlsplit(meta.get("final", url))
+            if final.scheme != "https" or final.netloc != "www.ebi.ac.uk":
+                raise ValueError("Unexpected full-text response host")
+            try:
+                checked_article(raw, pmid)
+            except ParseError as exc:
+                raise ValueError("Invalid article XML") from exc
+
+        raw, ref = net.read(url, validate, ttl=30 * 86400, limit=8_000_000)
         return raw, ref["sha256"], url
 
-    docs, rows, sources = guide.discover_guidelines(selected, partial(loader, net), xml_loader=xml)
+    docs, rows, sources = guide.discover_guidelines(selected, partial(loader, net), checked_xml_loader=xml)
     if not full:
         for doc in docs:
             if doc.get("pmcid"):
                 doc["full_text_status"] = "not_requested"
                 doc.pop("full_text_error", None)
     return dict(documents=docs, guideline_evidence=rows, discovery=dict(sources=sources))
+
+
+def va_catalogue(selected, net):
+    docs, evidence = va_guidelines.checked_facts(selected)
+    receipt = dict(source="VA/DoD official guideline catalogue", query_url=va_guidelines.CATALOG,
+                   scope="Official catalogue titles only; separately checked edition facts are not live extractions")
+
+    def validate(raw, meta):
+        if not va_guidelines.permitted(meta.get("final", va_guidelines.CATALOG)):
+            raise ValueError("Unexpected catalogue host")
+        va_guidelines.catalogue(raw, selected["family_name_en"])
+
+    try:
+        raw, ref = net.read(va_guidelines.CATALOG, validate, ttl=7 * 86400, limit=2_000_000)
+        matched = va_guidelines.catalogue(raw, selected["family_name_en"])
+        docs.extend(matched)
+        receipt.update(status="found" if matched else "not_found_in_checked_search", matched=len(matched), source_receipt=ref)
+    except (OSError, ValueError, KeyError) as exc:
+        receipt.update(status="source_unavailable", reason=type(exc).__name__)
+    return dict(documents=docs, guideline_evidence=evidence, discovery=dict(sources=[receipt]))
 
 
 def regional(country, selected, net, store, full=False):
@@ -350,6 +385,14 @@ def attach(page, store):
         },
         gap_reason=None if good else "Подтверждённых назначений в проверенной части источников нет.",
     )
+    counters = va_guidelines.coverage(page)
+    page["guideline_coverage"] = counters
+    page["guideline_gap_reason"] = (
+        None if counters["indexed_reviewed"]
+        else "Найдены положения источника; клиническая проверка и актуальность не подтверждены."
+        if counters["source_checked"] or counters["machine_extracted"] or counters["modality_evidence"]
+        else "Подтверждённых клинических рекомендаций нет; инструкции и кандидаты не заменяют их."
+    )
     if page["country"] in ("CN", "JP"):
         if not good and any(r.get("reason") == "rights_permission_required" for r in checks):
             page["gap_reason"] = "Ограничение прав на автоматическое использование каталога; доступны разрешённые локальные документы и независимые источники."
@@ -365,7 +408,7 @@ def read_index(store):
 
 def cache_version(store):
     has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
-    return "official-asia-v3:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    return "official-asia-v4:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
 
 
 def population_context(store, net, selected):
@@ -424,6 +467,7 @@ def build(store, request, job):
                 ("US", "openFDA", lambda: labels(s, net)),
                 ("US", "DailyMed", lambda: spl.discover(store, s, net)),
                 ("US", "Рекомендации США", lambda: primary(s, net, request.full_text)),
+                ("US", "Каталог VA/DoD", lambda: va_catalogue(s, net)),
             ]
         )
         jobs.extend(
