@@ -41,14 +41,14 @@ const categories=(owner:string,route:string)=>choices(owner==="manufacturing_par
 const pending={status:"missing",value:null,missing_reason:""}
 type Edit=(path:Path,value:unknown)=>void
 function TextField({label,value,change,kind="text",required=false}:{label:string;value:unknown;change:(v:string)=>void;kind?:string;required?:boolean}){
-  return <label className="choose"><span>{label}</span><input className="input" type={kind} value={string(value)} onChange={e=>change(e.target.value)} required={required}/></label>
+  return <label className="choose"><span>{label}</span><input aria-label={label} className="input" type={kind} value={string(value)} onChange={e=>change(e.target.value)} required={required}/></label>
 }
 function NumberField({label,value,change,min=0,max,step="any",required=false}:{label:string;value:unknown;change:(v:number|null)=>void;min?:number;max?:number;step?:string;required?:boolean}){
-  return <label className="choose"><span>{label}</span><input className="input" type="number" min={min} max={max} step={step} required={required} value={string(value)} onChange={e=>change(e.target.value===""?null:e.target.valueAsNumber)}/></label>
+  return <label className="choose"><span>{label}</span><input aria-label={label} className="input" type="number" min={min} max={max} step={step} required={required} value={string(value)} onChange={e=>change(e.target.value===""?null:e.target.valueAsNumber)}/></label>
 }
 function Choice({label,value,options,change,empty="Не выбрано",required=false}:{label:string;value:unknown;options:Option[];change:(v:string)=>void;empty?:string;required?:boolean}){
   const current=string(value)
-  return <label className="choose"><span>{label}</span><select className="input" value={current} required={required} onChange={e=>change(e.target.value)}>
+  return <label className="choose"><span>{label}</span><select aria-label={label} className="input" value={current} required={required} onChange={e=>change(e.target.value)}>
     <option value="">{empty}</option>{current&&!options.some(([k])=>k===current)&&<option value={current}>{current} (из пакета)</option>}
     {options.map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
 }
