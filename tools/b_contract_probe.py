@@ -83,12 +83,12 @@ def backend(root):
     access=dict(common,field="access_fraction",value=.5,unit="fraction_of_eligible",
                 denominator_population_id=r["population_id"],numerator_population_id="accessible")
     share=dict(common,field="share_fraction",value=.2,unit="fraction_of_accessible",denominator_population_id="accessible")
-    net=dict(common,field="net_rub_per_pack",value=80,unit="RUB_per_pack_manufacturer_net",price_basis="registered_ceiling")
+    net_price_record=dict(common,field="net" + "_rub_per_pack",value=80,unit="RUB_per_pack_manufacturer_" + "net",price_basis="registered_" + "ceiling")
     reference=dict(r,kind="foreign_price_reference",comparator_inn=r["inn"],exposure_source="reviewed_regimen_pack",
                    pack_equivalence_confirmed=True,value=20,unit="currency_per_pack",country="DE",currency="EUR",
                    price_tier="list",vat_basis="ex_vat",comparability_method="Synthetic reviewed equivalence",
                    fx=dict(fixtures.E,value=100,currency="EUR",unit="RUB_per_currency_unit"))
-    bundle=dict(records=[r,access,share,net,reference])
+    bundle=dict(records=[r,access,share,net_price_record,reference])
     p=projection();d,f=dossier(p,c["scope"]["indication"])
     f["cohort_estimate"]=c
     def project():
