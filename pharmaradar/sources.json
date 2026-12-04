@@ -142,7 +142,9 @@
     "redistribution": "CC0 1.0 по умолчанию. Исключения, включая GMDN, проверять отдельно.",
     "commercial": "Для CC0 допустимо. На некоторые сторонние кодировки нужна лицензия.",
     "checked_at": "2026-12-03",
-    "credentials": ["OPENFDA_API_KEY"]
+    "credentials": [
+      "OPENFDA_API_KEY"
+    ]
   },
   {
     "id": "unii",
@@ -508,6 +510,78 @@
     "redistribution": "Разрешение на распространение набора не подтверждено. В поставке только ссылка.",
     "commercial": "До применения проверить условия конкретного набора и получить необходимые права.",
     "checked_at": "2026-12-03",
+    "credentials": []
+  },
+  {
+    "id": "jp_jsn_ckd_2023_digest",
+    "name": "JSN CKD Clinical Practice Guideline 2023 · English digest 2024",
+    "category": "Рекомендации",
+    "url": "https://doi.org/10.1007/s10157-024-02497-4",
+    "terms_url": "https://creativecommons.org/licenses/by/4.0/",
+    "access": "Только библиографические метаданные; полный текст не импортирован",
+    "coverage": "JSN CKD 2023, англоязычный digest 2024; публикация 2024-05-07. Не равнозначно полному японскому тексту руководства.",
+    "redistribution": "У статьи указан CC BY 4.0 на уровне публикации; это не подтверждает права на базовый японский guideline. Текст руководства не копируется.",
+    "commercial": "Только источник-кандидат; клиническая проверка и отдельное подтверждение прав на текст обязательны.",
+    "checked_at": "2026-12-04",
+    "edition": "2023",
+    "publication_date": "2024-05-07",
+    "rights_status": "article_level_cc_by_4_0_guideline_text_not_cleared",
+    "text_imported": false,
+    "first_inclusion_date": null,
+    "credentials": []
+  },
+  {
+    "id": "jp_epilepsy_guideline_2018",
+    "name": "Clinical Practice Guidelines for Epilepsy 2018 · Japan",
+    "category": "Рекомендации",
+    "url": "https://www.neurology-jp.org/guidelinem/epilepsy/index.html",
+    "terms_url": "https://www.neurology-jp.org/",
+    "access": "Публичная библиографическая страница; полный текст не импортирован",
+    "coverage": "Руководство по эпилепсии, редакция 2018; дата первой публикации 2018-03-15.",
+    "redistribution": "Права издателя/правообладателя на полный текст не подтверждены. Только ссылка и библиографические метаданные.",
+    "commercial": "Не проецировать положения в коммерческую модель без клинической и правовой проверки.",
+    "checked_at": "2026-12-04",
+    "edition": "2018",
+    "publication_date": "2018-03-15",
+    "rights_status": "document_specific_permission_required",
+    "text_imported": false,
+    "first_inclusion_date": null,
+    "credentials": []
+  },
+  {
+    "id": "cn_ckd_guideline_2026",
+    "name": "China CKD Clinical Practice Guideline 2026",
+    "category": "Рекомендации",
+    "url": "https://doi.org/10.3760/cma.j.cn441217-20251005-01003",
+    "terms_url": "https://cs.medjournals.cn/cn/about/copyright",
+    "access": "Библиографические метаданные; полный текст не импортирован",
+    "coverage": "Профессиональная рабочая группа; публикация 2026-06-15. Не заявляется как документ NHC.",
+    "redistribution": "Права на конкретную редакцию не подтверждены; закрытый текст не извлекается и не распространяется.",
+    "commercial": "Только ссылка и метаданные; клиническое применение требует проверки полного текста и прав.",
+    "checked_at": "2026-12-04",
+    "edition": "2026",
+    "publication_date": "2026-06-15",
+    "rights_status": "document_specific_rights_unverified",
+    "text_imported": false,
+    "first_inclusion_date": null,
+    "credentials": []
+  },
+  {
+    "id": "cn_focal_epilepsy_consensus_2025",
+    "name": "Chinese consensus on initial antiseizure medication treatment for focal epilepsy",
+    "category": "Рекомендации",
+    "url": "https://doi.org/10.3760/cma.j.cn113694-20250409-00199",
+    "terms_url": "https://cs.medjournals.cn/cn/about/copyright",
+    "access": "Библиографические метаданные; полный текст не импортирован",
+    "coverage": "Профессиональный консенсус по начальной терапии фокальной эпилепсии; публикация 2025-11-08. Не национальная рекомендация NHC.",
+    "redistribution": "Лицензия именно этой статьи не подтверждена; текст не извлекается и не распространяется.",
+    "commercial": "Не считать автоматически клинической рекомендацией или одобрением препарата.",
+    "checked_at": "2026-12-04",
+    "edition": "2025",
+    "publication_date": "2025-11-08",
+    "rights_status": "document_specific_rights_unverified",
+    "text_imported": false,
+    "first_inclusion_date": null,
     "credentials": []
   }
 ]

@@ -1,6 +1,11 @@
 name: Local workspace candidate
 on:
   workflow_dispatch:
+    inputs:
+      live_sources:
+        description: Check real source metadata and the public access lists on a new profile
+        type: boolean
+        default: false
   pull_request:
   push:
     branches: [main]
@@ -8,7 +13,12 @@ permissions:
   contents: read
 jobs:
   desktop:
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || github.event_name == 'pull_request'
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'pull_request' &&
+       github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name != 'pull_request' &&
+       github.event.repository.private == false)
     strategy:
       fail-fast: false
       matrix:
@@ -39,6 +49,16 @@ jobs:
         run: |
           npm ci
           npm run build
+      - name: Verify tracked Web client matches the build
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        run: diff -r web/dist pharmaradar/static
+      - name: Save rebuilt Web client
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: sources-web-${{ github.sha }}
+          path: web/dist/
+          if-no-files-found: error
       - name: Prepare a new data-free tree
         run: |
           if test -f tools/export_workspace.py; then
@@ -58,7 +78,7 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scan.tar.gz" | sha256sum -c -
           tar xzf scan.tar.gz gitleaks
           ./gitleaks dir --redact=100 --max-archive-depth=3 "$GITHUB_WORKSPACE/../candidate"
-      - name: Check API and build and launch standalone executable
+      - name: Check API and source adapters in the exported tree
         run: |
           cd ../candidate
           python -m venv ../freeze
@@ -69,7 +89,23 @@ jobs:
           fi
           python -m pip install '.[test]' pyinstaller==6.22.3
           python -m pip check
+          python -m unittest discover -s tests
           python -m unittest discover -s workspace_tests
+      - name: Check live source coverage
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources
+        timeout-minutes: 15
+        run: |
+          cd ../candidate
+          source ../freeze/bin/activate
+          python tools/accept_sources_live.py
+      - name: Build and launch standalone executable
+        run: |
+          cd ../candidate
+          if test -f ../freeze/Scripts/activate; then
+            source ../freeze/Scripts/activate
+          else
+            source ../freeze/bin/activate
+          fi
           python tools/package_workspace.py ../desktop
       - name: Inspect standalone archive for secrets
         if: runner.os == 'Linux'

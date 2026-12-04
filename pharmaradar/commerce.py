@@ -13,7 +13,7 @@ from radar.commercial import (
     identity_resolution as ids,
     molecule_dossier as dossier,
 )
-from . import catalog, connections as links, library_files, market, therapy, labels
+from . import catalog, connections as links, library_files, market, therapy, labels, ru_sources
 from .network import Client, Network, bind, SourceError, now
 from .packages import Problem
 
@@ -240,7 +240,7 @@ def registry(client, program, page_size, identity, nct=None):
 def bundle(store, cache):
     # Keep legacy personal cache inputs and reviewed files with their original
     # status. Missing optional data are reported without private research paths.
-    out = cohort_evidence.load_bundle(cache)
+    out = cohort_evidence.load_bundle(cache, statistics_root=store.home / "official_statistics")
     if out.get("published_index", {}).get("status") == "unavailable":
         out["published_index"] = {"status": "not_installed"}
     for kind in ("published_cohorts", "cohort_input"):
@@ -260,12 +260,33 @@ def bundle(store, cache):
                     receipts = [out["source"]]
                 out.update(records=list(unique.values()), source=ref, status="loaded",
                            import_receipts=[*receipts, ref])
+    from radar.commercial import cohort_reference
+    receipts = []
+    refs = {r["id"]: r for r in out.get("reference_records", [])}
+    for entry in links.records(store, "europe_pmc", "cohort_reference"):
+        try:
+            raw = library_files.file(store, entry).read_bytes()
+            rows, digest = cohort_reference.parse(raw)
+            if digest != entry["details"]["sha"]:
+                raise ValueError("reference receipt mismatch")
+            collisions = set(refs) & {r["id"] for r in rows}
+            if collisions:
+                raise ValueError("reference ID conflicts with existing observations")
+            refs.update({r["id"]: dict(r, provenance="operator_supplied_reference_not_independently_verified",
+                                       import_receipt=entry["receipt"]) for r in rows})
+            receipts.append(dict(status="loaded_reference_only", sha256=digest, receipt=entry["receipt"], records=len(rows)))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            receipts.append(dict(status="needs_manual_review", reason=type(exc).__name__))
+    out["reference_records"] = list(refs.values())
+    out.setdefault("reference_index", {})["local_receipts"] = receipts
     return out
 
 
 def maps(store, condition):
     result = []
-    version = links.fingerprint(store, therapy.INPUTS)
+    version = therapy.cache_version(store)
+    if version.endswith(":authorized-local"):
+        return result
     for report in therapy.read_index(store).get("maps", {}).values():
         s = report["resolution"].get("selected") or {}
         names = [s.get("name_en"), s.get("name_ru"), s.get("code"), *s.get("aliases", [])]
@@ -278,7 +299,7 @@ def maps(store, condition):
                     checked=report["updated"],
                     version=version,
                     countries=[
-                        dict(country=c["country"], **{k: c.get(k, []) for k in therapy.FIELDS})
+                        dict(country=c["country"], **{k: [r for r in c.get(k, []) if r.get("redistribution_allowed") is not False] for k in therapy.FIELDS})
                         for c in report["countries"]
                     ],
                 )
@@ -545,6 +566,7 @@ def run(store, op, job):
         "identity": "Идентификация",
         "registry": "ClinicalTrials.gov",
         "global_literature": "Europe PMC · публикации о молекуле",
+        "cohort_literature": "Europe PMC · популяционные исследования",
         "indication": "Показание",
         "russian_market": "ГРЛС и реестр цен",
     }
@@ -571,6 +593,30 @@ def run(store, op, job):
         result = dossier.discover(*a, **kw)
         job.preview(kw["focus_condition"], dict(nct=result["cohort"]["nct"], searches=result["searches"]))
         return result
+
+    from radar.commercial.cohort_discovery import discover as discover_cohorts
+    from radar.oa_guideline_rights import checked_article
+    def load_cohort_article(pmid, pmcid):
+        if not re.fullmatch(r"PMC\d+", pmcid):
+            raise ValueError("Invalid PMCID")
+        from urllib.parse import urlsplit
+        url = "https://www.ebi.ac.uk/europepmc/webservices/rest/" + pmcid + "/fullTextXML"
+        def verify(raw, meta):
+            final = urlsplit(meta.get("final", url))
+            if final.scheme != "https" or final.netloc != "www.ebi.ac.uk":
+                raise ValueError("Unexpected full-text response host")
+            checked_article(raw, pmid)
+        raw, receipt = net.read(url, verify, ttl=30 * 86400, limit=8_000_000)
+        xml, license_url = checked_article(raw, pmid)
+        return xml, license_url, receipt
+    def cohort_search(c, condition, *, aliases=()):
+        net.stage("Когортные публикации · " + condition)
+        found = discover_cohorts(c, condition, aliases=aliases,
+                                 article_loader=load_cohort_article if op.full_text else None)
+        found["full_text_requested"] = bool(op.full_text)
+        job.preview("Когортные публикации · " + condition, dict(status=found["status"],
+                    documents=len(found["documents"]), candidates=len(found["candidates"]), searches=found["searches"]))
+        return found
 
     target = hit.get("russian_inn_candidate") or terms[0]
     # Independent tasks. The existing engine receives the exact same checksummed
@@ -641,6 +687,7 @@ def run(store, op, job):
             indication=op.indication,
             nct=op.nct,
             max_indications=getattr(op, "max_indications", 3),
+            cohort_search=cohort_search,
         )
         global_task.result()
         try:
@@ -690,6 +737,30 @@ def run(store, op, job):
         list(pool.map(supplement, result["indication_dossiers"]))
     net.log.update(ru_net.log)
     result["access"] = access_context(store, target)
+    access = list(links.records(store, "krug_dobra", "access_index"))
+    def lookup_access(name):
+        if len(access) != 1:
+            raise ValueError("Expected one current workspace access snapshot")
+        entry = access[0]
+        found = ru_access.search(name, index=library_files.file(store, entry), raw_only=True)
+        if found["status"] in ("found", "not_found_in_checked_edition"):
+            source = found["source"]
+            if (source["sha256"] != entry["details"]["sha"]
+                    or entry.get("since") not in ("", None, source["observed_on"])):
+                raise ValueError("Access snapshot receipt or observation date mismatch")
+            source["library_receipt"] = entry["receipt"]
+        return found
+    source_query = target
+    source_identity_basis = hit.get("russian_inn_basis")
+    literal_name = op.query.strip()
+    if not hit.get("russian_inn_candidate") and safe(literal_name) and re.search(r"[а-яё]", literal_name, re.I):
+        source_query = literal_name
+        source_identity_basis = "literal_russian_query"
+    result["ru_source_bundle"] = ru_sources.collect(
+        source_query, grls_lookup=grls, access_lookup=lookup_access if access else None,
+        normalize=links.key, identity_basis=source_identity_basis,
+    )
+    result["access"] = result["ru_source_bundle"]["access_programs"][0]
     result["label_evidence"] = labels.molecule_label_context(
         store, terms, net, search_remote=True)
     from radar.commercial.label_dossiers import build_label_dossiers
@@ -730,7 +801,10 @@ def run(store, op, job):
         row["commercial_contract"] = interface_contract(row, result)
     for row in label_dossiers["dossiers"]:
         row["commercial_contract"] = interface_contract(row, result)
-    result["cohort_index"] = bundle(store, root)["published_index"]
+    cohort_sources = bundle(store, root)
+    result["cohort_index"] = cohort_sources["published_index"]
+    result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
+    result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})
     result["sources"] = list(net.log.values())
     return result
 

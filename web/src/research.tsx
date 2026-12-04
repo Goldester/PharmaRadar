@@ -46,10 +46,12 @@ function Group({ title, rows }: { title: string; rows: Obj[] }) {
               <External url={str(v.source_url)}>Документ {str(object(v.timing).edition, "")}</External>
             )}
           </div>
-          <p className="my-1">{object(v.locator).pdf_page
-            ? `Страница ${str(object(v.locator).pdf_page)} · ${str(v.doc_id)} · УУР ${str(object(v.strength).uur)}`
-            : str(v.statement || v.fragment || v.excerpt, "")}</p>
-          <p className="caption">{str(v.section,"Раздел не указан")}</p>
+          {!!(v.statement || v.fragment || v.excerpt) && <p className="my-1">{str(v.statement || v.fragment || v.excerpt)}</p>}
+          <p className="caption">{[
+            str(v.section, "Раздел не указан"),
+            object(v.locator).pdf_page ? `Страница ${str(object(v.locator).pdf_page)}` : null,
+            typeof v.strength === "string" ? v.strength : object(v.strength).uur ? `УУР ${str(object(v.strength).uur)}` : null,
+          ].filter(Boolean).join(" · ")}</p>
           {array(v.catalog_links).map(object).map((a,j)=>!!a.molecule_id && <a key={j} className="inline-link mr-2" href={link("molecule",{id:str(a.molecule_id)})}>{str(a.name)}{a.basis==="transliteration_candidate" ? " · кандидат" : ""}</a>)}
           <Evidence label="Когорта, основания и история включения" value={v} />
         </div>
@@ -65,6 +67,11 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
   const pages = array(r.countries).map(object)
   const page = pages[index]
   const recs = array(page?.recommendations).map(object)
+  const coverage = object(page?.guideline_coverage)
+  const evidence = array(page?.guideline_evidence).map(object)
+  const checked = evidence.filter(v => v.review_status === "source_checked_needs_clinical_review")
+  const population = object(r.population_context)
+  const literature = object(population.literature)
   return (
     <>
       <Warnings report={r} />
@@ -102,11 +109,12 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
           {page && (
             <div key={index} className="tree">
               <span className="badge">{term(page.status)}</span>
-              <span className="badge ml-2">Ручной разбор · {recs.filter(r=>r.review_status==="indexed_verified").length}</span>
-              <span className="badge ml-2">Инструкции · {array(page.therapy_evidence).length}</span>
+              <span className="badge ml-2">Проверенные записи · {str(coverage.indexed_reviewed ?? recs.filter(r=>r.review_status==="indexed_verified").length)}</span>
+              <span className="badge ml-2">Инструкции · {str(coverage.regulatory_label_evidence ?? array(page.therapy_evidence).length)}</span>
               <p className="caption mt-2">{number(array(page.documents).length)} документов · {str(r.updated,"").slice(0,10)} {r.mode==="personal_cache" && "· сохранённая карта"}</p>
               {typeof page.scope==="string" && <p className="caption">{page.scope}</p>}
               {typeof page.gap_reason==="string" && <p className="caption">{page.gap_reason}</p>}
+              {typeof page.guideline_gap_reason==="string" && page.guideline_gap_reason !== page.gap_reason && <p className="caption">{page.guideline_gap_reason}</p>}
               {array(object(page.discovery).sources).map(object).some(x=>x.grls===false) &&
                 <p className="notice warn">Для распознавания российских МНН в тексте загрузи выгрузку ГРЛС в разделе «Источники».</p>}
               {typeof r.language_warning==="string" && <p className="notice warn">{r.language_warning}</p>}
@@ -122,11 +130,12 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
                 title="Показания из инструкций · нужна проверка"
                 rows={array(page.therapy_evidence).map(object)}
               />
+              <Group title="Сверено с источником · нужна клиническая проверка" rows={checked} />
               <Group
-                title="Автоматически извлечённые сведения · нужна проверка"
+                title="Извлечённые сведения и расшифровки · нужна проверка"
                 rows={[
                   ...recs.filter((v) => v.review_status !== "indexed_verified"),
-                  ...array(page.guideline_evidence).map(object),
+                  ...evidence.filter(v => v.review_status !== "source_checked_needs_clinical_review"),
                   ...array(page.modality_evidence).map(object),
                 ]}
               />
@@ -148,6 +157,12 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
               <Evidence label="Документы, кандидаты и границы поиска" value={page} />
             </div>
           )}
+          {!!population.literature && <div className="my-4">
+            <h3>Популяционные данные</h3>
+            <Evidence label={`Когортные публикации Europe PMC · ${array(literature.documents).length} · ${term(literature.status)}`} value={literature} />
+            <Evidence label={`Справочные наблюдения из публикаций · ${array(population.reference_observations).length}`} value={population.reference_observations} />
+            <Evidence label={`Официальная статистика · ${array(population.official_statistics).length}`} value={population.official_statistics} />
+          </div>}
         </>
       )}
       <Evidence label="Идентификация заболевания" value={resolution} />

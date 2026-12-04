@@ -32,7 +32,7 @@ def _load_cache_bundle(cache):
         return {"status": "invalid_bundle", "records": [], "source": None, "error": str(exc)}
 
 
-def load_bundle(cache):
+def load_bundle(cache, *, statistics_root=None):
     """Load the shipped reviewed evidence index plus optional user/cache evidence.
     Index entries are dated transcriptions, not live source responses.
     """
@@ -49,6 +49,25 @@ def load_bundle(cache):
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         bundle["published_records"] = []
         bundle["published_index"] = {"status": "unavailable", "error": str(exc)}
+    # New open-publication context is not the old reviewed cohort index.
+    from .cohort_reference_seed import records as reference_records
+    try:
+        bundle["reference_records"] = reference_records()
+        bundle["reference_index"] = {"status": "loaded_reference_only",
+                                     "records": len(bundle["reference_records"]),
+                                     "basis": "attributed_open_publication_transcription"}
+    except (ValueError, TypeError) as exc:
+        bundle["reference_records"] = []
+        bundle["reference_index"] = {"status": "needs_manual_review", "reason": type(exc).__name__}
+    from .official_statistics import load as load_statistics
+    from .official_statistics_seed import records as statistical_facts
+    facts = statistical_facts()
+    root = statistics_root if statistics_root is not None else (Path(cache) / "official_statistics" if cache is not None else None)
+    rows, receipt = load_statistics(root) if root is not None else ([], {"status": "not_installed", "records": 0})
+    if {r["id"] for r in facts} & {r["id"] for r in rows}:
+        rows, receipt = [], {"status": "needs_manual_review", "records": 0, "reason": "duplicate_builtin_id"}
+    bundle["official_statistics_records"] = facts + rows
+    bundle["official_statistics_index"] = dict(status="reference_only", built_in_facts=len(facts), local=receipt)
     return bundle
 
 

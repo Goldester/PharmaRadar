@@ -29,6 +29,55 @@ test("fresh install starts with storage and source choices", async ({ page }, in
     .setInputFiles({ name: "20260901_flat.zip", mimeType: "application/zip", buffer: Buffer.from("") })
   await expect(source.locator("input[type=date]").first()).toHaveValue("2026-09-01")
 })
+test("therapy view presents population evidence separately from the four countries", async ({ page }) => {
+  // Synthetic API result for a rendering regression; real providers are checked separately.
+  await page.route("**/api/v1/jobs", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ kind: "therapy", query: "N18", live: false })
+    await route.fulfill({ json: {
+      id: "synthetic-therapy", status: "done", result: {
+        resolution: { selected: { code: "N18", name_ru: "Синтетический пример" } },
+        countries: [
+          { country: "RU", status: "needs_manual_review", guideline_evidence: [
+            { original: "Синтетический класс РФ", evidence_status: "machine_extracted_class" },
+          ] },
+          { country: "US", status: "found",
+            guideline_gap_reason: "Клиническая проверка требуется",
+            guideline_coverage: { indexed_reviewed: 0, regulatory_label_evidence: 1 },
+            guideline_evidence: [{ original: "Synthetic VA class", section: "Synthetic recommendation", locator: { pdf_page: 6 },
+              statement: "Synthetic source statement", strength: "Strong for", review_status: "source_checked_needs_clinical_review" }],
+            therapy_evidence: [{ original: "Synthetic FDA label" }],
+          },
+          { country: "JP", status: "found", guideline_evidence: [{ original: "Synthetic JSN class", section: "CQ 4-5",
+            strength: "1A", review_status: "source_checked_needs_clinical_review" }] },
+          { country: "CN", status: "source_unavailable" },
+        ],
+        population_context: {
+          literature: { status: "source_unavailable", documents: [] },
+          reference_observations: [{ id: "synthetic-reference" }],
+          official_statistics: [{ id: "synthetic-statistics", match_scope: "related_group_not_exact" }],
+        },
+      },
+    } })
+  })
+  await page.goto("/#therapy?q=N18")
+  await page.getByRole("button", { name: "Открыть карту" }).click()
+  await expect(page.getByRole("heading", { name: "Популяционные данные" })).toBeVisible()
+  await expect(page.getByText(/Когортные публикации Europe PMC · 0/)).toBeVisible()
+  await expect(page.getByText(/Справочные наблюдения из публикаций · 1/)).toBeVisible()
+  await expect(page.getByText(/Официальная статистика · 1/)).toBeVisible()
+  await expect(page.getByText("Синтетический класс РФ")).toBeVisible()
+  await page.getByRole("button", { name: "США", exact: true }).click()
+  await expect(page.getByRole("heading", { name: /Сверено с источником/ })).toBeVisible()
+  await expect(page.getByRole("heading", { name: /Показания из инструкций/ })).toBeVisible()
+  await expect(page.getByText("Проверенные записи · 0")).toBeVisible()
+  await expect(page.getByText("Инструкции · 1", { exact: true })).toBeVisible()
+  await expect(page.getByText("Клиническая проверка требуется")).toBeVisible()
+  await expect(page.getByText("Synthetic source statement")).toBeVisible()
+  await expect(page.getByText(/Страница 6 · Strong for/)).toBeVisible()
+  await page.getByRole("button", { name: "Япония", exact: true }).click()
+  await expect(page.getByText("Synthetic JSN class")).toBeVisible()
+  await expect(page.getByText("CQ 4-5 · 1A")).toBeVisible()
+})
 test("model switch, top filter, export, scores and model passport", async ({ page, request }, info) => {
   const published = models.filter((m) => m.ranking_rows > 0)
   test.skip(!published.length, "Requires a ranking")

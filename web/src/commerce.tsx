@@ -168,6 +168,7 @@ function Draft({
       {identity.russian_inn_basis==="transliteration_search_only" && <p className="caption">Русское написание для поиска предположительное. Совпадение с российским МНН не подтверждено.</p>}
       {typeof identity.reason==="string" && <p>{identity.reason}</p>}
       {!!r.library && <Evidence label="Связанные записи локальной библиотеки" value={r.library}/>}
+      {!!object(r.ru_source_bundle).registration && <Evidence label="ГРЛС · сведения из импортированной выгрузки" value={object(r.ru_source_bundle).registration}/>}
       {!!r.access && <Evidence label="Круг добра · проверка перечней" value={r.access}/>}
       {!!r.sources && <Evidence label="Запросы, даты и ошибки источников" value={r.sources}/>}
       {array(r.russian_market_evidence).map(object).map((m,i)=>{

@@ -1,10 +1,12 @@
 """Build, persist and query the personal therapy map with independent country coverage."""
 
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from functools import partial
+from functools import cache, partial
 import json
 import re
 from urllib.parse import urlencode
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 from radar import (
     therapy_map as engine,
     therapy_discovery as us,
@@ -13,7 +15,11 @@ from radar import (
 )
 from radar.registries.regulatory_refresh import atomic
 from . import credentials, connections as links, guidelines, library_files as library, labels as spl
-from .network import Network, now
+from .network import Client, Network, now
+from .asia_sources import official_asia
+from radar.authorized_asia import load as load_authorized_asia
+from radar.oa_guideline_rights import checked_article
+from radar import va_guidelines, jp_guideline_facts
 
 INPUTS = [
     *library.COUNTRY,
@@ -58,17 +64,18 @@ def reference(store, net):
             else:
                 raw, ref = net.read(url, lambda b, m: parse(b), ttl=365 * 86400)
             data[lang] = parse(raw)
-            info[lang] = dict(ref, status="found")
-        except (OSError, ValueError) as exc:
+            import hashlib
+            info[lang] = dict(ref, url=url, sha256=hashlib.sha256(raw).hexdigest(), status="found")
+        except (OSError, ValueError, BadZipFile, ParseError) as exc:
             info[lang] = dict(status="source_unavailable", error=str(exc)[:180])
     return data["en"], data["ru"], info
 
 
-def resolve(store, net, request, index):
+def resolve(store, net, request, index, *, load_reference=None):
     resolved = engine.resolve(request.query, index, selection=request.selection)
     if resolved["status"] != "needs_manual_review":
         return resolved
-    ref = reference(store, net)
+    ref = load_reference() if load_reference is not None else reference(store, net)
     resolved = icd.resolve(
         request.query,
         reference=ref,
@@ -146,20 +153,54 @@ def labels(selected, net):
 
 
 def primary(selected, net, full):
-    def xml(pmc):
+    def xml(pmc, pmid):
         if not full:
             raise ValueError("Полные тексты отключены.")
+        if not re.fullmatch(r"PMC\d+", pmc):
+            raise ValueError("Invalid PMCID")
+        from urllib.parse import urlsplit
+
         url = guide.EPMC + pmc + "/fullTextXML"
-        raw, ref = net.read(url, ttl=30 * 86400, load=lambda: (guide.get_xml(pmc)[0], url))
+
+        def validate(raw, meta):
+            final = urlsplit(meta.get("final", url))
+            if final.scheme != "https" or final.netloc != "www.ebi.ac.uk":
+                raise ValueError("Unexpected full-text response host")
+            try:
+                checked_article(raw, pmid)
+            except ParseError as exc:
+                raise ValueError("Invalid article XML") from exc
+
+        raw, ref = net.read(url, validate, ttl=30 * 86400, limit=8_000_000)
         return raw, ref["sha256"], url
 
-    docs, rows, sources = guide.discover_guidelines(selected, partial(loader, net), xml_loader=xml)
+    docs, rows, sources = guide.discover_guidelines(selected, partial(loader, net), checked_xml_loader=xml)
     if not full:
         for doc in docs:
             if doc.get("pmcid"):
                 doc["full_text_status"] = "not_requested"
                 doc.pop("full_text_error", None)
     return dict(documents=docs, guideline_evidence=rows, discovery=dict(sources=sources))
+
+
+def va_catalogue(selected, net):
+    docs = []
+    receipt = dict(source="VA/DoD official guideline catalogue", query_url=va_guidelines.CATALOG,
+                   scope="Official catalogue titles only; separately checked edition facts are not live extractions")
+
+    def validate(raw, meta):
+        if not va_guidelines.permitted(meta.get("final", va_guidelines.CATALOG)):
+            raise ValueError("Unexpected catalogue host")
+        va_guidelines.catalogue(raw, selected["family_name_en"])
+
+    try:
+        raw, ref = net.read(va_guidelines.CATALOG, validate, ttl=7 * 86400, limit=2_000_000)
+        matched = va_guidelines.catalogue(raw, selected["family_name_en"])
+        docs.extend(matched)
+        receipt.update(status="found" if matched else "not_found_in_checked_search", matched=len(matched), source_receipt=ref)
+    except (OSError, ValueError, KeyError) as exc:
+        receipt.update(status="source_unavailable", reason=type(exc).__name__)
+    return dict(documents=docs, discovery=dict(sources=[receipt]))
 
 
 def regional(country, selected, net, store, full=False):
@@ -234,17 +275,22 @@ def regional(country, selected, net, store, full=False):
             from xml.etree import ElementTree as ET
 
             try:
-                raw, meta = net.read(guide.EPMC + pmc + "/fullTextXML", ttl=30 * 86400)
-                xml = ET.fromstring(raw)
-                if not any(el.text == pmid for el in xml.findall(".//front//article-id[@pub-id-type='pmid']")):
-                    raise ValueError("Не совпал PMID.")
+                raw, meta = net.read(
+                    guide.EPMC + pmc + "/fullTextXML",
+                    lambda raw, _meta: checked_article(raw, pmid),
+                    ttl=30 * 86400,
+                )
+                xml, license_url = checked_article(raw, pmid)
                 doc["full_text_source"] = meta
+                doc["full_text_license"] = license_url
+                doc["full_text_rights_status"] = "article_license_verified"
                 for sec in xml.findall(".//body//sec"):
                     head = " ".join(sec.findtext("title", "").split()) or sec.get("id")
                     if head:
                         sections.extend((head, " ".join(p.itertext())) for p in sec.findall("p"))
             except (OSError, ValueError, ET.ParseError) as exc:
                 doc["full_text_error"] = str(exc)[:120]
+                doc["full_text_rights_status"] = "not_confirmed"
         mentioned = set()
         for area, body in sections:
             for pos, sentence in enumerate(us.sentences(body)):
@@ -340,9 +386,19 @@ def attach(page, store):
         },
         gap_reason=None if good else "Подтверждённых назначений в проверенной части источников нет.",
     )
+    counters = va_guidelines.coverage(page)
+    page["guideline_coverage"] = counters
+    page["guideline_gap_reason"] = (
+        None if counters["indexed_reviewed"]
+        else "Найдены положения источника; клиническая проверка и актуальность не подтверждены."
+        if counters["source_checked"] or counters["machine_extracted"] or counters["modality_evidence"]
+        else "Подтверждённых клинических рекомендаций нет; инструкции и кандидаты не заменяют их."
+    )
     if page["country"] in ("CN", "JP"):
+        if not good and any(r.get("reason") == "rights_permission_required" for r in checks):
+            page["gap_reason"] = "Ограничение прав на автоматическое использование каталога; доступны разрешённые локальные документы и независимые источники."
         page["scope"] = (
-            "Поиск публикаций по названию и авторам, локальные разделы рекомендаций. Национальный каталог целиком не проверяется."
+            "Поиск публикаций и разрешённых метаданных национальных каталогов, локальные документы. Полнота каталога и применимость терапии не подтверждены."
         )
 
 
@@ -351,12 +407,45 @@ def read_index(store):
     return json.loads(path.read_bytes()) if path.exists() else {}
 
 
+def cache_version(store):
+    has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
+    return "official-asia-v7:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+
+
+def population_context(store, net, selected):
+    from radar.commercial import cohort_discovery, cohort_reference, official_statistics
+    from .commerce import bundle
+
+    evidence = bundle(store, store.home / "cache" / "commercial")
+    code = selected["code"]
+    names = [selected[field] for field in ("name_en", "name_ru") if selected.get(field)]
+    search = {"status": "not_requested", "documents": [], "searches": []}
+    if names:
+        net.stage("Когортные публикации · " + code)
+        try:
+            search = cohort_discovery.discover(Client(store, net), names[0], aliases=names[1:])
+        except ValueError:
+            search["status"] = "needs_manual_review"
+    return dict(
+        literature=search,
+        reference_observations=cohort_reference.matching(evidence["reference_records"], code, icd.key),
+        official_statistics=official_statistics.matching(evidence["official_statistics_records"], code, icd.key),
+    )
+
+
 def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
-    version = links.fingerprint(store, INPUTS)
+    authorized_root = store.home / "authorized_guidelines"
+    has_authorized = (authorized_root / "manifest.json").exists()
+    version = cache_version(store)
     personal_index = read_index(store)
     index = library.team_index(store)
-    resolution = resolve(store, net, request, index)
+
+    @cache
+    def load_reference():
+        return reference(store, net)
+
+    resolution = resolve(store, net, request, index, load_reference=load_reference)
     s = resolution.get("selected")
     result = engine.build(request.query, index=index, selection=request.selection, discover_missing=False)
     if not s:
@@ -368,22 +457,44 @@ def build(store, request, job):
         result["resolution"] = resolution
     code = s["code"]
     old = personal_index.get("maps", {}).get(code)
-    if old and not net.live and old.get("version") == version:
-        return dict(old, mode="personal_cache", resolution=result["resolution"])
+    if old and not net.live and not has_authorized and old.get("version") == version:
+        return dict(old, mode="personal_cache", resolution=result["resolution"],
+                    population_context=population_context(store, net, s))
     pages = {p["country"]: p for p in result["countries"]}
     personal(store, code, pages)
-    jobs = [("RU", "Рекомендации Минздрава", lambda: guidelines.russian(store, s, net))]
+    # Edition facts are independent of language resolution and network success.
+    # Keep them separate from the old reviewed map and never promote to approval.
+    for country, source in (("US", va_guidelines), ("JP", jp_guideline_facts)):
+        docs, rows = source.checked_facts(s)
+        pages[country]["documents"].extend(docs)
+        pages[country].setdefault("guideline_evidence", []).extend(rows)
+    def russian_guidelines():
+        from radar.ru_directive_names import NameIndex
+        en, ru, sources = load_reference()
+        names = NameIndex(en, ru, sources)
+        return guidelines.russian(store, s, net, name_index=names)
+
+    jobs = [("RU", "Рекомендации Минздрава", russian_guidelines)]
+    jobs.extend(
+        (country, "Разрешённые локальные документы", partial(load_authorized_asia, authorized_root, s, country))
+        for country in ("JP", "CN")
+    )
     if s.get("family_name_en"):
         jobs.extend(
             [
                 ("US", "openFDA", lambda: labels(s, net)),
                 ("US", "DailyMed", lambda: spl.discover(store, s, net)),
                 ("US", "Рекомендации США", lambda: primary(s, net, request.full_text)),
+                ("US", "Каталог VA/DoD", lambda: va_catalogue(s, net)),
             ]
         )
         jobs.extend(
             (country, "Europe PMC", partial(regional, country, s, net, store, request.full_text))
             for country in NATIONS
+        )
+        jobs.extend(
+            (country, "Национальные каталоги", partial(official_asia, country, s, net))
+            for country in ("JP", "CN")
         )
     else:
         result["language_warning"] = (
@@ -420,9 +531,13 @@ def build(store, request, job):
             page.setdefault("discovery", {}).setdefault("sources", []).extend(
                 found.get("discovery", {}).get("sources", [])
             )
+            receipts = found.get("source_receipts") or (found.get("discovery", {}).get("sources", []) if label == "Разрешённые локальные документы" else [])
+            if receipts:
+                page.setdefault("source_receipts", []).extend(receipts)
             job.preview(country + " · " + label, found)
     for p in pages.values():
         attach(p, store)
+    context = population_context(store, net, s)
     result.update(
         mode="local_and_discovery",
         catalog=links.series(store),
@@ -433,4 +548,4 @@ def build(store, request, job):
     personal_index.update(index)
     personal_index.setdefault("maps", {})[code] = result
     job.commit(lambda: atomic(store.home / "therapy_map_index.json", personal_index))
-    return result
+    return dict(result, population_context=context)

@@ -149,22 +149,64 @@ def discover_ru(selected,*,loader=load,check=pdf_check):
         for doc in checked:
             checked_pdf=check(doc)
             extracted=checked_pdf.pop("evidence",[])
-            # A directive within a document spanning multiple unrelated ICD families
-            # is not automatically applicable to the queried family. Keep source-level facts.
-            if len(doc.get("matched_code_families",[]))>1:
+            # A multi-family document remains document-level evidence unless the
+            # actual directive contains one explicit exact cohort code, with
+            # checked PDF identity and matching source anchors. Never infer
+            # clinical eligibility from this document-local scope.
+            # A document with several codes in one family has the same
+            # ambiguity for an individual requested code as a multi-family one.
+            # A title-only/subtype-only match is also not an exact code.
+            document_codes=set(doc.get("matched_codes") or [])
+            if len(document_codes)!=1 or selected["code"] not in document_codes:
+                from radar.ru_directive_scope import matches_query
+                scoped=[]
                 for x in extracted:
+                    if matches_query(x,doc,selected,checked_pdf.get("extraction",{})):
+                        scope_status=x["directive_scope"]["status"]
+                        x.update(document_scope="multi_family_explicit_cohort_code_machine_review_required"
+                                 if len(doc.get("matched_code_families",[]))>1 and scope_status=="explicit_cohort_code"
+                                 else "explicit_cohort_reference_name_machine_review_required"
+                                 if scope_status=="explicit_cohort_reference_name"
+                                 else "explicit_cohort_code_machine_review_required",
+                                 document_code_families=doc["matched_code_families"],
+                                 query_scope_code=selected["code"],
+                                 clinical_applicability_verified=False,
+                                 consumer_drug_projection_allowed=False,redistribution_allowed=False)
+                        scoped.append(x)
+                        continue
                     x.update(document_polarity=x.get("polarity"),polarity=None,
                              document_timing=x.get("timing"),timing=dict(status="needs_manual_review",edition=doc["edition"],exact_date=None,precision=None,interval=None),
-                             document_scope="multi_family_document_query_applicability_unverified",
+                             document_scope="multi_family_document_query_applicability_unverified" if len(doc.get("matched_code_families",[]))>1 else "non_exact_document_code_scope_unverified",
                              document_code_families=doc["matched_code_families"],
-                             source_status="needs_manual_review",review_status="needs_manual_review")
+                             source_status="needs_manual_review",review_status="needs_manual_review",
+                             consumer_drug_projection_allowed=False,redistribution_allowed=False)
                     related.append(x)
-                extracted=[]
-            usable=[x for x in extracted if x.get("evidence_status")=="machine_extracted_directive"]
+                checked_pdf["directive_scope_routing"]={"matched_query_code":len(scoped),
+                    "document_only":len(extracted)-len(scoped),"requested_code":selected["code"],
+                    "clinical_applicability_verified":False}
+                extracted=scoped
+            # Even a single-code document cannot override explicit conflicting
+            # cohort evidence. Keep existing unscoped single-exact-code behavior.
+            accepted=[]
+            for x in extracted:
+                scope=x.get("directive_scope") or {}
+                heading_name=scope.get("heading_name_evidence") or {}
+                scoped_codes=[*scope.get("statement_codes",[]),*scope.get("section_codes",[]),*heading_name.get("codes",[])]
+                if scope.get("status")=="ambiguous" or (scope.get("cohort_code") and scope["cohort_code"]!=selected["code"]) or any(c!=selected["code"] for c in scoped_codes):
+                    x.update(document_polarity=x.get("polarity"),polarity=None,
+                             document_timing=x.get("timing"),timing=dict(status="needs_manual_review",edition=doc["edition"],exact_date=None,precision=None,interval=None),
+                             document_scope="directive_scope_conflict",document_code_families=doc["matched_code_families"],
+                             source_status="needs_manual_review",review_status="needs_manual_review",
+                             consumer_drug_projection_allowed=False,redistribution_allowed=False)
+                    related.append(x)
+                else:
+                    accepted.append(x)
+            extracted=accepted
+            usable=[x for x in extracted if x.get("evidence_status") in ("machine_extracted_directive","machine_extracted_class")]
             methods=[x for x in extracted if x.get("evidence_status")=="machine_extracted_modality"]
             evidence.extend(usable)
             modalities.extend(methods)
-            candidates.extend(x for x in extracted if x.get("evidence_status") in ("incomplete_combination_candidate","unclassified_treatment_candidate","modality_context_candidate"))
+            candidates.extend(x for x in extracted if x.get("evidence_status") in ("incomplete_combination_candidate","unclassified_treatment_candidate","modality_context_candidate","class_context_candidate"))
             doc["official_pdf_check"]=checked_pdf
             if usable or methods:
                 doc.update(access="official_pdf_text_checked",status="found",scope="Machine-extracted directives; currentness and clinical review not verified")

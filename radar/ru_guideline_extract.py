@@ -327,7 +327,9 @@ def clinical_role(section,statement):
         if re.search(pattern,s,re.I): roles.append(role)
     return dict(explicit_role_mentions=roles,role_verified=False)
 
-def extract_pages(pages,doc,lex,receipt):
+def extract_pages(pages,doc,lex,receipt,*,name_index=None):
+    if name_index is not None:
+        receipt["directive_name_reference"]=name_index.receipt
     blocks=treatment_pages(pages)
     text_parts=[]; offsets=[]; locations=[]; pos=0
     for n,lines in blocks:
@@ -335,9 +337,10 @@ def extract_pages(pages,doc,lex,receipt):
             offsets.append(pos); locations.append((n,section))
             text_parts.append(line+"\n"); pos+=len(line)+1
     text="".join(text_parts)
-    stats=dict(pages_with_treatment=len(blocks),grade_anchors=0,explicit_blocks=0,matched_blocks=0,unmatched_blocks=0,modality_blocks=0,unclassified_blocks=0)
+    stats=dict(pages_with_treatment=len(blocks),grade_anchors=0,explicit_blocks=0,matched_blocks=0,unmatched_blocks=0,modality_blocks=0,unclassified_blocks=0,class_blocks=0,class_directives=0)
     rows=[]
     if not text: return rows,stats
+    from radar.ru_directive_scope import assess as assess_scope
     starts=recommendation_starts(text,lex)
     seen=set()
     previous_grade_end=0
@@ -366,11 +369,12 @@ def extract_pages(pages,doc,lex,receipt):
         elif methods: stats["modality_blocks"]+=1
         else: stats["unclassified_blocks"]+=1
         p1,section=locations[bisect_right(offsets,start)-1]
-        p2,_=locations[bisect_right(offsets,grade.end()-1)-1]
+        p2,grade_section=locations[bisect_right(offsets,grade.end()-1)-1]
         # Never infer an exact date of introduction from one document edition.
         sha=hashlib.sha256(statement.encode()).hexdigest()
-        if sha in seen: continue
-        seen.add(sha)
+        anchor=(sha,section,p1)
+        if anchor in seen: continue
+        seen.add(anchor)
         level=GRADE_MAP[grade[1].upper()]
         names=[m["name_ru"] for m in hit]
         scope=regimen_scope(statement,target,hit) if hit else "named_modality" if methods else "unclassified_treatment_candidate"
@@ -407,6 +411,33 @@ def extract_pages(pages,doc,lex,receipt):
                          registration=None,actual_use=None,grls_name_reference=receipt["grls"]))
         from radar.commercial.ru_regimen_candidates import extract as extract_regimens
         rows[-1]["regimen_candidates"] = extract_regimens(statement, rows[-1], doc, receipt)
+        if grade_section==section and p2-p1<=2:
+            rows[-1]["directive_scope"]=assess_scope(statement,section,doc,receipt,rows[-1]["locator"],name_index=name_index)
+    from radar.ru_class_directives import extract_rows as class_rows
+    # Reuse the same validated chapter and source locator, even with empty GRLS.
+    def block_key(r):
+        return (r["locator"]["statement_sha256"],r["section"],r["locator"]["pdf_page"])
+    by_hash={block_key(r):i for i,r in enumerate(rows)}
+    classes=class_rows(blocks,doc,receipt,cohort_fields,name_index=name_index)
+    stats["class_blocks"]=len(classes)
+    stats["class_directives"]=sum(r["evidence_status"]=="machine_extracted_class" for r in classes)
+    for r in classes:
+        i=by_hash.get(block_key(r))
+        if i is None:
+            rows.append(r)
+        elif rows[i]["evidence_status"]=="unclassified_treatment_candidate":
+            rows[i]=r
+        else:
+            # Same source block: keep the existing regimen/modality record, add
+            # lexical context only. Never make a second independently usable item.
+            rows[i]["class_mentions"]=r["class_mentions"]
+            rows[i]["class_context_status"]=r["evidence_status"]
+            rows[i]["class_mapping_basis"]=r["class_mapping_basis"]
+            rows[i]["class_span_basis"]=r["class_span_basis"]
+            rows[i]["class_context_reason"]=r["class_context_reason"]
+            rows[i]["redistribution_allowed"]=False
+            if "directive_scope" in r and "directive_scope" not in rows[i]:
+                rows[i]["directive_scope"]=r["directive_scope"]
     return rows,stats
 
 def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
@@ -415,7 +446,6 @@ def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
     from pypdf.errors import PdfReadError
     digest=hashlib.sha256(raw).hexdigest()
     receipt=dict(sha256=digest,final_url=final,checked_at=datetime.now(timezone.utc).isoformat())
-    receipt["source"]=dict(url=final,sha256=digest,retrieved_at=receipt["checked_at"])
     try:
         reader=PdfReader(io.BytesIO(raw))
         if reader.is_encrypted or len(reader.pages)>600: raise ValueError("Encrypted PDF or page limit")
@@ -431,7 +461,11 @@ def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
         if identity["status"]!="found":
             raise ValueError(identity["reason"])
         # Complication/subtype scope is never equated to entire disease.
-        lex,grls=dictionary()
+        try:
+            lex,grls=dictionary()
+        except (OSError,ValueError,KeyError,ImportError,TypeError) as exc:
+            lex,grls={},dict(source="GRLS",status="not_installed" if isinstance(exc,FileNotFoundError) else "source_unavailable",
+                             reason=type(exc).__name__,scope="Class and modality extraction remain independent.")
         receipt["grls"]=grls
         rows,stats=extract_pages(pages,doc,lex,receipt)
         receipt.update(stats,status="found" if rows else "needs_manual_review",reason=None if rows else "No eligible explicit graded treatment directive in checked text")
