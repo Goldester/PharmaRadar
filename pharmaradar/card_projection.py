@@ -177,6 +177,18 @@ def project(dossier, ranking_context=None):
                 add('Поиск публикаций','Кандидат — не вход модели',{'value':obs.get('raw_value') if obs.get('usable_in_financial_model') is False else None,
                     'unit':obs.get('unit_hint'),'status':'needs_manual_review',
                     'reason':'Число из поиска не подтверждает территорию, период, когорту или пригодность для расчёта.'},root+'/cohort_discovery/candidates/'+str(j),obs)
+        evidence=obj(row.get('indication_evidence'))
+        if evidence and evidence.get('usable_in_financial_model') is False:
+            ep=root+'/indication_evidence'
+            add('Статус показания','Контекст клинического реестра',{'value':'registry_condition_candidate','status':'not_approved',
+                'reason':'Условие исследования не подтверждает зарегистрированное показание.'},root+'/indication',{'nct':nct})
+            add('Статус показания','Упоминание в инструкции США',{'value':evidence.get('status'),'status':'needs_review',
+                'reason':evidence.get('limitation')},ep+'/status',{'label_search_status':evidence.get('label_search_status')})
+            add('Статус показания','Показание в РФ',{'value':None,'status':'not_verified',
+                'reason':'Регистрация молекулы не подтверждает регистрацию именно этого показания.'},ep+'/russian_indication_status')
+            for j,match in enumerate(arr(evidence.get('matches'))):
+                add('Статус показания','Датированная инструкция — кандидат',{'value':obj(match).get('set_id'),
+                    'status':'reference_only'},ep+'/matches/'+str(j),match)
         ru=obj(dossier.get('desktop_ru_evidence'))
         registration=obj(ru.get('registration')); access=obj(ru.get('access') or dossier.get('access'))
         candidates=[(j,obj(m)) for j,m in enumerate(arr(dossier.get('russian_market_evidence'))) if obj(m).get('role')=='target']
