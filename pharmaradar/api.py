@@ -410,6 +410,31 @@ def create_app(home=None, bundle=None):
             media_type="application/json",
         )
 
+    def preliminary_card(ident: str):
+        from .card_projection import project
+
+        row = queue.get(ident).snapshot()
+        if row["status"] != "done":
+            raise Problem("Задание ещё не завершено.")
+        try:
+            return project(row["result"] or {})
+        except ValueError as exc:
+            raise Problem(str(exc)) from None
+
+    @app.get(API + "/jobs/{ident}/card")
+    def card_json(ident: str):
+        return preliminary_card(ident)
+
+    @app.get(API + "/jobs/{ident}/card.xlsx")
+    def card_xlsx(ident: str):
+        from .card_projection import workbook
+        try:
+            data = workbook(preliminary_card(ident))
+        except ValueError as exc:
+            raise Problem(str(exc)) from None
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="preliminary-card.xlsx"'})
+
     @app.delete(API + "/jobs/{ident}")
     def cancel(ident: str):
         return queue.get(ident).cancel()
