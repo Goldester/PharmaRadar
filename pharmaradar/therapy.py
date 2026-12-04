@@ -16,6 +16,7 @@ from . import credentials, connections as links, guidelines, library_files as li
 from .network import Network, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
+from radar.oa_guideline_rights import checked_article
 
 INPUTS = [
     *library.COUNTRY,
@@ -236,17 +237,22 @@ def regional(country, selected, net, store, full=False):
             from xml.etree import ElementTree as ET
 
             try:
-                raw, meta = net.read(guide.EPMC + pmc + "/fullTextXML", ttl=30 * 86400)
-                xml = ET.fromstring(raw)
-                if not any(el.text == pmid for el in xml.findall(".//front//article-id[@pub-id-type='pmid']")):
-                    raise ValueError("Не совпал PMID.")
+                raw, meta = net.read(
+                    guide.EPMC + pmc + "/fullTextXML",
+                    lambda raw, _meta: checked_article(raw, pmid),
+                    ttl=30 * 86400,
+                )
+                xml, license_url = checked_article(raw, pmid)
                 doc["full_text_source"] = meta
+                doc["full_text_license"] = license_url
+                doc["full_text_rights_status"] = "article_license_verified"
                 for sec in xml.findall(".//body//sec"):
                     head = " ".join(sec.findtext("title", "").split()) or sec.get("id")
                     if head:
                         sections.extend((head, " ".join(p.itertext())) for p in sec.findall("p"))
             except (OSError, ValueError, ET.ParseError) as exc:
                 doc["full_text_error"] = str(exc)[:120]
+                doc["full_text_rights_status"] = "not_confirmed"
         mentioned = set()
         for area, body in sections:
             for pos, sentence in enumerate(us.sentences(body)):
@@ -359,7 +365,7 @@ def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
     authorized_root = store.home / "authorized_guidelines"
     has_authorized = (authorized_root / "manifest.json").exists()
-    version = "official-asia-v2:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    version = "official-asia-v3:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
     personal_index = read_index(store)
     index = library.team_index(store)
     resolution = resolve(store, net, request, index)
