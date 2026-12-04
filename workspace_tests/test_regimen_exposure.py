@@ -114,6 +114,49 @@ class RegimenExposureTest(unittest.TestCase):
         out = augment_bundle(bundle, dict(observations=[], derived_inputs=[]))
         self.assertIsNone(out["records"][0]["packs_per_exposure"])
 
+    def test_regimen_reaches_actual_scoped_funnel_without_ceiling_as_net(self):
+        from radar.commercial.indication_funnel import scoped_market_funnel
+        r, c, p = fixture()
+        c["scope"]["unit"] = "courses_per_year"
+        c["eligible_estimate"] = dict(value=100, low=100, high=100, status="estimate", method="Synthetic count",
+                                      steps=[dict(E)])
+        common = {k: r[k] for k in ("inn", "indication", "territory", "period", "population_id", "criteria", "basis", "regimen_id", "presentation_id")}
+        common.update(E, kind="commercial_input")
+        access = dict(common, field="access_fraction", value=.5, unit="fraction_of_eligible",
+                      denominator_population_id=r["population_id"], numerator_population_id="accessible")
+        share = dict(common, field="share_fraction", value=.2, unit="fraction_of_accessible",
+                     denominator_population_id="accessible")
+        net = dict(common, field="net_rub_per_pack", value=80, unit="RUB_per_pack_manufacturer_net",
+                   price_basis="registered_ceiling")
+        bundle = dict(records=[r, access, share, net])
+        result = build_regimen_exposure(c, bundle, [p])
+        out = scoped_market_funnel(c, augment_bundle(bundle, result))
+        stages = {s["id"]: s for s in out["stages"]}
+        self.assertEqual(stages["therapy_volume"]["value"], 500)
+        self.assertEqual(stages["packs"]["value"], 50)
+        self.assertIsNone(stages["manufacturer_revenue"]["value"])
+        net["price_basis"] = "manufacturer_net"
+        out = scoped_market_funnel(c, augment_bundle(bundle, result))
+        self.assertEqual(out["stages"][-1]["value"], 4000)
+        self.assertFalse(out["usable_in_financial_model"])
+
+    def test_foreign_price_adapter_uses_derived_exposure_and_fx(self):
+        from radar.commercial.indication_funnel import foreign_price_references
+        r, c, _ = fixture()
+        reference = dict(r, kind="foreign_price_reference", comparator_inn=r["inn"],
+                         exposure_source="reviewed_regimen_pack", pack_equivalence_confirmed=True,
+                         value=20, unit="currency_per_pack", country="DE", currency="EUR", price_tier="list",
+                         vat_basis="ex_vat", comparability_method="Synthetic reviewed equivalence",
+                         fx=dict(E, value=100, currency="EUR", unit="RUB_per_currency_unit"))
+        bundle = dict(records=[r, reference])
+        out = foreign_price_references(c, augment_bundle(bundle, build_regimen_exposure(c, bundle)))
+        self.assertEqual(out["observations"][0]["rub_per_comparable_exposure"]["value"], 10000)
+        self.assertIsNotNone(out["observations"][0]["rub_per_comparable_exposure"]["exposure_evidence"])
+        self.assertIsNone(out["observations"][0]["manufacturer_net_rub_per_pack"])
+        reference["fx"]["currency"] = "USD"
+        out = foreign_price_references(c, augment_bundle(bundle, build_regimen_exposure(c, bundle)))
+        self.assertFalse(out["observations"])
+
     def test_annual_basis_not_annual_flow(self):
         r, c, _ = fixture()
         r["basis"] = "52_week_equivalents"
