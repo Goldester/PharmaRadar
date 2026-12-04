@@ -95,14 +95,19 @@ def _grls(home, receipt):
 def grls_adapter(store):
     meta = status(store, "grls")
     rows, idx = _grls(store.home, meta.get("receipt"))
+    valid = bool(meta and rows and meta.get("date") and meta.get("receipt") and all(
+        r["receipt"] == meta["receipt"] and r["snapshot_date"] == meta["date"] for r in rows
+    ))
 
     def search(name, *unused, identity_lookup=False):
         wanted = key(name)
         items = [
-            rows[i] for i in sorted(idx.get(wanted, ())) if identity_lookup or key(rows[i]["inn"]) == wanted
+            rows[i] for i in sorted(idx.get(wanted, ())) if valid and (identity_lookup or key(rows[i]["inn"]) == wanted)
         ]
         return dict(
-            status="snapshot_parsed" if meta else "not_installed",
+            status="snapshot_parsed" if valid else "needs_manual_review" if meta else "not_installed",
+            origin=meta.get("origin"),
+            imported_at=meta.get("checked_at"),
             as_of=meta.get("date"),
             sha256=meta.get("sha256"),
             receipt=meta.get("receipt"),
