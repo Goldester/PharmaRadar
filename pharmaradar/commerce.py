@@ -318,6 +318,7 @@ def run(store, op, job):
         "identity": "Идентификация",
         "registry": "ClinicalTrials.gov",
         "global_literature": "Europe PMC · публикации о молекуле",
+        "cohort_literature": "Europe PMC · популяционные исследования",
         "indication": "Показание",
         "russian_market": "ГРЛС и реестр цен",
     }
@@ -344,6 +345,25 @@ def run(store, op, job):
         result = dossier.discover(*a, **kw)
         job.preview(kw["focus_condition"], dict(nct=result["cohort"]["nct"], searches=result["searches"]))
         return result
+
+    from radar.commercial.cohort_discovery import discover as discover_cohorts
+    from radar.oa_guideline_rights import checked_article
+
+    def load_cohort_article(pmid, pmcid):
+        if not re.fullmatch(r"PMC\d+", pmcid):
+            raise ValueError("Invalid PMCID")
+        url = "https://www.ebi.ac.uk/europepmc/webservices/rest/" + pmcid + "/fullTextXML"
+        raw, receipt = net.read(url, lambda raw, _meta: checked_article(raw, pmid),
+                                ttl=30 * 86400, limit=8_000_000)
+        xml, license_url = checked_article(raw, pmid)
+        return xml, license_url, receipt
+
+    def cohort_search(c, condition, *, aliases=()):
+        net.stage("Когортные публикации · " + condition)
+        found = discover_cohorts(c, condition, aliases=aliases, article_loader=load_cohort_article)
+        job.preview("Когортные публикации · " + condition, dict(status=found["status"],
+                    documents=len(found["documents"]), candidates=len(found["candidates"]), searches=found["searches"]))
+        return found
 
     target = hit.get("russian_inn_candidate") or terms[0]
     # Independent tasks. The existing engine receives the exact same checksummed
@@ -413,6 +433,7 @@ def run(store, op, job):
             offline=client.offline,
             indication=op.indication,
             nct=op.nct,
+            cohort_search=cohort_search,
         )
         global_task.result()
         result["library"] = related.result()
