@@ -121,8 +121,8 @@ class CardProjectionTests(unittest.TestCase):
         row=d['indication_dossiers'][0];f=row['preliminary_potential']['indication_funnel']
         scope={'indication':'x','population_id':'synthetic','metric':'eligible_courses','period':'2026'}
         source={'url':'https://example.invalid/fixture','source_date':'2026-01-01'}
-        f['cohort_estimate']={'scope':scope,'official_statistics':[{'value':1000,'unit':'persons','source':source}],
-                              'reference_observations':[{'value':0.1,'source':source}]}
+        f['cohort_estimate']={'scope':scope,'official_statistics':[{'value':1000,'unit':'persons','metric':'registered_total','year':2023,'source':source,'usable_in_financial_model':False}],
+                              'reference_observations':[{'value':0.1,'unit':'fraction','metric':'prevalence','observation_years':[2015,2018],'source':source,'usable_in_financial_model':False}]}
         f['scoped_market_funnel']={'schema':'pharmaradar.commercial.scoped_market_funnel.v1','scope':scope,
             'usable_in_financial_model':False,'status':'partial','basis':'single_course','first_blocked_stage':'manufacturer_revenue',
             'stages':[{'id':k,'value':v,'unit':u,'status':'derived_estimate' if v is not None else 'unknown','source':source}
@@ -132,7 +132,7 @@ class CardProjectionTests(unittest.TestCase):
              'source_record':source,'price_references':[{'price_basis':'registered_ceiling_ex_vat','price_per_pack':'100','source':source,'manufacturer_net_price':None}]}]}
         f['foreign_price_references']={'usable_in_financial_model':False,'status':'reference_only','observations':[
             {'usable_in_financial_model':False,'rub_per_comparable_exposure':{'value':10000,'unit':'RUB_per_exposure','status':'reference_only','source':source}}]}
-        row['cohort_discovery']={'status':'ok','candidates':[{'value':333,'source':source}]}
+        row['cohort_discovery']={'status':'ok','candidates':[{'raw_value':333,'unit_hint':'persons','source':source,'usable_in_financial_model':False}]}
         p=project(d);rows=p['cards'][0]['rows']
         self.assertTrue(all(r['value'] is None for r in rows[:6]))
         scoped=[r for r in rows if r['group']=='Уточнённая воронка · фиксированная экспозиция']
@@ -143,6 +143,11 @@ class CardProjectionTests(unittest.TestCase):
         self.assertIn('2026-01-01',scoped[5]['dates'])
         for title in ['Официальная статистика — справочный контекст','Публикации — справочная эпидемиология','Зарубежные цены — только сравнение','Режим и упаковка — условная экспозиция','Поиск публикаций']:
             self.assertTrue(any(r['group']==title for r in rows),title)
+        official=next(r for r in rows if r['group']=='Официальная статистика — справочный контекст')
+        self.assertEqual((official['value'],official['unit'],official['status']),(1000,'persons','reference_only'))
+        self.assertIn('year: 2023',official['dates'])
+        ref=next(r for r in rows if r['group']=='Публикации — справочная эпидемиология')
+        self.assertEqual(ref['value'],0.1);self.assertIn('observation_years: 2015',ref['dates'])
         self.assertFalse(p['usable_in_financial_model'])
         w=load_workbook(BytesIO(workbook(p)))
         self.assertEqual(list(w.active.values)[1:],[tuple(r[k] if r[k]!='' else None for k in COLS) for r in rows]); w.close()
