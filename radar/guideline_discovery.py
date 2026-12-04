@@ -192,7 +192,7 @@ def display_fields(sentence,target,mentions,license_url):
         regimen_mentions=compounds,cohort=dict(age=age[1] if age else None,severity=severity[0] if severity else None,
         stage=None,biomarker=None,prior_therapy=None,other=excerpt))
 
-def discover_guidelines(selected,loader,xml_loader=get_xml):
+def discover_guidelines(selected,loader,xml_loader=get_xml,*,checked_xml_loader=None):
     phrases=search_terms(selected["family_name_en"])
     titleq="("+" OR ".join('TITLE:"'+p.replace('"','')+'"' for p in phrases)+")"
     common=titleq+' AND (TITLE:guideline* OR TITLE:recommendation* OR TITLE:"standards of care" OR TITLE:"practice advisory")'
@@ -254,9 +254,13 @@ def discover_guidelines(selected,loader,xml_loader=get_xml):
         docs.append(doc)
         if not pmc or not lexicon: continue
         try:
-            raw,sha,xmlurl=xml_loader(pmc)
-            root=ET.fromstring(raw)
-            if root.tag!="article": root=root.find("./article")
+            raw,sha,xmlurl=checked_xml_loader(pmc,pmid) if checked_xml_loader is not None else xml_loader(pmc)
+            if checked_xml_loader is not None:
+                from .oa_guideline_rights import checked_article
+                root,approved=checked_article(raw,pmid)
+            else:
+                root=ET.fromstring(raw)
+                if root.tag!="article": root=root.find("./article")
             if root is None or root.find("./body") is None: raise ValueError("No article body")
             ids={n.get("pub-id-type"):plain(n) for n in root.findall(".//front//article-id")}
             if ids.get("pmid")!=pmid and ids.get("pmc") not in (pmc,pmc[3:]) and ids.get("pmcid") not in (pmc,pmc[3:]):
@@ -272,7 +276,7 @@ def discover_guidelines(selected,loader,xml_loader=get_xml):
             license_node=root.find(".//front//permissions/license")
             lic=plain(license_node) if license_node is not None else ""
             href=license_node.get("{http://www.w3.org/1999/xlink}href","") if license_node is not None else ""
-            doc.update(full_text_status="found",full_text_url=xmlurl,full_text_sha256=sha,license=href or lic[:250] or None,access="public_full_text_xml",license_review_required=True)
+            doc.update(full_text_status="found",full_text_url=xmlurl,full_text_sha256=sha,license=approved if checked_xml_loader is not None else href or lic[:250] or None,access="public_full_text_xml",license_review_required=checked_xml_loader is None)
             # No verbatim redistribution beyond short evidence from any publication;
             # the complete statement is retrieved locally by locator/hash.
             seen=set()
