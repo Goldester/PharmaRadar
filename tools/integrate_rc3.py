@@ -29,6 +29,7 @@ def commerce():
     path="pharmaradar/commerce.py"
     a,b=show(SOURCES,path),show(BACKEND,path)
     b=replace(b,"market, therapy, labels","market, therapy, labels, ru_sources")
+    b=replace(b,"        return identity(store, c, q, grls)","        from radar.commercial.registry_identity_hint import probe\n        return probe(c, identity(store, c, q, grls))")
     b=replace(b,"cohort_evidence.load_bundle(cache)","cohort_evidence.load_bundle(cache, statistics_root=store.home / \"official_statistics\")")
     addition=section(a,"    from radar.commercial import cohort_reference\n","    return out\n")
     old=function(b,"bundle")
@@ -72,7 +73,8 @@ def exporter():
         for k,names in v["MODULES"].items():
             mods[k]=" ".join(dict.fromkeys((mods.get(k,"")+" "+names).split()))
         fixed.extend(v["FIXED"].split())
-    fixed.extend(["workspace_tests/b_http_client.py","tools/b_live_acceptance.py","tools/b_contract_probe.py","tools/b_integration_preflight.py"])
+    mods["radar/commercial"]+=" registry_identity_hint"
+    fixed.extend(["tools/integrate_rc3.py","workspace_tests/b_http_client.py","tools/b_live_acceptance.py","tools/b_contract_probe.py","tools/b_integration_preflight.py"])
     s=versions[0]
     s=replace(s,section(s,"MODULES = {","\n\ndef files():"),"MODULES = "+repr(mods)+"\nFIXED = "+repr(" ".join(dict.fromkeys(fixed)))+"\n")
     write(path,s)
