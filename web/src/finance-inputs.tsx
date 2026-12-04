@@ -1,0 +1,225 @@
+import {useState} from "react"
+import type {Obj} from "./types"
+
+type Path=(string|number)[]
+type Option=[string,string]
+const record=(v:unknown):Obj=>v!==null&&typeof v==="object"&&!Array.isArray(v)?v as Obj:{}
+const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[]
+const string=(v:unknown)=>typeof v==="string"||typeof v==="number"?String(v):""
+const get=(root:unknown,path:Path):unknown=>path.reduce<unknown>((v,k)=>typeof k==="number"?list(v)[k]:record(v)[k],root)
+function put(root:Obj,path:Path,value:unknown):Obj {
+  const copy=structuredClone(root)
+  let node:Obj|unknown[]=copy
+  for(let i=0;i<path.length-1;i++){
+    const k=path[i], next=path[i+1]
+    if(Array.isArray(node)){
+      const j=Number(k)
+      if(node[j]===null||typeof node[j]!=="object")node[j]=typeof next==="number"?[]:{}
+      node=node[j] as Obj|unknown[]
+    }else{
+      const key=String(k)
+      if(node[key]===null||typeof node[key]!=="object")node[key]=typeof next==="number"?[]:{}
+      node=node[key] as Obj|unknown[]
+    }
+  }
+  const k=path[path.length-1]
+  if(Array.isArray(node))node[Number(k)]=value
+  else if(value===undefined)delete node[String(k)]
+  else node[String(k)]=value
+  return copy
+}
+const kinds:Option[]=[["chronic","Хроническое"],["staged","Поэтапное"],["one_time","Однократное"],["acute","Острые эпизоды"],["prevention","Профилактика"]]
+const owners:Option[]=[["izvarino","Изварино"],["manufacturing_partner","Производственный партнёр"]]
+const statuses:Option[]=[["missing","Нет данных"],["scenario","Сценарий"],["estimate","Оценка"],["verified","Проверено"]]
+const common:Option[]=[["access_fraction","Доступ, доля 0–1"],["share_fraction","Доля назначений, 0–1"],["units_per_month","Единиц терапии в месяц / за курс"],["duration_months","Длительность, целых месяцев"],["net_price_per_unit","Цена нетто за единицу терапии"],["variable_cost_per_unit","Переменные затраты на единицу"],["royalty_fraction","Роялти, доля 0–1"],["fixed_annual_cost","Постоянные затраты за год"]]
+const longitudinal:Option[]=[["monthly_discontinuation_fraction","Прекращение терапии в месяц, доля 0–1"]]
+const population:Option[]=[["existing_eligible","Подходящие пациенты к запуску, человек"],["new_eligible_annual","Новые подходящие пациенты, человек/год"]]
+const catBase="clinical_development regulatory cmc technology_transfer_fee manufacturing_service commercialization tax working_capital other".split(" ")
+const catPartner="technology_transfer technology_transfer_revenue capex materials labor utilities quality_release manufacturing_revenue tax working_capital other".split(" ")
+const choices=(xs:string[]):Option[]=>xs.map(x=>[x,x])
+const categories=(owner:string,route:string)=>choices(owner==="manufacturing_partner"?catPartner:catBase.concat(route==="license_in"?["license_upfront","license_milestone","royalty"]:route==="rights_acquisition"?["rights_acquisition","acquisition_milestone"]:[]))
+const pending={status:"missing",value:null,missing_reason:""}
+type Edit=(path:Path,value:unknown)=>void
+function TextField({label,value,change,kind="text",required=false}:{label:string;value:unknown;change:(v:string)=>void;kind?:string;required?:boolean}){
+  return <label className="choose"><span>{label}</span><input className="input" type={kind} value={string(value)} onChange={e=>change(e.target.value)} required={required}/></label>
+}
+function NumberField({label,value,change,min=0,max,step="any",required=false}:{label:string;value:unknown;change:(v:number|null)=>void;min?:number;max?:number;step?:string;required?:boolean}){
+  return <label className="choose"><span>{label}</span><input className="input" type="number" min={min} max={max} step={step} required={required} value={string(value)} onChange={e=>change(e.target.value===""?null:e.target.valueAsNumber)}/></label>
+}
+function Choice({label,value,options,change,empty="Не выбрано",required=false}:{label:string;value:unknown;options:Option[];change:(v:string)=>void;empty?:string;required?:boolean}){
+  const current=string(value)
+  return <label className="choose"><span>{label}</span><select className="input" value={current} required={required} onChange={e=>change(e.target.value)}>
+    <option value="">{empty}</option>{current&&!options.some(([k])=>k===current)&&<option value={current}>{current} (из пакета)</option>}
+    {options.map(([k,v])=><option value={k} key={k}>{v}</option>)}</select></label>
+}
+function EvidenceField({label,value,change,scenarioOnly=false,min=0,max,step="any"}:{label:string;value:unknown;change:(v:Obj)=>void;scenarioOnly?:boolean;min?:number;max?:number;step?:string}){
+  const ev=record(value), status=string(ev.status)||"missing"
+  const edit=(key:string,v:unknown)=>change({...ev,status,value:ev.value??null,[key]:v})
+  return <div className="line my-2" aria-label={label}>
+    <strong>{label}</strong>
+    <Choice label={label+" · статус"} value={status} options={scenarioOnly?statuses.slice(0,2):statuses} change={v=>{
+      if(!v)return
+      // Preserve only provenance relevant to the new status. Never create a value.
+      const next:Obj={...ev,status:v,value:v==="missing"?null:ev.value??null}
+      for(const k of ["source","method","source_date","assumption","missing_reason"])delete next[k]
+      if(v==="missing")next.missing_reason=""
+      change(next)
+    }}/>
+    {status==="missing"?<TextField label={label+" · причина отсутствия"} value={ev.missing_reason} change={v=>edit("missing_reason",v)}/>
+      :<><NumberField label={label+" · значение"} value={ev.value} change={v=>edit("value",v)} min={min} max={max} step={step}/>
+      {status==="scenario"?<TextField label={label+" · обоснование сценария"} value={ev.assumption} change={v=>edit("assumption",v)}/>
+        :<><TextField label={label+" · источник / локатор"} value={ev.source} change={v=>edit("source",v)}/>
+          <TextField label={label+" · метод"} value={ev.method} change={v=>edit("method",v)}/>
+          <TextField label={label+" · дата источника"} value={ev.source_date} change={v=>edit("source_date",v)}/></>}</>}
+  </div>
+}
+function validateEvidence(value:unknown,label:string){
+  const e=record(value)
+  if(!Object.keys(e).length)return
+  const st=e.status
+  if(st==="missing"){
+    if(e.value!==null||!string(e.missing_reason).trim())throw Error(label+": укажи причину отсутствия; значение должно быть пустым.")
+  }else if(!["verified","estimate","scenario"].includes(String(st))||typeof e.value!=="number"||!Number.isFinite(e.value)){
+    throw Error(label+": требуется конечное числовое значение и допустимый статус.")
+  }else if(st==="scenario"?!string(e.assumption).trim():!(string(e.source).trim()&&string(e.method).trim())){
+    throw Error(label+": требуется обоснование сценария либо источник и метод.")
+  }
+}
+export function FinanceInputs({text,disabled,apply,onDirty}:{text:string;disabled:boolean;apply:(packet:Obj)=>void;onDirty:(dirty:boolean)=>void}){
+  let packet:Obj
+  try{packet=record(JSON.parse(text))}catch{return null}
+  const candidate=record(packet.candidate)
+  if(packet.schema_version!==1||!candidate.nct||!candidate.indication||!packet.patient_forecast||!packet.cashflow_model)return null
+  return <Editor key={text} original={packet} disabled={disabled} apply={apply} onDirty={onDirty}/>
+}
+function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean;apply:(packet:Obj)=>void;onDirty:(dirty:boolean)=>void}){
+  const [draft,setDraft]=useState(()=>structuredClone(original))
+  const [error,setError]=useState("")
+  const dirty=JSON.stringify(draft)!==JSON.stringify(original)
+  const change:Edit=(path,value)=>{
+    const next=put(draft,path,value)
+    setDraft(next);onDirty(JSON.stringify(next)!==JSON.stringify(original));setError("")
+  }
+  const d:Path=["candidate","review_decisions"], p:Path=["patient_forecast","inputs"], m:Path=["cashflow_model"], c:Path=["cashflow_coverage"], i:Path=["integration"]
+  const at=(path:Path)=>get(draft,path)
+  const val=(path:Path,v:string)=>change(path,v||null)
+  const choice=(path:Path,label:string,options:Option[],empty?:string)=><Choice label={label} value={at(path)} change={v=>val(path,v)} options={options} empty={empty}/>
+  const txt=(path:Path,label:string,kind?:string)=><TextField label={label} value={at(path)} change={v=>val(path,v)} kind={kind}/>
+  const num=(path:Path,label:string,max?:number,min=0)=><NumberField label={label} value={at(path)} change={v=>change(path,v)} min={min} max={max} step="1"/>
+  const ev=(path:Path,label:string,max?:number,min=0,step="any")=><EvidenceField label={label} value={at(path)} change={v=>change(path,v)} max={max} min={min} step={step}/>
+  const kind=string(at([...d,"kind"])), model=record(at(m)), inputs=record(at(p)), reviews=record(at([...d,"reviews"])), assumptions=record(at([...d,"assumptions"]))
+  const events=list(model.events).map(record), flows=list(model.cash_flows).map(record)
+  const profiles=["access_fraction_by_year","share_fraction_by_year"]
+  const special:Option[]=kind==="acute"?[["eligible_episodes_annual","Подходящие эпизоды в год"]]:kind==="prevention"?[["eligible_due_annual","Подходящие курсы в год"]]:population
+  const fields:Option[]=[["base_year","Первый полный год лечения"],["horizon_years","Горизонт прогноза, лет"],...special,...common,...(["chronic","staged"].includes(kind)?longitudinal:[])]
+  const eventOptions=events.filter(x=>string(x.id)).map(x=>[string(x.id),string(x.id)] as Option)
+  const discard=()=>{setDraft(structuredClone(original));onDirty(false);setError("")}
+  const save=()=>{
+    try{
+      // Validate edited evidence records only. The authoritative finance engine
+      // checks the complete contract including all source reviews and both gates.
+      for(const [key,value] of Object.entries(inputs)){
+        if(profiles.includes(key)){for(const [n,item] of list(value).entries())validateEvidence(item,key+"["+n+"]")}
+        else validateEvidence(value,key)
+        if(key in reviews||key in assumptions)throw Error(key+": значение дублирует решение по источнику или сценарий.")
+      }
+      for(const [key,value] of Object.entries(assumptions))validateEvidence(value,key)
+      for(const owner of owners.map(([x])=>x))validateEvidence(at([...m,"discount_rate",owner]),"Дисконтирование "+owner)
+      for(const [n,row] of events.entries())validateEvidence(row.conditional_probability,"Событие "+(n+1))
+      for(const [n,row] of flows.entries())validateEvidence(row.amount,"Денежный поток "+(n+1))
+      if(!dirty)return
+      // The clinical identity bundle is not edited by this form. All changed
+      // financial assumptions require a fresh explicit commercial approval.
+      const next=put(draft,["candidate","review"],{status:"pending"})
+      apply(next);onDirty(false)
+    }catch(e){setError((e as Error).message)}
+  }
+  return <section aria-label="Финансовые предпосылки" className="my-4">
+    <h2>Финансовые предпосылки</h2>
+    <p className="caption">Заполни только проверенные входы. Доля 0,2 означает 20%. Сценарии не являются рыночным фактом; неизвестное значение оставь пустым. Новые значения не переносятся из предварительного досье. После применения требуется второе подтверждение.</p>
+    <fieldset disabled={disabled}>
+      <details open><summary>Пациенты, доступ, назначения, цена</summary>
+        {choice([...d,"kind"],"Тип спроса",kinds)}
+        {!kind&&<p className="caption">Выбери тип спроса для соответствующих единиц популяции.</p>}
+        {fields.map(([key,label])=>{
+          const path=[...p,key]
+          const fraction=key.includes("fraction")
+          const max=fraction?1:key==="base_year"?2200:key==="horizon_years"?30:undefined
+          const min=key==="base_year"?1900:["horizon_years","duration_months"].includes(key)?1:0
+          const step=["base_year","horizon_years","duration_months"].includes(key)?"1":"any"
+          if(key in reviews)return <div key={key} className="line"><strong>{label}</strong><p>Выбран источник: {string(record(reviews[key]).candidate_id)}. Сохранённое решение не изменяется автоматически.</p><button type="button" className="btn" onClick={()=>{if(confirm("Удалить решение по источнику?"))change([...d,"reviews",key],undefined)}}>Удалить решение по источнику</button></div>
+          if(key in assumptions)return <div key={key}><EvidenceField label={label+" · допущение"} value={assumptions[key]} scenarioOnly max={max} min={min} step={step} change={v=>change([...d,"assumptions",key],v)}/><button type="button" className="btn" onClick={()=>change([...d,"assumptions",key],undefined)}>Удалить допущение {label}</button></div>
+          return <div key={key}>{ev(path,label,max,min,step)}{key in inputs&&<button type="button" className="btn" onClick={()=>change(path,undefined)}>Убрать вход {label}</button>}</div>
+        })}
+        {Object.keys(inputs).filter(k=>!fields.some(([x])=>x===k)&&!profiles.includes(k)).map(k=><p key={k} className="notice warn">В пакете есть вход другого типа: {k}. <button type="button" className="btn" onClick={()=>change([...p,k],undefined)}>Удалить</button></p>)}
+        {profiles.map(key=><details key={key}><summary>{key==="access_fraction_by_year"?"Доступ по годам":"Доля назначений по годам"}</summary>
+          <p className="caption">Индексы 0…горизонт. Профиль заменяет скаляр в расчёте; проверь длину.</p>
+          {list(inputs[key]).map((item,n)=><EvidenceField key={n} label={key+" · год "+n} value={item} max={1} change={v=>change([...p,key,n],v)}/>)}
+          <button type="button" className="btn" disabled={list(inputs[key]).length>=31} onClick={()=>change([...p,key],[...list(inputs[key]),{...pending}])}>Добавить год {key}</button>
+          {key in inputs&&<button type="button" className="btn" onClick={()=>change([...p,key],undefined)}>Удалить профиль {key}</button>}
+        </details>)}
+      </details>
+      <details><summary>Единицы, валюта и горизонт денежных потоков</summary>
+        {txt([...i,"currency"],"Валюта прогноза (ISO, например RUB)")}
+        {txt([...i,"treatment_unit"],"Единица терапии (например упаковка)")}
+        {choice([...i,"price_basis"],"База цены",[["per_treatment_unit","За единицу терапии"]])}
+        {choice([...i,"launch_event_id"],"Событие коммерческого запуска",eventOptions)}
+        {txt([...m,"currency"],"Валюта денежных потоков (ISO)")}
+        {num([...m,"base_year"],"Базовый год денежных потоков",2200,1900)}
+        {num([...m,"horizon_years"],"Горизонт денежных потоков",30,1)}
+        {choice([...m,"money_basis"],"База денежных потоков",[["nominal","Номинальная"],["real","Реальная"]])}
+        {choice([...m,"discount_rate_basis"],"База ставки дисконтирования",[["nominal","Номинальная"],["real","Реальная"]])}
+      </details>
+      <details><summary>Маршруты и полнота затрат обеих сторон</summary>
+        {owners.map(([owner,label])=><div className="line my-3" key={owner}><h3>{label}</h3>
+          {choice([...m,"routes",owner],"Маршрут · "+label,owner==="izvarino"?[["own_development","Собственная разработка"],["license_in","Лицензирование"],["rights_acquisition","Покупка прав"]]:[["contract_manufacturing","Контрактное производство"]],owner==="izvarino"?"Не выбрано":"Не моделируется")}
+          {choice([...m,"tax_treatment",owner],"Налоги · "+label,[["pre_tax","До налогов"],["tax_cash_flows_included","Налоговые потоки включены"]])}
+          {ev([...m,"discount_rate",owner],"Ставка дисконтирования · "+label,undefined,-0.999999)}
+          {choice([...c,owner,"status"],"Полнота потоков · "+label,owner==="izvarino"?[["incomplete","Неполно"],["complete","Полно"]]:[["not_modelled","Не моделируется"],["incomplete","Неполно"],["complete","Полно"]])}
+          {txt([...c,owner,"reviewer"],"Проверяющий · "+label)}
+          {txt([...c,owner,"reviewed_at"],"Дата проверки · "+label,"date")}
+          {txt([...c,owner,"rationale"],"Обоснование полноты · "+label)}
+        </div>)}
+      </details>
+      <details><summary>События и вероятности</summary>
+        <p className="caption">Год — индекс от базового года денежных потоков. CatBoost не используется как вероятность.</p>
+        {events.map((row,n)=><div className="line my-3" key={n}>
+          {txt([...m,"events",n,"id"],"ID события "+(n+1))}
+          {choice([...m,"events",n,"parent_event_id"],"Родитель события "+(n+1),eventOptions.filter(([id])=>id!==row.id),"Без родителя")}
+          {num([...m,"events",n,"year"],"Год события "+(n+1),30)}
+          {ev([...m,"events",n,"conditional_probability"],"Условная вероятность события "+(n+1),1)}
+          <button className="btn" type="button" onClick={()=>{if(confirm("Удалить событие? Проверь связанные потоки."))change([...m,"events"],events.filter((_,j)=>j!==n))}}>Удалить событие {n+1}</button>
+        </div>)}
+        <button className="btn" type="button" disabled={events.length>=16} onClick={()=>change([...m,"events"],[...events,{id:"",parent_event_id:null,year:null,conditional_probability:{...pending}}])}>Добавить событие</button>
+      </details>
+      <details><summary>Денежные потоки по владельцам</summary>
+        <p className="caption">Не вводи выручку от продукта вручную: её создаёт адаптер прогноза. Для внутреннего трансферта нужны две согласованные записи с одним ID. Суммы не переводятся между валютами автоматически.</p>
+        {flows.map((row,n)=>{
+          const b:Path=[...m,"cash_flows",n], owner=string(row.owner), condition=record(row.conditional_on)
+          const prefix="Поток "+(n+1)
+          return <div key={n} className="line my-3"><h3>{prefix}</h3>
+            {txt([...b,"id"],prefix+" · ID")}
+            {choice([...b,"owner"],prefix+" · владелец",owners)}
+            {choice([...b,"category"],prefix+" · категория",categories(owner,string(at([...m,"routes","izvarino"]))))}
+            {choice([...b,"direction"],prefix+" · направление",[["inflow","Поступление"],["outflow","Расход"]])}
+            {num([...b,"year"],prefix+" · год",30)}
+            {txt([...b,"currency"],prefix+" · валюта")}
+            {ev([...b,"amount"],prefix+" · сумма")}
+            <Choice label={prefix+" · условие"} value={condition.event_id} options={eventOptions} empty="Без условия" change={v=>change([...b,"conditional_on"],v?{event_id:v,outcome:condition.outcome??null}:null)}/>
+            {!!condition.event_id&&choice([...b,"conditional_on","outcome"],prefix+" · исход",[["success","Успех"],["failure","Неуспех"]])}
+            <label className="row"><input type="checkbox" checked={row.internal_transfer===true} onChange={e=>change(b,{...row,internal_transfer:e.target.checked,transaction_id:e.target.checked?row.transaction_id??"":null})}/>{prefix} · внутренний трансферт</label>
+            {row.internal_transfer===true&&txt([...b,"transaction_id"],prefix+" · ID трансферта")}
+            <button className="btn" type="button" onClick={()=>{if(confirm("Удалить денежный поток?"))change([...m,"cash_flows"],flows.filter((_,j)=>j!==n))}}>Удалить {prefix}</button>
+          </div>
+        })}
+        <button className="btn" type="button" onClick={()=>change([...m,"cash_flows"],[...flows,{id:"",owner:null,category:null,direction:null,year:null,currency:null,amount:{...pending},conditional_on:null,internal_transfer:false,transaction_id:null}])}>Добавить денежный поток</button>
+      </details>
+      {error&&<p role="alert">{error}</p>}
+      <div className="actions my-3">
+        <button type="button" className="btn primary" disabled={!dirty} onClick={save}>Применить финансовые предпосылки</button>
+        <button type="button" className="btn" disabled={!dirty} onClick={discard}>Отменить правки предпосылок</button>
+      </div>
+      {dirty&&<p className="notice warn">Есть неприменённые правки. Примени или отмени их перед подтверждением или расчётом.</p>}
+    </fieldset>
+  </section>
+}
