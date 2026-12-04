@@ -311,6 +311,25 @@ def project(dossier, ranking_context=None):
                         'unit':numeric.get('unit_family'),'status':'needs_manual_review',
                         'reason':'Не измеренный рынок; требуется проверка источника, территории, когорты, периода, знаменателя и единицы.'},
                         mp+'/publications/'+str(j)+'/numeric_candidates/'+str(k),numeric)
+                    if (numeric.get('metric') == 'clinical_eligibility'
+                            and numeric.get('unit_family') in ('patients', 'percent')
+                            and numeric.get('search_scope') == 'RU_SEARCH'
+                            and numeric.get('status') == 'candidate' and not numeric.get('flags')
+                            and numeric.get('id') and obj(numeric.get('source')).get('sha256')):
+                        draft = dict(candidate_id=numeric['id'], source_sha256=numeric['source']['sha256'],
+                                     inn=molecule, indication=indication, field=None, metric=None,
+                                     population_id=None, period=None, reviewed_at=None)
+                        draft.update(dict.fromkeys(('reviewer', 'method', 'source_locator',
+                                                    'population_evidence', 'geography_evidence',
+                                                    'denominator_evidence', 'period_evidence', 'metric_definition')))
+                        draft['criteria'] = dict.fromkeys(('age', 'subtype', 'severity', 'treatment_line', 'contraindications'))
+                        for check in ('source_checked', 'identity_confirmed', 'cohort_match', 'national_ru_scope',
+                                      'unit_confirmed', 'period_confirmed', 'denominator_confirmed'):
+                            draft[check] = False
+                        add('Экспертный разбор когорты', 'Черновик решения по наблюдению',
+                            {'value': draft, 'status': 'needs_manual_review',
+                             'reason': 'Заполните основания и проверки для выбранного поля перед передачей в market-evidence-review.'},
+                            mp+'/publications/'+str(j)+'/numeric_candidates/'+str(k), numeric)
         evidence=obj(row.get('indication_evidence'))
         if evidence and evidence.get('usable_in_financial_model') is False:
             ep=root+'/indication_evidence'
