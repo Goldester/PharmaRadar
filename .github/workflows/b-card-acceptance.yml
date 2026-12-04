@@ -80,6 +80,13 @@ jobs:
           python-version: '3.12'
       - name: Audit pinned PR merge conflicts (no shared refs modified)
         run: python tools/b_integration_preflight.py "$RUNNER_TEMP/b-integration.json"
+      - name: Probe both pinned real producer contracts on isolated checkouts
+        run: |
+          python -m pip install 'openpyxl==3.1.5'
+          git worktree add --detach "$RUNNER_TEMP/b-sources" 1e90795662060f1e8bfea3fe1e9cded274e9052f
+          git worktree add --detach "$RUNNER_TEMP/b-backend" 78ce29e73aceacd82d85cdc4269c4e6462bab627
+          python tools/b_contract_probe.py sources "$RUNNER_TEMP/b-sources"
+          python tools/b_contract_probe.py backend "$RUNNER_TEMP/b-backend"
       - name: Upload conflict report
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
