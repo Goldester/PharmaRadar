@@ -15,6 +15,23 @@ def fixture(name, indication, nct, values):
 
 
 class CardProjectionTests(unittest.TestCase):
+    def test_missing_target_and_rejected_source_survive_excel(self):
+        dossier = fixture('Synthetic molecule', 'Synthetic condition', 'NCT00000001', [None]*6)
+        funnel = dossier['indication_dossiers'][0]['preliminary_potential']['indication_funnel']
+        funnel['cohort_estimate'] = {
+            'first_missing': 'Confirm target definition', 'scope': {'period': '2026'},
+            'candidate_assessment': [{'decision': 'rejected', 'reason': 'Regional sample',
+                                      'source': 'https://example.invalid/synthetic'}]}
+        projection = project(dossier)
+        rows = [r for r in projection['cards'][0]['rows'] if r['group'] == 'Экспертный разбор когорты']
+        self.assertEqual([r['value'] for r in rows], ['Confirm target definition', None, 'Regional sample'])
+        self.assertEqual(rows[2]['links'], 'https://example.invalid/synthetic')
+        sheet = load_workbook(BytesIO(workbook(projection))).active
+        exported = [dict(zip(COLS, cells)) for cells in sheet.values]
+        self.assertEqual([(r['path'], r['value'], r['status']) for r in rows],
+                         [(r['path'], r['value'], r['status']) for r in exported
+                          if r['group'] == 'Экспертный разбор когорты'])
+
     def test_two_mnns_card_xlsx_parity(self):
         for name,ind,nct,values in [('ралинепаг','PAH','NCT00000001',[120,120,36,None,468,163800000]),('дупилумаб','Atopic Dermatitis','NCT00000002',[1000,500,100,2600,1300,123000])]:
             with self.subTest(name=name):
