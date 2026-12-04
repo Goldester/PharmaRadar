@@ -15,7 +15,7 @@ NUM = r'(?:\d{1,9}(?:[.,]\d{1,6})?)'
 PERCENT = re.compile(r'\b(prevalence|incidence|treatment coverage|proportion of treated patients|proportion of untreated patients|распространенность|заболеваемость)\s*(?:was|were|of|:|=|составила|составил)\s*(' + NUM + r')\s*%', re.I)
 RATE = re.compile(r'\b(incidence(?: rate)?|prevalence)\s*(?:was|of|:|=)\s*(' + NUM + r')\s*(?:per|/)\s*(1[ ,]?000|100[ ,]?000)\s*(person[- ]years?|persons?|population|people)\b', re.I)
 PAIR = re.compile(r'\b(\d{1,9})\s+(?:of|out of)\s+(\d{1,9})\s+(?:participants|respondents|patients|subjects)\b', re.I)
-COUNT = re.compile(r'\b(?:registered|diagnosed|incident|prevalent|eligible|treated)\s+(?:cases|patients)\s*(?:numbered|were|was|:|=)\s*(\d{1,3}(?:[ ,]\d{3})+|\d{1,9})\b(?![.,]\d)', re.I)
+COUNT = re.compile(r'\b(?:registered|diagnosed|incident|prevalent|eligible|treated)\s+(?:cases|patients)\s*(?:numbered|count\s*(?:was|:|=))\s*(\d{1,3}(?:[ ,]\d{3})+|\d{1,9})\b(?![.,]\d|\s*(?:%|/|per\b|of\b|out of\b|years?\b|months?\b))', re.I)
 INTERNAL = re.compile(r'\b(?:M|ct)-[a-f0-9]{16,}\b', re.I)
 
 
@@ -77,7 +77,7 @@ def extract(root, source, names):
                         continue
                     fields = dict(metric_hint='sample_ratio', raw_value=None, unit_hint=None, numerator_candidate=n, denominator_candidate=d)
                 elif pattern is COUNT:
-                    fields = dict(metric_hint='reported_count', raw_value=int(re.sub(r'[ ,]', '', m[1])), unit_hint='persons_or_cases_unverified', numerator_candidate=None, denominator_candidate=None)
+                    fields = dict(metric_hint='reported_count', raw_value=m[1], unit_hint='persons_or_cases_unverified', numerator_candidate=None, denominator_candidate=None)
                 else:
                     v = m[2].replace(',', '.')
                     if pattern is PERCENT:
