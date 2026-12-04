@@ -114,11 +114,15 @@ def task(store, request, job):
         return commerce.run(store,request,job)
     packet = json.loads(request.payload) if isinstance(request.payload, str) else request.payload
     if kind == "finance":
-        from radar.commercial.dossier import build_dossier, build_scenarios
+        from radar.commercial.dossier import build_dossier, build_scenarios, build_route_comparison
 
         job.progress("Проверяю подтверждения и финансовые предпосылки")
         try:
-            return build_scenarios(packet) if request.operation == "scenarios" else build_dossier(packet)
+            if request.operation == "scenarios":
+                return build_scenarios(packet)
+            if request.operation == "route-comparison":
+                return build_route_comparison(packet)
+            return build_dossier(packet)
         except (KeyError, ValueError):
             raise Problem(
                 "Расчёт отклонён. Проверь полноту исходных данных, согласованность сценария и оба экспертных подтверждения с актуальными SHA-256."

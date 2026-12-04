@@ -623,6 +623,68 @@ class FinanceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approvals"):
             dossier.build_scenarios(dict(schema=dossier.SCENARIO_SCHEMA, cases=cases))
 
+    def route_cases(self, route, engine):
+        cases = {}
+        for name, price in zip(dossier.SCENARIO_NAMES, (80, 100, 120)):
+            case = payload()
+            case["cashflow_model"]["routes"]["izvarino"] = engine
+            case["patient_forecast"]["inputs"]["net_price_per_unit"] = scenario(price)
+            case["route_evidence"] = {field: dict(status="confirmed_positive", date="2026-01-01",
+                method="Synthetic fixture only", source=dict(reference="synthetic document", locator="line 1"))
+                for field in dossier.ROUTE_REQUIREMENTS[route]}
+            _refresh_hashes(case)
+            cases[name] = case
+        return dict(cases=cases)
+
+    def test_route_comparison_uses_real_engine_and_does_not_rank_unknown(self):
+        options = dict(development=self.route_cases("development", "own_development"),
+                       licensing=self.route_cases("licensing", "license_in"))
+        for case in options["licensing"]["cases"].values():
+            case["cashflow_model"]["cash_flows"][0]["amount"] = scenario(2000)
+            _refresh_hashes(case)
+        out = dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA,
+                                                  routes=options))
+        ranked = out["rankings"]["base"]["izvarino"]
+        self.assertEqual([x["route"] for x in ranked["comparable"]], ["development", "licensing"])
+        self.assertEqual(ranked["status"], "partial")
+        self.assertEqual(out["routes"]["localization"]["status"], "not_modelled")
+        self.assertIsNone(out["refusal"]["expected_npv"])
+        self.assertFalse(out["decision"]["automatic_selection"])
+        self.assertFalse(out["rankings"]["base"]["manufacturing_partner"]["comparable"])
+        case = options["licensing"]["cases"]["base"]
+        case["route_evidence"]["territorial_rights"]["status"] = "confirmed_negative"
+        _refresh_hashes(case)
+        out = dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA,
+                                                  routes=options))
+        self.assertEqual(out["routes"]["licensing"]["scenarios"]["base"]["feasibility"]["status"], "blocked")
+        self.assertEqual(len(out["rankings"]["base"]["izvarino"]["comparable"]), 1)
+
+    def test_route_comparison_rejects_label_and_incomparable_rate(self):
+        options = dict(development=self.route_cases("development", "license_in"))
+        with self.assertRaisesRegex(ValueError, "Route label"):
+            dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options))
+        options = dict(development=self.route_cases("development", "own_development"),
+                       licensing=self.route_cases("licensing", "license_in"))
+        case = options["licensing"]["cases"]["base"]
+        case["cashflow_model"]["discount_rate"]["izvarino"] = scenario(.2)
+        _refresh_hashes(case)
+        with self.assertRaisesRegex(ValueError, "discount rates"):
+            dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options))
+
+    def test_route_evidence_is_covered_by_existing_approval(self):
+        options = dict(development=self.route_cases("development", "own_development"))
+        options["development"]["cases"]["base"]["route_evidence"]["freedom_to_operate"]["status"] = "confirmed_negative"
+        with self.assertRaisesRegex(ValueError, "approvals"):
+            dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options))
+
+    def test_annual_profiles_reach_reviewed_financial_engine(self):
+        case = payload()
+        case["patient_forecast"]["inputs"]["share_fraction_by_year"] = [
+            scenario(.1), scenario(.2), scenario(.3)]
+        _refresh_hashes(case)
+        out = dossier.build_dossier(case)
+        self.assertEqual(len(out["patient_forecast"]["annual_schedule"]), 3)
+
     def test_envelope_does_not_bypass_gates(self):
         payload = dict(schema=dossier.SCENARIO_SCHEMA,
                        cases={name: {"schema_version": 1, "candidate": {}}
