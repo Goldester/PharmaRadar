@@ -46,7 +46,7 @@ def commerce():
     helper='def attach_ru_sources(store, result, hit, target, grls, query):\n'+raw+'    return result\n\n\n'
     b=replace(b,'def access_context(store, target):',helper+'def access_context(store, target):')
     b=replace(b,'    result["access"] = access_context(store, target)\n    result["label_evidence"]','    attach_ru_sources(store, result, hit, target, grls, op.query)\n    result["label_evidence"]')
-    b=replace(b,'                result["access"] = access_context(store, target)','        if "ru_source_bundle" not in result and safe(op.query.strip()) and ids.CYRILLIC.search(op.query):\n            attach_ru_sources(store, result, hit, op.query.strip(), grls, op.query)')
+    b=replace(b,'                result["access"] = access_context(store, target)','                attach_ru_sources(store, result, hit, target, grls, op.query)\n        if "ru_source_bundle" not in result and safe(op.query.strip()) and ids.CYRILLIC.search(op.query):\n            attach_ru_sources(store, result, hit, op.query.strip(), grls, op.query)')
     b=replace(b,'    result["cohort_index"] = bundle(store, root)["published_index"]','    cohort_sources = bundle(store, root)\n    result["cohort_index"] = cohort_sources["published_index"]\n    result["cohort_reference_index"] = cohort_sources.get("reference_index", {})\n    result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})')
     # Supplemental per-indication contract must not expose a second contradictory RU bundle.
     b=replace(b,'        row["commercial_contract"] = interface_contract(row, result)','        row["commercial_contract"] = interface_contract(row, result)\n        row["commercial_contract"]["registration_access_context"] = result["ru_source_bundle"]')
@@ -108,9 +108,20 @@ def integrate():
     labels=Path(label_path).read_text("utf8")
     labels=replace(labels,"page_records=len(rows), errors=errors, source=listing.reference()))","page_records=len(rows), errors=errors, receipt=listing.reference()))")
     write(label_path,labels)
+    # Full workspace tests use ordinary loopback HTTP as B tests already do.
+    # No new runtime dependency, no weakening of origin or secret assertions.
+    test_path="workspace_tests/test_workspace.py"
+    tests=Path(test_path).read_text("utf8")
+    tests=replace(tests,"from fastapi.testclient import TestClient","from workspace_tests.b_http_client import TestClient")
+    tests=replace(tests,'        self.c = TestClient(self.app, base_url="http://127.0.0.1")\n        self.c.__enter__()\n        self.addCleanup(self.c.__exit__, None, None, None)','        manager = TestClient(self.app, base_url="http://127.0.0.1")\n        self.c = manager.__enter__()\n        self.addCleanup(manager.__exit__, None, None, None)')
+    write(test_path,tests)
+    client_path="workspace_tests/b_http_client.py"
+    client=Path(client_path).read_text("utf8")
+    client=replace(client,'    def post(self, path, **kwargs):\n        return self.request("POST", path, **kwargs)','    def post(self, path, **kwargs):\n        return self.request("POST", path, **kwargs)\n\n    def put(self, path, **kwargs):\n        return self.request("PUT", path, **kwargs)\n\n    def delete(self, path, **kwargs):\n        return self.request("DELETE", path, **kwargs)')
+    write(client_path,client)
     for path in git("ls-files","*.py").stdout.splitlines():
         compile(Path(path).read_bytes(),path,"exec")
-    git("add","pharmaradar/commerce.py","radar/commercial/cohort_estimate.py","tools/export_workspace.py",label_path)
+    git("add","pharmaradar/commerce.py","radar/commercial/cohort_estimate.py","tools/export_workspace.py",label_path,test_path,client_path)
     if git("diff","--cached","--quiet",check=False).returncode:git("commit","-m","Reconcile integrated evidence contracts")
     print("INTEGRATED_SOURCE_SHA",git("rev-parse","HEAD").stdout.strip(),flush=True)
 
