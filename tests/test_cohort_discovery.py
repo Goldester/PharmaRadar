@@ -94,6 +94,24 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(len(calls),2)
         self.assertEqual(r['full_text_attempts'],2)
 
+    def test_explicit_count_and_coverage_no_inference(self):
+        raw=ARTICLE.replace(b'Synthetic disease prevalence was 12.5%',b'Synthetic disease registered patients numbered 1,234. Synthetic disease prevalence was 12.5%')
+        def count_loader(pmid,pmcid):
+            root,lic=checked_article(raw,pmid)
+            return root,lic,{'sha256':'c'*64}
+        r=discover(Client(total=20),'Synthetic disease',article_loader=count_loader)
+        count=next(x for x in r['candidates'] if x['metric_hint']=='reported_count')
+        self.assertEqual(count['raw_value'],1234)
+        self.assertEqual(count['unit_hint'],'persons_or_cases_unverified')
+        self.assertIsNone(count['territory'])
+        self.assertFalse(count['usable_as_eligible_population'])
+        self.assertEqual(r['coverage_summary']['permitted_full_texts'],1)
+        self.assertEqual(r['coverage_summary']['truncated_queries'],3)
+        self.assertEqual(r['coverage_summary']['numeric_candidates'],5)
+        metadata=discover(Client(),'Synthetic disease')
+        self.assertFalse(metadata['coverage_summary']['full_text_enabled'])
+        self.assertEqual(metadata['coverage_summary']['full_text_not_checked'],1)
+
     def test_not_open_access_never_loaded(self):
         r=discover(Client([dict(pmid='123',pmcid='PMC123',isOpenAccess='N')]),'Synthetic disease',article_loader=loader)
         self.assertEqual(r['full_text_attempts'],0)
