@@ -193,6 +193,8 @@ function Draft({
           </div>
         </div>
       )}
+      {!!r.indication_inventory && <Evidence label="Все найденные контексты и охват реестра" value={r.indication_inventory}/>}
+      {!!r.deferred_indication_contexts && <Evidence label="Отложенные контексты и причины" value={r.deferred_indication_contexts}/>}
       <Evidence label="Полное досье и источники" value={r} />
     </>
   )
@@ -386,6 +388,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                   query: params().mid || q,
                 live: data.has("live"),
                 full_text: data.has("full_text"),
+                max_indications: Number(data.get("max_indications") || 3),
                 indication: indication || undefined,
                 nct: nct || undefined,
               })
@@ -414,7 +417,9 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             <label className="row mt-2"><input name="full_text" type="checkbox" /> Проверять доступные полные тексты публикаций с разрешённой лицензией</label>
             <p className="caption">До трёх статей на показание; извлечённые числа требуют проверки когорты, периода и знаменателя.</p>
             <details>
-              <summary>Уточнить показание и протокол</summary>
+              <summary>Уточнить показание, протокол и глубину анализа</summary>
+              <label className="choose"><span>Максимум подробно исследуемых показаний (1–10)</span><input className="input" type="number" name="max_indications" min={1} max={10} defaultValue={3}/></label>
+              <p className="caption">Не предел числа найденных показаний; остальные остаются в перечне исследования.</p>
               <div className="grid gap-3 sm:grid-cols-2">
                 <input
                   name="indication"
