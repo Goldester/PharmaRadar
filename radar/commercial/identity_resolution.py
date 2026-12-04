@@ -51,6 +51,15 @@ def transliteration_variants(value, limit=24):
     def add(candidate):
         if candidate and candidate not in variants and len(variants) < limit:
             variants.append(candidate)
+    # Internationalized spelling of recurring Greek/Latin and INN word
+    # parts; these are query hypotheses, not an INN mapping table.
+    stem = base
+    for old, new in (("gidr", "hydr"), ("khlor", "chlor"), ("tiaz", "thiaz"),
+                     ("itr", "ythr"), ("mits", "myc"), ("ks", "x"), ("ts", "c")):
+        stem = stem.replace(old, new)
+    add(stem)
+    if stem[-1:] in {"l", "n", "r", "d", "t", "m", "s", "z"}:
+        add(stem + "e")
     for current in variants:
         if len(variants) >= limit:
             break

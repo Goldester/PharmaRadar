@@ -59,7 +59,9 @@ class IdentityTest(unittest.TestCase):
                               ("амоксициллин", "amoxicillin"),
                               ("пембролизумаб", "pembrolizumab"),
                               ("метотрексат", "methotrexate"),
-                              ("флуконазол", "fluconazole")):
+                              ("флуконазол", "fluconazole"),
+                              ("эритромицин", "erythromycin"),
+                              ("гидрохлоротиазид", "hydrochlorothiazide")):
             with self.subTest(russian=russian):
                 self.assertIn(latin, ids.transliteration_variants(russian))
                 out = ids.resolve_molecule(FakeChEMBL(latin), russian,
