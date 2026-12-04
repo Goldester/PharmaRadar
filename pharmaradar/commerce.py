@@ -620,7 +620,7 @@ def run(store, op, job):
                 job.preview(
                     "Публикации Europe PMC", dict(total=snap.payload.get("hitCount"), ref=snap.reference())
                 )
-            except (SourceError, ValueError):
+            except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError):
                 pass
 
         global_task = pool.submit(global_search)
@@ -643,7 +643,10 @@ def run(store, op, job):
             max_indications=getattr(op, "max_indications", 3),
         )
         global_task.result()
-        result["library"] = related.result()
+        try:
+            result["library"] = related.result()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            result["library"] = dict(status="source_unavailable", error=str(exc)[:180])
     if result["global_literature"]["status"] == "error":
         # A narrower, separately labelled search. Do not assign its results to any indication.
         try:
@@ -660,8 +663,8 @@ def run(store, op, job):
                 publications=[{k: r.get(k) for k in ("title", "pmid", "doi", "pubYear")} for r in articles],
             )
             net.log.update(short.log)
-        except SourceError:
-            pass
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            result["global_literature"]["recovery_error"] = str(exc)[:180]
     from radar.commercial.discovery import market_research
     # Supplemental metadata is separate from the checksummed clinical packet.
     # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
@@ -669,7 +672,11 @@ def run(store, op, job):
     ru_net = Network(store, net.live and ru_consent, job)
     def supplement(row):
         job.progress("Рыночные публикации · " + row["indication"])
-        row["local_therapy_maps"] = maps(store, row["indication"])
+        try:
+            row["local_therapy_maps"] = maps(store, row["indication"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            row["local_therapy_maps"] = []
+            row["local_therapy_maps_error"] = str(exc)[:180]
         row["russian_regimen_context"] = russian_regimen_context(store, row["indication"], target, ru_net,
             selection=getattr(op, "selection", None) if op.indication == row["indication"] else None)
         if net.live and not ru_consent:
@@ -685,10 +692,32 @@ def run(store, op, job):
     result["access"] = access_context(store, target)
     result["label_evidence"] = labels.molecule_label_context(
         store, terms, net, search_remote=True)
+    from radar.commercial.label_dossiers import build_label_dossiers
+    from radar.commercial.preliminary_potential import price_anchors
+    label_dossiers = build_label_dossiers(result, requested_indication=op.indication,
+        requested_nct=op.nct, max_topics=getattr(op, "max_indications", 3))
+    result["label_indication_dossiers"] = label_dossiers
+    # Separate bounded research path, not an NCT or a finance packet.
+    target_market = next((x for x in result.get("russian_market_evidence", []) if x.get("role") == "target"), None)
+    def label_supplement(row):
+        supplement(row)
+        row["registration_access_context"] = dict(registration=(target_market or {}).get("result", {}) or {},
+            access=result["access"], scope="molecule_only_not_indication_or_patient_eligibility")
+        row["price_anchors"] = price_anchors(target_market, "target") if target_market else []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(label_supplement, label_dossiers["dossiers"]))
+    net.log.update(ru_net.log)
     result["evidence_path"] = ("registry_indication_dossier" if result["indication_dossiers"] else
+        "label_indication_dossier" if label_dossiers["dossiers"] else
         "label_context_only" if result["label_evidence"]["records"] else "no_confirmed_indication_in_checked_sources")
     from radar.commercial.regimen_candidates import CANDIDATE_SCHEMA, pack_candidates
     schedules = [s for r in result["label_evidence"]["records"] for s in r.get("regimen_candidates", [])]
+    for row in label_dossiers["dossiers"]:
+        ru = row["russian_regimen_context"]
+        packs = pack_candidates(row["price_anchors"])
+        row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
+            schedule_candidates=[*ru["schedule_candidates"], *schedules], pack_candidates=packs,
+            status="review_required", review_operation="regimen-evidence-review", usable_in_financial_model=False)
     for row in result["indication_dossiers"]:
         packs = pack_candidates((row.get("preliminary_potential") or {}).get("price_anchors", []))
         ru = row["russian_regimen_context"]
