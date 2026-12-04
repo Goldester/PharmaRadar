@@ -3,6 +3,7 @@ from io import BytesIO
 import json
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
+from radar.commercial.market_reference import concept
 
 SCHEMA = 'pharmaradar.commercial.indication_funnel.v1'
 DOSSIER = 'pharmaradar.commercial.molecule_dossier.v1'
@@ -65,16 +66,17 @@ def project(dossier, ranking_context=None):
             for bound, title in (('low','нижняя граница'),('high','верхняя граница')):
                 if bound in fact:
                     add(group,field+' · '+title,{**fact,'value':fact[bound]},path+'/'+bound,context)
-        def chain(group, case, path, scope=None, suppress=()):
+        def chain(group, case, path, scope=None, suppress=(), scoped=False):
             case=obj(case)
             stages={obj(s).get('id'):(j,obj(s)) for j,s in enumerate(arr(case.get('stages')))}
             for stage,label in STAGES.items():
+                if scoped and stage=='prescriptions': label='Назначения / эквиваленты экспозиции'
                 j,fact=stages.get(stage,(None,{}))
                 if stage in suppress:
                     j,fact=None,{'missing_reason':'Только позиционирование компаратора; не объём или выручка целевого препарата.'}
                 keys=arr(fact.get('depends_on')) or arr(fact.get('dependencies')) or arr(fact.get('blocked_by'))
                 deps={k:obj(case.get('inputs')).get(k) or obj(case.get('independent_coefficients')).get(k) for k in keys}
-                add(group,label,{'unit':UNITS[stage],**fact},f'{path}/stages/{j}' if j is not None else f'{path}/missing/{stage}',{'scope':scope,'dependencies':deps})
+                add(group,label,{'unit':None if scoped else UNITS[stage],**fact},f'{path}/stages/{j}' if j is not None else f'{path}/missing/{stage}',{'scope':scope,'dependencies':deps})
                 range_rows(group+' · диапазон',label,fact,f'{path}/stages/{j}',scope)
             for key,fact in obj(case.get('inputs')).items():
                 add(group+' · входы',key,fact,path+'/inputs/'+key,scope)
@@ -124,13 +126,15 @@ def project(dossier, ranking_context=None):
                 compatible=(scoped.get('schema')=='pharmaradar.commercial.scoped_market_funnel.v1'
                             and scoped.get('usable_in_financial_model') is False
                             and bool(cohort_scope) and scoped_scope==cohort_scope
-                            and bool(scoped_scope.get('indication')))
+                            and bool(scoped_scope.get('indication'))
+                            and concept(scoped_scope['indication'])==concept(indication)
+                            and scoped_scope.get('anchor_nct',nct)==nct)
                 group='Уточнённая воронка · фиксированная экспозиция'
                 add(group,'Статус',{'value':scoped.get('status') if compatible else 'scope_not_verified',
                     'status':'context_only' if compatible else 'needs_review',
                     'reason':scoped.get('limitation') if compatible else 'Контракт или область когорты не совпадают.'},sp,scoped_scope)
                 if compatible:
-                    chain(group,scoped,sp,{'scope':scoped_scope,'basis':scoped.get('basis')})
+                    chain(group,scoped,sp,{'scope':scoped_scope,'basis':scoped.get('basis')},scoped=True)
                     add(group,'Первый блокер',{'value':scoped.get('first_blocked_stage'),'status':'needs_review'},sp+'/first_blocked_stage',scoped_scope)
                     add(group+' · аудит','Проверка входов',{'value':scoped.get('audit'),'status':'context_only'},sp+'/audit',scoped_scope)
             for key,title in (('regimen_exposure','Режим и упаковка — условная экспозиция'),
