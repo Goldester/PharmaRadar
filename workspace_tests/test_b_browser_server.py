@@ -40,6 +40,15 @@ def synthetic_collect(store, op, job):
         raise ValueError("Unknown synthetic input")
     job.progress("Synthetic source result")
     result = fixture(name,*CASES[name])
+    indication = result["indication_dossiers"][0]
+    indication["preliminary_potential"]["indication_funnel"]["cohort_estimate"] = {
+        "first_missing": "Synthetic target definition missing", "criteria_source": None}
+    indication["market_research"] = {
+        "usable_in_financial_model": False,
+        "publications": [{"numeric_candidates": [{
+            "id": "synthetic-observation", "raw_value": "25%", "unit_family": "percent",
+            "metric": "clinical_eligibility", "search_scope": "RU_SEARCH", "status": "candidate",
+            "source": {"sha256": "a"*64}, "usable_in_financial_model": False}]}]}
     result["test_fixture"] = True
     result["identity_resolution"] = {"status":"unique_source_candidate","query":name}
     # A second distinct indication tests selection and all-indication export.
