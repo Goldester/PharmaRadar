@@ -156,7 +156,11 @@ def check_pdf(store, net, doc, local):
             extraction=receipt,
             evidence=[],
         )
-    names, receipt["grls"] = lexicon(store.home, connections.status(store, "grls").get("receipt"))
+    try:
+        names, receipt["grls"] = lexicon(store.home, connections.status(store, "grls").get("receipt"))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        names, receipt["grls"] = {}, dict(source="GRLS", status="source_unavailable",
+                                          reason=type(exc).__name__, scope="Independent class extraction remains available.")
     # A wrapped line beginning "приложение для ..." (a software application)
     # is not an appendix heading. Require an isolated appendix letter/number.
     from .network import bind
