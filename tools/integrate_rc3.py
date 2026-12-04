@@ -102,9 +102,15 @@ def integrate():
         git("commit","-m","Integrate pinned "+ref[:12]+" in isolated candidate")
     # Always reconcile these semantic joins even when Git can auto-merge them.
     commerce();cohort();exporter()
-    for p in (Path("pharmaradar/commerce.py"),Path("radar/commercial/cohort_estimate.py")):
-        ast.parse(p.read_text("utf8"))
-    git("add","pharmaradar/commerce.py","radar/commercial/cohort_estimate.py","tools/export_workspace.py")
+    # Backend upstream uses source twice in one DailyMed diagnostic. Keep
+    # the provider and put the checksummed response under its own receipt key.
+    label_path="pharmaradar/labels.py"
+    labels=Path(label_path).read_text("utf8")
+    labels=replace(labels,"page_records=len(rows), errors=errors, source=listing.reference()))","page_records=len(rows), errors=errors, receipt=listing.reference()))")
+    write(label_path,labels)
+    for path in git("ls-files","*.py").stdout.splitlines():
+        compile(Path(path).read_bytes(),path,"exec")
+    git("add","pharmaradar/commerce.py","radar/commercial/cohort_estimate.py","tools/export_workspace.py",label_path)
     if git("diff","--cached","--quiet",check=False).returncode:git("commit","-m","Reconcile integrated evidence contracts")
     print("INTEGRATED_SOURCE_SHA",git("rev-parse","HEAD").stdout.strip(),flush=True)
 
