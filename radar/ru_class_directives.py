@@ -28,13 +28,15 @@ PATTERNS = (
     ("antibacterial_medicines", "therapeutic_group", r"антибактериальн[а-я]*\s+(?:лекарственн[а-я]*\s+)?(?:препарат[а-я]*|средств[а-я]*)"),
 )
 CLASSES = [(key, kind, re.compile(r"(?<!\w)(?:" + pattern + r")(?!\w)", re.I)) for key, kind, pattern in PATTERNS]
-VERB = re.compile(r"\b(?:не\s+)?рекоменду(?:ется|ются|ем)\b", re.I)
+VERB = re.compile(r"\b(?:не\s+)?(?:рекоменду(?:ется|ются|ем)|рекомендован(?:о|а|ы)?)\b", re.I)
 GRADE = re.compile(r"(?:Уровень\s+убедительности\s+рекомендаций|УУР)\s*[-–—: ]*\(?\s*([ABCАВС])\s*\)?(?:\s*\(?\s*[,;]?\s*(?:уровень\s+достоверности\s+доказательств|УДД)\s*[-–—: ]*\(?\s*([1-5])\s*\)?)?", re.I)
 GRADE_MAP = dict(zip("АВСABC", "ABCABC"))
 COMMENT = re.compile(r"\b(?:комментар(?:ий|ии|иев)|обоснование|примечание)\s*:", re.I)
 NEG = re.compile(r"\b(?:не\s+рекоменду\w+|не\s+следует|противопоказан\w+|не\s+показан\w+|избегать|отмен\w+|прекрат\w+|воздержаться|замен\w+|не\s+назнач\w+|не\s+примен\w+)\b", re.I)
-PATIENT = re.compile(r"^(?:всем\s+)?(?:пациент\w+|больн\w+|взросл\w+|дет\w+|подрост\w+|женщин\w+)\b", re.I)
-ACTION = re.compile(r"^(?:(?:назнач\w+|примен\w+|использ\w+|добав\w+|начат\w+|начин\w+|прием\w*|терапи\w+)\s+){0,2}", re.I)
+PATIENT = re.compile(r"^(?:(?:всем|у|для)\s+)?(?:пациент\w+|больн\w+|взросл\w+|дет\w+|подрост\w+|женщин\w+)\b", re.I)
+ACTION_WORD = r"(?:назнач\w+|примен\w+|использ\w+|добав\w+|начат\w+|начин\w+|прием\w*|терапи\w+)"
+ACTION = re.compile(r"^(?:"+ACTION_WORD+r"\s+){0,2}", re.I)
+LEADING_BACKGROUND = re.compile(r"^(?:в\s+дополнение\s+к|на\s+фоне)\b", re.I)
 CONTEXT = re.compile(r"\b(?:на\s+фоне|в\s+дополнение\s+к|после|при\s+(?:неэффективности|непереносимости|применении|приеме|лечении)|по\s+сравнению\s+с|вместо)\b", re.I)
 RELATION = re.compile(r"(?:\+|\b(?:или|либо|комбинац\w+|сочетан\w+|совместно)\b)", re.I)
 NONTHERAPY = re.compile(r"\b(?:мониторинг\w*|контролировать|оценк\w+|измер\w+|исследован\w+|скрининг\w*|диагност\w+|анализ\w*)\b", re.I)
@@ -55,6 +57,12 @@ def mentions(text):
     return out
 
 
+def prefix_context(before):
+    # First-person panel voice and bounded pre-directive clinical/background clauses.
+    stripped = re.sub(r"(?:^|\s)мы$", "", before, flags=re.I).strip()
+    return not stripped or PATIENT.match(stripped) or LEADING_BACKGROUND.match(stripped)
+
+
 def directive(statement):
     """Only an immediate action object or exact class subject becomes a target."""
     s = norm(statement).strip(BULLETS)
@@ -66,16 +74,24 @@ def directive(statement):
     all_hits = mentions(s)
     prefix = mentions(before)
     subject = len(prefix) == 1 and prefix[0]["span"] == [0, len(before)]
-    if before and not subject and not PATIENT.match(before):
+    if before and not subject and not prefix_context(before):
         return None
     if subject:
         target = all_hits[0]
         if NONTHERAPY.search(after):
             return None
     else:
-        if NONTHERAPY.search(after[:80]) and not ACTION.match(after).end():
+        local_start = ACTION.match(after).end()
+        if PATIENT.match(after):
+            # An explicit action after a bounded dative patient/cohort clause.
+            # Prior class mentions or competing actions prevent a safe match.
+            action = re.search(r"\b"+ACTION_WORD+r"\s+", after[:280], re.I)
+            if not action or mentions(after[:action.start()]) or NONTHERAPY.search(after[:action.start()]) or re.search(r"[.;:]", after[:action.start()]):
+                return None
+            local_start = action.start() + ACTION.match(after[action.start():]).end()
+        elif NONTHERAPY.search(after[:80]) and not local_start:
             return None
-        start = v.end() + len(s[v.end():]) - len(after) + ACTION.match(after).end()
+        start = v.end() + len(s[v.end():]) - len(after) + local_start
         target = next((h for h in all_hits if h["span"][0] == start), None)
     if target is None:
         return None
@@ -86,11 +102,13 @@ def directive(statement):
     # Keep compound or alternative actions as a single unresolved class candidate.
     ambiguous = bool(RELATION.search(s[target["span"][1]:cut]) or re.match(r"^[\s,;]*(?:и\b|а\s+также\b)", tail, re.I))
     for h in others:
-        if context and h["span"][0] >= cut and not RELATION.search(s[target["span"][1]:cut]):
+        if h["span"][1] <= v.start() and LEADING_BACKGROUND.match(before):
+            h["relation"] = "explicit_background_or_comparison_context"
+        elif context and h["span"][0] >= cut and not RELATION.search(s[target["span"][1]:cut]):
             h["relation"] = "explicit_background_or_comparison_context"
         else:
             ambiguous = True
-    candidate = bool(NEG.search(s) or ambiguous or NONTHERAPY.search(tail[:max(0, cut-target["span"][1])]))
+    candidate = bool(v[0].casefold().startswith("не ") or NEG.search(s) or ambiguous or NONTHERAPY.search(tail[:max(0, cut-target["span"][1])]))
     return dict(target=dict(target, relation="explicit_class_target"), context=others,
                 candidate=candidate, reason="negative_or_ambiguous_class_context" if candidate else None)
 
@@ -107,11 +125,11 @@ def extract_rows(blocks, doc, receipt, cohort_fields):
     text = "".join(parts)
     starts = []
     # A bounded line-start prefix, not a sentence anywhere in a comment.
-    for m in re.finditer(r"(?m)^[ \t]*[•●▪·*–—\-\uf0b7]?[ \t]*(?P<start>[^\n]{0,280}?\b(?:не\s+)?рекоменду(?:ется|ются|ем)\b)", text, re.I):
+    for m in re.finditer(r"(?m)^[ \t]*[•●▪·*–—\-\uf0b7]?[ \t]*(?P<start>[^\n]{0,280}?\b(?:не\s+)?(?:рекоменду(?:ется|ются|ем)|рекомендован(?:о|а|ы)?)\b)", text, re.I):
         start = m.start("start")
         before = norm(m["start"][:VERB.search(m["start"]).start()]).strip(BULLETS)
         prefix = mentions(before)
-        if not before or PATIENT.match(before) or len(prefix)==1 and prefix[0]["span"]==[0,len(before)]:
+        if prefix_context(before) or len(prefix)==1 and prefix[0]["span"]==[0,len(before)]:
             starts.append(start)
     rows, seen, boundary = [], set(), 0
     for grade in GRADE.finditer(text):
@@ -137,6 +155,11 @@ def extract_rows(blocks, doc, receipt, cohort_fields):
         cohort = cohort_fields(statement, doc)
         cohort["individual_drug_applicability_verified"] = False
         cohort["class_cohort_requires_review"] = True
+        normalized = norm(statement)
+        # Explicit mention metadata, not an interpreted eligibility predicate.
+        cohort["egfr_mentions_in_block"] = [dict(operator=m[1], value=m[2].replace(",","."), unit="mL/min/1.73m2")
+            for m in re.finditer(r"\b(?:рскф|скф)\s*(>=|<=|≥|≤|>|<|=)\s*(\d{1,3}(?:[.,]\d+)?)\s*мл\s*/\s*мин\s*/\s*1[.,]73\s*м(?:2|²)", normalized, re.I)]
+        cohort["etiology_mentions_in_block"] = sorted(set(m[0].casefold() for m in re.finditer(r"\b(?:недиабетическ[а-я]*|диабетическ[а-я]*)\s+этиологи[а-я]*\b", normalized, re.I)))
         if candidate:
             cohort.update(age=None,severity=None,stage=None,population=[])
         status = "needs_manual_review" if candidate else "machine_extracted_needs_clinical_review"
