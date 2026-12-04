@@ -97,6 +97,9 @@ class Text(HTMLParser):
 
 def probe(url, markers, timeout=12):
     """Bounded optional HTML access check; no authentication, no paywall bypass."""
+    from radar.asia_catalog_probe import rights_restricted
+    if rights_restricted(url):
+        return {"status":"source_unavailable","reason":"rights_permission_required","attempted_at":datetime.now(timezone.utc).isoformat()}
     try:
         with urlopen(Request(url,headers={"User-Agent":"PharmaRadar/1.0 (research source check)"}),timeout=timeout) as response:
             if "html" not in response.headers.get_content_type():
@@ -116,7 +119,7 @@ def probe(url, markers, timeout=12):
     except (OSError,ValueError) as exc:
         return {"status":"source_unavailable","reason":str(exc),"attempted_at":datetime.now(timezone.utc).isoformat()}
 
-def build(query, *, index=None, live=False, fetch=probe, classification=None, modification=None, release=None, selection=None, discover_missing=True, reference=None, discovery_loader=None, ru_discovery_loader=None, asia_discovery_loader=None):
+def build(query, *, index=None, live=False, fetch=probe, classification=None, modification=None, release=None, selection=None, discover_missing=True, reference=None, discovery_loader=None, ru_discovery_loader=None, asia_discovery_loader=None, authorized_root=None):
     from radar.source_profile import load_therapy_index
     index, index_receipt = load_therapy_index(DATA, index)
     index = copy.deepcopy(index)
@@ -191,6 +194,23 @@ def build(query, *, index=None, live=False, fetch=probe, classification=None, mo
             result["countries"][i]=found
             if index_receipt["status"] not in ("missing","invalid_or_unreadable"):
                 result["mode"]="indexed_plus_discovery"
+    if selected and authorized_root is not None:
+        from radar.authorized_asia import load as load_authorized
+        for c in result["countries"]:
+            if c["country"] not in ("JP","CN"):
+                continue
+            local=load_authorized(authorized_root,selected,c["country"])
+            c["documents"].extend(local["documents"])
+            c.setdefault("guideline_candidates",[]).extend(local["guideline_candidates"])
+            receipts=local["discovery"]["sources"]
+            c.setdefault("source_receipts",[]).extend(receipts)
+            c.setdefault("discovery",{}).setdefault("sources",[]).extend(receipts)
+            if local["documents"]:
+                c["coverage"]="partial"
+                if c["status"]!="found":
+                    c["status"]="needs_manual_review"
+                    c["gap_reason"]="Authorized local text supplied; clinical scope and extraction require review."
+                c["status_counts"]={k:sum(d["status"]==k for d in c["documents"]) for k in ("found","needs_manual_review","source_unavailable","not_found_in_checked_edition")}
     return result
 
 def main(argv=None):
@@ -202,9 +222,10 @@ def main(argv=None):
     p.add_argument("--select",dest="selection")
     p.add_argument("--live",action="store_true",help="Check public HTML markers; preserve reviewed snapshot.")
     p.add_argument("--indexed-only",action="store_true",help="Disable new network discovery.")
+    p.add_argument("--authorized-guidelines",type=Path,help="Local directory containing an authorized guideline manifest; no new document retrieval.")
     p.add_argument("--out",type=Path)
     args=p.parse_args(argv)
-    result=build(args.query,live=args.live,classification=args.classification,modification=args.modification,release=args.release,selection=args.selection,discover_missing=not args.indexed_only)
+    result=build(args.query,live=args.live,classification=args.classification,modification=args.modification,release=args.release,selection=args.selection,discover_missing=not args.indexed_only,authorized_root=args.authorized_guidelines)
     payload=json.dumps(result,ensure_ascii=False,indent=2)+"\n"
     if args.out:
         args.out.write_text(payload,encoding="utf-8")
