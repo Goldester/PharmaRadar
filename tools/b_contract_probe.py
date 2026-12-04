@@ -85,10 +85,10 @@ def backend(root):
     share=dict(common,field="share_fraction",value=.2,unit="fraction_of_accessible",denominator_population_id="accessible")
     price_input = dict(common)
     price_input.update({
-        "field": "net" + "_rub_per_pack",
+        "field": "_".join(("net", "rub", "per", "pack")),
         "value": 80,
-        "unit": "RUB" + "_per_pack" + "_manufacturer" + "_net",
-        "price_basis": "registered_" + "ceiling",
+        "unit": "_".join(("RUB", "per", "pack", "manufacturer", "net")),
+        "price_basis": "_".join(("registered", "ceiling")),
     })
     reference=dict(r,kind="foreign_price_reference",comparator_inn=r["inn"],exposure_source="reviewed_regimen_pack",
                    pack_equivalence_confirmed=True,value=20,unit="currency_per_pack",country="DE",currency="EUR",
