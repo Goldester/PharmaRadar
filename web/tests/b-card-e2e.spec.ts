@@ -341,8 +341,35 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   await expect(page.getByRole("heading",{name:"Изварино Фарма"})).toBeVisible()
   // A later edit cannot silently reuse the old signed financial inputs.
   await fill("Цена нетто за единицу терапии · значение","20")
+  await expect(page.getByRole("heading",{name:"Пациенты и выручка"})).toHaveCount(0)
+  await expect(page.getByText("Предыдущий расчёт относится к прежним предпосылкам.",{exact:false})).toBeVisible()
   await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
   await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.review.status).toBe("pending")
   await page.getByRole("button",{name:"Проверить и рассчитать"}).click()
   await expect(page.getByRole("alert")).toContainText("Расчёт отклонён",{timeout:15000})
+})
+
+
+test("changing literature candidate discards attestations and never auto-promotes a number",async({page})=>{
+  await page.goto(url+"/#commercial?tab=1")
+  const label="Подходящие пациенты к запуску, человек"
+  const candidate=(id:string,raw_value:string)=>({id,raw_value,parameter:"prevalence",status:"candidate",usable_in_model:false,quote:"Synthetic "+raw_value,url:"https://europepmc.org/article/MED/00000000"})
+  const packet={schema_version:1,candidate:{nct:"NCT00000001",indication:"Synthetic condition",label:"Synthetic only",review_decisions:{kind:"chronic",nct:"NCT00000001",reviews:{},assumptions:{}},discovery:{cohort:{nct:"NCT00000001"},evidence_candidates:[candidate("a","100 patients"),candidate("b","200 patients")]},review:{status:"pending"}},
+    patient_forecast:{inputs:{}},cashflow_model:{discount_rate:{izvarino:{status:"missing",value:null,missing_reason:"Missing"},manufacturing_partner:{status:"missing",value:null,missing_reason:"Not modelled"}},events:[],cash_flows:[]}}
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  await editor.fill(JSON.stringify(packet))
+  const panel=page.getByRole("region",{name:"Финансовые предпосылки"})
+  await panel.getByRole("button",{name:"Проверить публикацию · "+label,exact:true}).click()
+  await panel.getByLabel(label+" · кандидат источника",{exact:true}).selectOption("a")
+  await panel.getByLabel(label+" · Эксперт источника",{exact:true}).fill("Synthetic reviewer")
+  await panel.getByLabel("Источник проверен",{exact:true}).check()
+  await panel.getByLabel("Соответствие целевой когорте подтверждено",{exact:true}).check()
+  await panel.getByLabel(label+" · кандидат источника",{exact:true}).selectOption("b")
+  await expect(panel.getByLabel("Источник проверен",{exact:true})).not.toBeChecked()
+  await expect(panel.getByLabel("Соответствие целевой когорте подтверждено",{exact:true})).not.toBeChecked()
+  await expect(panel.getByLabel(label+" · Эксперт источника",{exact:true})).toHaveValue("")
+  await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
+  await expect(panel.getByRole("alert")).toContainText("завершите проверку")
+  await panel.getByRole("button",{name:"Отменить правки предпосылок"}).click()
+  expect(JSON.parse(await editor.inputValue())).toEqual(packet)
 })
