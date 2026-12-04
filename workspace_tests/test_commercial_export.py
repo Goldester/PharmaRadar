@@ -70,6 +70,9 @@ class CommercialExportTest(unittest.TestCase):
             "estimate", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None), funnel)
         self.assertTrue(any("reconsider_if" in str(row) or "verified eligible population" in str(row)
             for row in book["Итог"].values))
+        approvals = list(book["Подтверждения"].values)
+        self.assertTrue(any(row[2] == "identity" and row[3] == "pending" for row in approvals))
+        self.assertTrue(any(row[2] == "commercial" and row[3] == "pending" for row in approvals))
         self.assertTrue(any(row[1] == "https://example.org/source" for row in book["Источники"].values))
 
     def test_finance_sku_and_both_approval_gates(self):

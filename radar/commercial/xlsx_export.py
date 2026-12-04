@@ -217,8 +217,17 @@ def _cashflow_rows(cases):
     return rows
 
 
-def _approval_rows(cases):
+def _approval_rows(result, cases):
     rows = []
+    for indication, nct, contract in _contracts(result):
+        gates = contract.get("review_gates") or {}
+        label = f"предварительно · {indication} · {nct or 'без NCT'}"
+        rows.extend([
+            (None, label, "identity", gates.get("identity", "pending"), None, None, None,
+             "Предварительное досье: подтверждение не выдано."),
+            (None, label, "commercial", gates.get("commercial", "pending"), None, None, None,
+             "Предварительное досье: подтверждение не выдано."),
+        ])
     for name, route, case in cases:
         candidate = case.get("candidate") or {}
         identity = candidate.get("identity_review") or {}
@@ -287,7 +296,7 @@ def render(result):
         "Метод", "Допущение", "Причина пропуска", "Условие", "Внутренний перевод",
         "ID парного перевода", "Трассировка входов"], _cashflow_rows(cases))
     _sheet(book, "Подтверждения", ["Маршрут", "Сценарий", "Проверка", "Статус", "Проверяющий",
-        "Дата", "SHA-256", "Комментарий"], _approval_rows(cases))
+        "Дата", "SHA-256", "Комментарий"], _approval_rows(result, cases))
     evidence, sources = _evidence_rows(result)
     _sheet(book, "Доказательства", ["Путь", "Значение", "Единица", "Статус", "Дата источника",
         "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска", "SHA-256"], evidence)
