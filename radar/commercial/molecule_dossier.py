@@ -44,6 +44,13 @@ def _priority(card):
             card.get("last_update") or "", card["nct"])
 
 
+def _is_research_context(condition):
+    # Narrow exact labels, not a substring rule that could exclude a real disease.
+    return _key(condition) in {"healthy", "healthyvolunteer", "healthyvolunteers",
+                              "healthysubject", "healthysubjects", "healthyadults",
+                              "healthyparticipants", "здоровыедобровольцы"}
+
+
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
@@ -87,10 +94,12 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 group["trials"].append(card)
     cohort_bundle = load_bundle(cache)
     publication_terms = list(dict.fromkeys([*terms, *([ru_inn] if ru_inn else [])]))
-    groups = sorted(grouped.values(), key=lambda g: (
+    all_groups = sorted(grouped.values(), key=lambda g: (
         publication_priority(cohort_bundle, publication_terms, g["condition"]),
         condition_priority(g), _priority(max(g["trials"], key=_priority)),
         g["condition"]), reverse=True)
+    research_contexts = [g for g in all_groups if _is_research_context(g["condition"])]
+    groups = [g for g in all_groups if not _is_research_context(g["condition"])]
     chosen = [g for g in groups if (not indication or
               g["condition"].casefold() == indication.strip().casefold())
               and (not nct or any(t["nct"] == nct for t in g["trials"]))]
@@ -182,6 +191,12 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
         emit({"stage": "russian_market", "status": "finished" if item["error"] is None else "error",
               "query": name, "role": role})
 
+    searches = registry.get("searches", [])
+    failed = [s for s in searches if s.get("status") != "ok"]
+    bounded = any(isinstance(s.get("reported_count"), int) and
+                  s["reported_count"] > (s.get("results_scanned") or 0) for s in searches)
+    registry_status = ("source_unavailable" if not searches or len(failed) == len(searches) else
+                       "partial" if failed or bounded else "searched_bounded")
     for row in dossiers:
         row["preliminary_potential"] = build_potential(row, russian, target_names=terms, cohort_bundle=cohort_bundle)
     missing = {key: None for key in (
@@ -194,10 +209,17 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             "selection_source": "user_query", "ranking_provenance": None,
             "search_terms": terms, "requested_indication": indication, "requested_nct": nct,
             "search_config": {"page_size": page_size, "max_indications": max_indications},
-            "registry": registry, "indication_inventory": [
+            "registry": registry, "registry_coverage": {"status": registry_status,
+                "failed_queries": [s.get("term") for s in failed], "page_truncated": bounded,
+                "exact_ncts": len(exact)},
+            "indication_inventory": [
                 {"condition": g["condition"], "concept": concept(g["condition"]),
+                 "role": "therapeutic_indication_candidate" if g in groups else "research_context",
+                 "commercial_eligible": g in groups,
                  "ncts": sorted({t["nct"] for t in g["trials"]})}
-                for g in groups],
+                for g in [*groups, *research_contexts]],
+            "research_contexts": [{"condition": g["condition"], "commercial_eligible": False,
+                "ncts": sorted({t["nct"] for t in g["trials"]})} for g in research_contexts],
             "deferred_indications": [g["condition"] for g in deferred],
             "deferred_indication_contexts": [{"condition": g["condition"], "concept": concept(g["condition"]),
                 "reason": g.get("defer_reason"), "representative": g.get("representative"),
@@ -230,12 +252,15 @@ def auto_collect_molecule(client, query, *, resolver=resolve_molecule, progress=
                 "status": "identity_resolution_required", "molecule": query,
                 "identity_resolution": identity,
                 "review_gates": {"identity": "pending", "commercial": "pending"},
-                "financial_inputs": None}
+                "financial_inputs": None,
+                "russian_registration_evidence": identity.get("russian_registration_evidence") or identity.get("grls"),
+                "russian_market_evidence": {"status": "not_searched_identity_unresolved"}}
     # The proposed Russian INN is a search term only; no automatic approval.
     if identity.get("russian_inn_candidate") and not kwargs.get("ru_inn"):
         kwargs["ru_inn"] = identity["russian_inn_candidate"]
     result = collect_molecule(client, terms[0], aliases=terms[1:], progress=progress, **kwargs)
     result["identity_resolution"] = identity
+    result["russian_registration_evidence"] = identity.get("russian_registration_evidence") or identity.get("grls")
     return result
 
 
