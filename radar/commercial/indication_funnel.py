@@ -572,7 +572,8 @@ def foreign_price_references(cohort, bundle):
             rub_per_comparable_exposure=dict(value=float(cost), unit="RUB_per_exposure",
                 status="reference_only", source=[r["source"], fx["source"]],
                 source_date=[r["source_date"], fx["source_date"]],
-                method="Original foreign pack price × packs per comparable exposure × explicit FX"),
+                method="Original foreign pack price × packs per comparable exposure × explicit FX",
+                exposure_evidence=r.get("exposure_evidence")),
             manufacturer_net_rub_per_pack=None, usable_in_financial_model=False))
         audit.append(dict(decision="accepted_reference", record=r))
     return dict(status="reference_only" if output else "no_compatible_reference",

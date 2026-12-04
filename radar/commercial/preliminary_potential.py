@@ -244,8 +244,12 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
                                    row=row, bundle=cohort_bundle)
     funnel["cohort_estimate"] = cohort
     apply_cohort_estimate(funnel, cohort, exposure)
-    funnel["scoped_market_funnel"] = scoped_market_funnel(cohort, cohort_bundle)
-    funnel["foreign_price_references"] = foreign_price_references(cohort, cohort_bundle)
+    from .regimen_exposure import build_regimen_exposure, augment_bundle
+    regimen = build_regimen_exposure(cohort, cohort_bundle, anchors)
+    market_bundle = augment_bundle(cohort_bundle, regimen)
+    funnel["regimen_exposure"] = regimen
+    funnel["scoped_market_funnel"] = scoped_market_funnel(cohort, market_bundle)
+    funnel["foreign_price_references"] = foreign_price_references(cohort, market_bundle)
     return {"schema": SCHEMA, "status": "partial" if discovery or anchors or context else "insufficient_evidence",
             "scope": {"indication": condition, "anchor_nct": nct}, "inputs": inputs, "calculation": calc,
             "population_context": context, "population_bases": bases, "epidemiology_candidates": candidates,

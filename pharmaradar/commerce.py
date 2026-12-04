@@ -668,6 +668,7 @@ def interface_contract(row, result):
         funnel=dict(actual=actual, scoped_market=scoped, prices=funnel.get("prices", {}),
                     foreign_price_references=funnel.get("foreign_price_references", {}),
                     fixed_course=funnel.get("fixed_course"),
+                    regimen_exposure=funnel.get("regimen_exposure"),
                     published_cohort_funnels=funnel.get("published_cohort_funnels", [])),
         scenarios={name: dict(status="not_reviewed", patient_forecast=None, cashflow=None)
                    for name in ("pessimistic", "base", "optimistic")},
