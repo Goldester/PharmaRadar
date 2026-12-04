@@ -64,7 +64,8 @@ def reference(store, net):
             else:
                 raw, ref = net.read(url, lambda b, m: parse(b), ttl=365 * 86400)
             data[lang] = parse(raw)
-            info[lang] = dict(ref, status="found")
+            import hashlib
+            info[lang] = dict(ref, url=url, sha256=hashlib.sha256(raw).hexdigest(), status="found")
         except (OSError, ValueError, BadZipFile, ParseError) as exc:
             info[lang] = dict(status="source_unavailable", error=str(exc)[:180])
     return data["en"], data["ru"], info
@@ -408,7 +409,7 @@ def read_index(store):
 
 def cache_version(store):
     has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
-    return "official-asia-v6:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    return "official-asia-v7:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
 
 
 def population_context(store, net, selected):
@@ -462,7 +463,13 @@ def build(store, request, job):
         docs, rows = source.checked_facts(s)
         pages[country]["documents"].extend(docs)
         pages[country].setdefault("guideline_evidence", []).extend(rows)
-    jobs = [("RU", "Рекомендации Минздрава", lambda: guidelines.russian(store, s, net))]
+    def russian_guidelines():
+        from radar.ru_directive_names import NameIndex
+        en, ru, sources = reference(store, net)
+        names = NameIndex(en, ru, sources)
+        return guidelines.russian(store, s, net, name_index=names)
+
+    jobs = [("RU", "Рекомендации Минздрава", russian_guidelines)]
     jobs.extend(
         (country, "Разрешённые локальные документы", partial(load_authorized_asia, authorized_root, s, country))
         for country in ("JP", "CN")
