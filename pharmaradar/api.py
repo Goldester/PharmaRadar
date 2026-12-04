@@ -59,6 +59,7 @@ class Operation(BaseModel):
     query: str = Field("", max_length=200)
     indication: str | None = Field(None, max_length=400)
     nct: str | None = Field(None, max_length=16)
+    max_indications: int = Field(3, ge=1, le=10)
     selection: str | None = Field(None, max_length=200)
     live: bool = False
     icd_consent: bool = False

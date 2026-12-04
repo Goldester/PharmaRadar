@@ -45,6 +45,11 @@ def _replayed_searches(original, replayed):
             return False
         if old == new:
             continue
+        if (old.get("status") == new.get("status") == "partial" and
+                old.get("page_error") and new.get("page_error") == "No cached response; offline mode" and
+                {k: v for k, v in old.items() if k != "page_error"} ==
+                {k: v for k, v in new.items() if k != "page_error"}):
+            continue
         if (old.get("status") != "error" or new.get("status") != "error"
                 or new.get("error") != "No cached response; offline mode"
                 or "source" in old or "source" in new):

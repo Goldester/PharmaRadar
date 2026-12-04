@@ -29,7 +29,18 @@ def key(value):
     return " ".join(str(value or "").casefold().replace("ё", "е").split())
 
 def concept(value):
-    return ALIASES.get(key(value), key(value))
+    normalized = key(value)
+    if normalized in ALIASES:
+        return ALIASES[normalized]
+    # Exact expanded-name abbreviation only, not a disease vocabulary.
+    match = re.fullmatch(r"([^()]+?)\s*\(([^()\s]{2,12})\)", normalized)
+    if match:
+        base, short = match.groups()
+        words = re.findall(r"[^\W_]+", base, flags=re.UNICODE)
+        if len(words) >= 2 and short.isalnum() and short == "".join(word[0] for word in words):
+            base = key(base)
+            return ALIASES.get(base, base)
+    return normalized
 
 def select_distinct(groups, limit):
     """Display selection only: never combine NCT lists or patient cohorts."""

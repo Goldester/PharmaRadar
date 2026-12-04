@@ -519,7 +519,10 @@ def search_alternatives(client, cohort, indication, target_terms, *, grls_loader
             try:
                 report = grls_loader(inn)
                 products = report["products"]
-                registrations[inn] = {"status": "exact_inn_matches" if products else "no_results",
+                available = report.get("status") in {"snapshot_parsed", "exact_inn_matches"} or (
+                    report.get("status") is None and bool(report.get("as_of")))
+                registrations[inn] = {"status": "exact_inn_matches" if products else
+                    "no_results_in_snapshot" if available else report.get("status", "source_unavailable"),
                     "products": products, "source": {k: report.get(k) for k in ("as_of", "source_url", "sha256")},
                     "error": None, "authorized_indication": None}
             except ERRORS as exc:

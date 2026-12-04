@@ -343,12 +343,45 @@ def clinical_criteria_references(bundle, target):
     return result, audit
 
 
+def normalized_history(row, names, bundle, *, as_of=None, max_years=5):
+    """Prior-year exact clinical cohort observations; never a current-year fill."""
+    from datetime import date
+    today = as_of or date.today()
+    keys = {key(x) for x in names}
+    indication = concept(row["indication"])
+    years = set()
+    for r in bundle.get("records", []):
+        if (not isinstance(r, dict) or r.get("kind") != "target_definition"
+                or key(r.get("inn")) not in keys or concept(r.get("indication")) != indication
+                or r.get("territory") != "RU"):
+            continue
+        period = str(r.get("period") or "")
+        if len(period) == 4 and period.isdecimal() and 1900 <= int(period) < today.year:
+            years.add(int(period))
+    output = []
+    for year in sorted(years, reverse=True)[:max_years]:
+        scope, _, definition, direct, chains, audit = normalize(
+            row, names, bundle, as_of=today, observation_year=year)
+        exact, assessment = select_estimate(scope, direct, chains)
+        output.append(dict(scope=scope, criteria=definition["criteria"] if definition else None,
+                           criteria_source=definition["source"] if definition else None,
+                           status="historical_scoped_estimate" if exact else "historical_incomplete",
+                           estimate=exact, candidate_assessment=[*audit, *assessment],
+                           current_year_value=None, usable_in_financial_model=False,
+                           limitation="Dated prior-year observation; not projected to the target year."))
+    return output
+
+
 def build_cohort_estimate(scope, target_names, context, bases, source_market, funnel,
                           *, row=None, bundle=None, as_of=None):
     row = row or scope
     bundle = bundle if bundle is not None else load_bundle(None)
     target, protocol, definition, direct, chains, normalization = normalize(row, target_names, bundle, as_of=as_of)
     indication = target["indication"]
+    from .cohort_reference import matching as matching_references
+    reference_observations = matching_references(bundle.get("reference_records", []), indication, concept)
+    from .official_statistics import matching as matching_statistics
+    official_statistics = matching_statistics(bundle.get("official_statistics_records", []), indication, concept)
     # Historical publication is an independent, indexed example; not the general path.
     ad = indication == "atopic dermatitis" and any(key(x) in {"дупилумаб", "dupilumab"} for x in target_names)
     criteria = definition["criteria"] if definition else [
@@ -369,6 +402,7 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             "status": f["status"], "source": f["source"]})
     exact, audit = select_estimate(target, [*direct, *candidates], chains)
     hist = [historical_ad_model()] if ad else []
+    historical = normalized_history(row, target_names, bundle, as_of=as_of)
     publications, denominators, publication_audit = published_estimates(bundle, target)
     audit += publication_audit
     subgroups, reference_fractions, subgroup_audit = clinical_subgroups(bundle, target, denominators)
@@ -414,10 +448,13 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             eligible = field(reason="Different demand measure; no conversion to prevalent eligible patients.")
     return {"schema": SCHEMA, "scope": target, "criteria": criteria,
             "criteria_source": definition["source"] if definition else None,
-            "protocol_context": protocol, "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records"}},
-            "status": "scoped_estimate" if exact else "historical_scenario_available" if hist or publications else "denominator_available_missing_filters" if denominators else "missing_eligible_denominator",
+            "protocol_context": protocol, "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records", "reference_records", "official_statistics_records"}},
+            "status": "scoped_estimate" if exact else "historical_scenario_available" if hist or publications or historical else "denominator_available_missing_filters" if denominators else "missing_eligible_denominator",
             "eligible_patients": eligible, "demand_estimate": demand,
-            "eligible_estimate": exact, "historical_scenarios": hist, "published_cohort_estimates": publications,
+            "eligible_estimate": exact, "historical_scenarios": hist, "historical_normalized_estimates": historical,
+            "published_cohort_estimates": publications,
+            "reference_observations": reference_observations,
+            "official_statistics": official_statistics,
             "denominator_observations": denominators, "clinical_subgroup_estimates": subgroups,
             "reference_fraction_observations": reference_fractions, "clinical_criteria_references": criteria_refs,
             "measurement_coverage_estimates": coverage,

@@ -307,15 +307,18 @@ def build_dossier(payload):
         raise ValueError("patient_forecast.inputs must be an evidence-object map")
     supplied = deepcopy(patient_config["inputs"])
     for field, evidence in supplied.items():
-        if not isinstance(evidence, dict):
-            raise ValueError(f"patient_forecast.inputs.{field}: expected an evidence object")
-        if evidence.get("status") == "missing":
-            if evidence.get("value") is not None or not isinstance(
-                evidence.get("missing_reason"), str
-            ) or not evidence["missing_reason"].strip():
-                raise ValueError(
-                    f"patient_forecast.inputs.{field}: missing values require null and missing_reason"
-                )
+        if field in {"access_fraction_by_year", "share_fraction_by_year"}:
+            if not isinstance(evidence, list):
+                raise ValueError(f"patient_forecast.inputs.{field}: expected annual evidence objects")
+            entries = evidence
+        else:
+            entries = [evidence]
+        for entry in entries:
+            if not isinstance(entry, dict):
+                raise ValueError(f"patient_forecast.inputs.{field}: expected an evidence object")
+            if entry.get("status") == "missing" and (entry.get("value") is not None or
+                    not isinstance(entry.get("missing_reason"), str) or not entry["missing_reason"].strip()):
+                raise ValueError(f"patient_forecast.inputs.{field}: missing values require null and missing_reason")
 
     reviewed = _reviewed_evidence(candidate["reviewed_inputs"]["inputs"])
     duplicates = sorted(set(reviewed) & set(supplied))
@@ -692,3 +695,260 @@ def render_dossier(result):
     out.append("</ul></section>")
     out.append("</body></html>")
     return "\n".join(out)
+
+
+SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
+SCENARIO_SCHEMA = "pharmaradar.commercial.scenarios.v1"
+
+
+def build_scenarios(payload):
+    """Run three separately approved cases through the existing full gate pipeline.
+
+    This is a sensitivity envelope for the same route and valuation basis;
+    no scenario weighting, auto-approval, or route selection is performed.
+    """
+    if not isinstance(payload, dict) or payload.get("schema") != SCENARIO_SCHEMA:
+        raise ValueError("Expected scenario envelope")
+    cases = payload.get("cases")
+    if not isinstance(cases, dict) or set(cases) != set(SCENARIO_NAMES):
+        raise ValueError("Supply exactly pessimistic, base and optimistic cases")
+    signature = None
+    for name in SCENARIO_NAMES:
+        case = cases[name]
+        if not isinstance(case, dict):
+            raise ValueError("Expected full dossier case")
+        candidate = case.get("candidate") or {}
+        identity = candidate.get("identity_review") or {}
+        review = candidate.get("review") or {}
+        evidence_sha = identity_approval_digest(case)
+        if (identity.get("status") != "approved" or
+                identity.get("approved_evidence_sha256") != evidence_sha or
+                review.get("status") != "approved" or
+                review.get("approved_input_sha256") != candidate_approval_digest(case)):
+            raise ValueError("Both current approvals required for every scenario")
+        model = case.get("cashflow_model") or {}
+        integration = case.get("integration") or {}
+        current = (evidence_sha, (candidate.get("review_decisions") or {}).get("kind"),
+                   tuple((key, model.get(key)) for key in (
+                       "currency", "base_year", "horizon_years", "money_basis",
+                       "discount_rate_basis", "tax_treatment", "routes")),
+                   tuple((key, integration.get(key)) for key in (
+                       "currency", "treatment_unit", "price_basis", "launch_event_id")))
+        if signature is not None and current != signature:
+            raise ValueError("Scenarios must use the same evidence, route and valuation basis")
+        signature = current
+    # build_dossier repeats and enforces all original validations, not merely
+    # the digest/status preflight above. Failure returns no scenario envelope.
+    results = {name: build_dossier(cases[name]) for name in SCENARIO_NAMES}
+    metadata = [(r["patient_forecast"]["kind"],
+                 r["patient_forecast"]["metadata"]) for r in results.values()]
+    if any(m != metadata[0] for m in metadata[1:]):
+        raise ValueError("Scenarios must use the same demand model and treatment-year horizon")
+    return {"schema": SCENARIO_SCHEMA, "status": "reviewed_scenarios",
+            "cases": results, "weights": None,
+            "decision_limit": "Sensitivity cases, not probabilities or automatic route approval."}
+
+
+ROUTE_COMPARISON_SCHEMA = "pharmaradar.commercial.route_comparison.v1"
+COMPARISON_ROUTES = ("development", "licensing", "localization", "rights_acquisition")
+ROUTE_REQUIREMENTS = {
+    "development": ("clinical_benefit", "freedom_to_operate", "development_budget", "development_capability"),
+    "licensing": ("clinical_benefit", "territorial_rights", "license_terms", "freedom_to_operate"),
+    "localization": ("clinical_benefit", "manufacturing_rights", "site_qualification", "transfer_requirements",
+                     "contract_terms", "territorial_rights", "freedom_to_operate"),
+    "rights_acquisition": ("clinical_benefit", "territorial_rights", "acquisition_terms", "freedom_to_operate"),
+}
+_ROUTE_ENGINE = {"development": "own_development", "licensing": "license_in",
+                 "rights_acquisition": "rights_acquisition"}
+_COMPARISON_METRICS = ("expected_npv", "expected_inflows_pv", "expected_outflows_pv", "irr",
+                       "discounted_payback_year", "peak_funding_expected", "peak_funding_p90",
+                       "probability_positive_npv")
+
+
+def _route_feasibility(case, route):
+    """Evidence is inside each commercially approved packet, not unsigned metadata."""
+    raw = case.get("route_evidence") or {}
+    if not isinstance(raw, dict):
+        raise ValueError("route_evidence must be an object")
+    missing, negative, accepted = [], [], {}
+    for field in ROUTE_REQUIREMENTS[route]:
+        evidence = raw.get(field)
+        if not isinstance(evidence, dict):
+            missing.append(field)
+            continue
+        source = evidence.get("source")
+        try:
+            observed = date.fromisoformat(evidence.get("date"))
+            dated = observed <= date.today()
+        except (TypeError, ValueError):
+            dated = False
+        if (not dated or not isinstance(source, dict) or
+                not isinstance(source.get("locator"), str) or not source["locator"].strip() or
+                not isinstance(source.get("reference"), str) or not source["reference"].strip() or
+                not isinstance(evidence.get("method"), str) or not evidence["method"].strip() or
+                evidence.get("status") not in ("confirmed_positive", "confirmed_negative")):
+            missing.append(field)
+            continue
+        accepted[field] = deepcopy(evidence)
+        if evidence["status"] == "confirmed_negative":
+            negative.append(field)
+    return dict(status="blocked" if negative else "needs_evidence" if missing else "reviewed_positive",
+                missing_evidence=missing, blocking_evidence=negative, accepted=accepted)
+
+
+def _comparison_basis(case):
+    model = case["cashflow_model"]
+    integration = case["integration"]
+    decisions = case["candidate"]["review_decisions"]
+    scope = case.get("commercial_scope")
+    if not isinstance(scope, dict) or scope.get("territory") != "RU":
+        raise ValueError("A Russian commercial scope is required for route comparison")
+    population = {k: _text(scope.get(k), "commercial_scope." + k) for k in (
+        "population_id", "population_definition")}
+    return dict(identity_sha256=identity_approval_digest(case), demand_kind=decisions["kind"],
+                territory="RU", **population,
+                currency=model["currency"], base_year=model["base_year"], horizon_years=model["horizon_years"],
+                money_basis=model["money_basis"], discount_rate_basis=model["discount_rate_basis"],
+                tax_treatment=model["tax_treatment"], treatment_unit=integration["treatment_unit"],
+                price_basis=integration["price_basis"])
+
+
+def _comparison_rate(case, owner):
+    record = case["cashflow_model"]["discount_rate"].get(owner) or {}
+    value = record.get("value")
+    if isinstance(value, bool) or not isinstance(value, (float, int)) or not math.isfinite(value):
+        return None
+    return value
+
+
+def _route_metrics(result, owner):
+    p = result["cashflow"]["perspectives"][owner]
+    return dict(status=p["status"], route=p.get("route"), missing_inputs=p.get("missing_inputs", []),
+                **{k: p.get("metrics", {}).get(k) if p["status"] == "complete" else None
+                   for k in _COMPARISON_METRICS})
+
+
+def build_route_comparison(payload):
+    """Compare mutually exclusive routes for one substance and indication.
+
+    Missing routes and unmodelled partner economics are unknown, not zero.
+    Each supplied route uses three complete, independently approved dossier
+    inputs. No commercial recommendation is produced from unreviewed rights
+    or incomparable discount assumptions.
+    """
+    if not isinstance(payload, dict) or payload.get("schema") != ROUTE_COMPARISON_SCHEMA:
+        raise ValueError("Expected route comparison envelope")
+    options = payload.get("routes")
+    if not isinstance(options, dict) or not options or set(options) - set(COMPARISON_ROUTES):
+        raise ValueError("Unknown or missing route identifiers")
+    basis, demand_population_basis = None, None
+    rows, calculations, rates = {}, {}, {name: {} for name in SCENARIO_NAMES}
+    for route in COMPARISON_ROUTES:
+        option = options.get(route)
+        if option is None:
+            rows[route] = dict(status="not_modelled", reason="Route packet not supplied", scenarios={})
+            continue
+        if not isinstance(option, dict):
+            raise ValueError("Expected route option object")
+        if option.get("status") == "not_modelled":
+            reason = option.get("reason")
+            if not isinstance(reason, str) or not reason.strip() or "cases" in option:
+                raise ValueError("Unmodelled route requires a reason and no cases")
+            rows[route] = dict(status="not_modelled", reason=reason, scenarios={})
+            continue
+        cases = option.get("cases")
+        if not isinstance(cases, dict) or set(cases) != set(SCENARIO_NAMES):
+            raise ValueError("Each modelled route requires all three scenarios")
+        # Existing pipeline verifies BOTH digests and all evidence, not merely the envelope.
+        result = build_scenarios(dict(schema=SCENARIO_SCHEMA, cases=cases))
+        summary = {}
+        for name in SCENARIO_NAMES:
+            case, calculated = cases[name], result["cases"][name]
+            current = _comparison_basis(case)
+            if basis is None:
+                basis = current
+            elif current != basis:
+                raise ValueError("Routes must share identity, territory, population, valuation horizon, currency, tax and unit basis")
+            metadata = calculated["patient_forecast"]["metadata"]
+            current_population_basis = {k: metadata.get(k) for k in (
+                "eligible_population_unit", "treatment_starts_unit", "treatment_courses_unit",
+                "population_input_fields")}
+            if demand_population_basis is None:
+                demand_population_basis = current_population_basis
+            elif current_population_basis != demand_population_basis:
+                raise ValueError("Routes must use the same demand population units and model fields")
+            engine = case["cashflow_model"]["routes"]
+            if route == "localization":
+                if engine.get("manufacturing_partner") != "contract_manufacturing":
+                    raise ValueError("Localization requires an explicit manufacturing partner route")
+            elif engine.get("izvarino") != _ROUTE_ENGINE[route]:
+                raise ValueError("Route label contradicts approved Izvarino financial route")
+            feasibility = _route_feasibility(case, route)
+            metrics = {owner: _route_metrics(calculated, owner)
+                       for owner in ("izvarino", "manufacturing_partner")}
+            for owner, value in metrics.items():
+                rate = _comparison_rate(case, owner)
+                if value["status"] == "complete":
+                    if rate is None:
+                        raise ValueError("Complete perspective requires a discount rate")
+                    prior = rates[name].setdefault(owner, rate)
+                    if prior != rate:
+                        raise ValueError("Comparable routes require equal owner discount rates within each scenario")
+            summary[name] = dict(feasibility=feasibility, perspectives=metrics,
+                                 launch_year=calculated["patient_forecast"]["metadata"]["base_year"])
+        rows[route] = dict(status="modelled", scenarios=summary)
+        calculations[route] = result
+    if basis is None:
+        raise ValueError("At least one reviewed financial route is required")
+
+    # Refusal is only a decision baseline. Never invent zero obligations or
+    # assume that an abandoned contract has no exit costs.
+    refusal = payload.get("refusal")
+    baseline = dict(status="not_modelled", expected_npv=None,
+                    reason="Incremental no-project baseline not explicitly supplied")
+    if refusal is not None:
+        if not isinstance(refusal, dict):
+            raise ValueError("Refusal baseline must be an object")
+        if refusal.get("basis") != "incremental_no_project" or refusal.get("no_incremental_obligations") is not True:
+            baseline["reason"] = "Exit costs/obligations need an explicit reviewed baseline"
+        elif not isinstance(refusal.get("rationale"), str) or not refusal["rationale"].strip():
+            raise ValueError("Explicit no-project baseline requires a rationale")
+        else:
+            baseline = dict(status="scenario_assumption", expected_npv=0, rationale=refusal["rationale"],
+                            warning="User-supplied incremental zero convention, not an approved valuation")
+    rankings = {}
+    for name in SCENARIO_NAMES:
+        owners = {}
+        for owner in ("izvarino", "manufacturing_partner"):
+            comparable, excluded = [], []
+            for route, row in rows.items():
+                scenario = row["scenarios"].get(name)
+                if not scenario:
+                    excluded.append(dict(route=route, reason="not_modelled"))
+                    continue
+                metric = scenario["perspectives"][owner]
+                if scenario["feasibility"]["status"] != "reviewed_positive":
+                    excluded.append(dict(route=route, reason=scenario["feasibility"]["status"]))
+                elif metric["status"] != "complete" or metric["expected_npv"] is None:
+                    excluded.append(dict(route=route, reason=metric["status"]))
+                else:
+                    comparable.append(dict(route=route, expected_npv=metric["expected_npv"],
+                        delta_to_no_project=(metric["expected_npv"] - baseline["expected_npv"]
+                            if owner == "izvarino" and baseline["expected_npv"] is not None else None)))
+            comparable.sort(key=lambda x: (-x["expected_npv"], x["route"]))
+            owners[owner] = dict(comparable=comparable, excluded=excluded,
+                                 status="partial" if excluded else "compared",
+                                 discount_rate=rates[name].get(owner))
+        rankings[name] = owners
+    return dict(schema=ROUTE_COMPARISON_SCHEMA, status="reviewed_comparison_not_decision",
+                basis={**basis, "demand_population_basis": demand_population_basis},
+                routes=rows, refusal=baseline, rankings=rankings,
+                calculations=calculations, weights=None,
+                decision=dict(action="review_alternatives", automatic_selection=False,
+                              next_action="Resolve missing rights, feasibility and financial inputs",
+                              reconsider_if=["Changed clinical benefit or eligible cohort",
+                                             "New territorial rights or contractual obligations",
+                                             "Changed costs, access, price or financing assumptions"]),
+                limitations=["Rankings compare only positive-feasibility, complete owner perspectives.",
+                             "Localization is a contract manufacturing configuration, not a separate legal-rights route.",
+                             "No summation of owner NPVs, automatic investment decision or scenario weighting."])

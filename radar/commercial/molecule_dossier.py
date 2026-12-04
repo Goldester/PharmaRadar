@@ -44,10 +44,17 @@ def _priority(card):
             card.get("last_update") or "", card["nct"])
 
 
+def _is_research_context(condition):
+    # Narrow exact labels, not a substring rule that could exclude a real disease.
+    return _key(condition) in {"healthy", "healthyvolunteer", "healthyvolunteers",
+                              "healthysubject", "healthysubjects", "healthyadults",
+                              "healthyparticipants", "здоровыедобровольцы"}
+
+
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
-                     market_loader=build_competitor_report, progress=None):
+                     market_loader=build_competitor_report, progress=None, cohort_search=None):
     """Discover separate indication dossiers from exact drug-name matches.
 
     A user-supplied name/alias is a search term, not verified substance identity.
@@ -87,10 +94,12 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 group["trials"].append(card)
     cohort_bundle = load_bundle(cache)
     publication_terms = list(dict.fromkeys([*terms, *([ru_inn] if ru_inn else [])]))
-    groups = sorted(grouped.values(), key=lambda g: (
+    all_groups = sorted(grouped.values(), key=lambda g: (
         publication_priority(cohort_bundle, publication_terms, g["condition"]),
         condition_priority(g), _priority(max(g["trials"], key=_priority)),
         g["condition"]), reverse=True)
+    research_contexts = [g for g in all_groups if _is_research_context(g["condition"])]
+    groups = [g for g in all_groups if not _is_research_context(g["condition"])]
     chosen = [g for g in groups if (not indication or
               g["condition"].casefold() == indication.strip().casefold())
               and (not nct or any(t["nct"] == nct for t in g["trials"]))]
@@ -134,6 +143,15 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                         "source": cohort["source"]})
         except (SourceError, ValueError, KeyError, TypeError) as exc:
             row["error"] = str(exc)
+        if cohort_search is not None:
+            emit({"stage": "cohort_literature", "status": "started", "condition": group["condition"]})
+            try:
+                row["cohort_discovery"] = cohort_search(client, group["condition"],
+                    aliases=indication_aliases if indication else ())
+            except (SourceError, OSError, ValueError, KeyError, TypeError) as exc:
+                row["cohort_discovery"] = dict(status="source_unavailable", documents=[], candidates=[],
+                    reason=type(exc).__name__, usable_in_financial_model=False)
+            emit({"stage": "cohort_literature", "status": row["cohort_discovery"]["status"], "condition": group["condition"]})
         dossiers.append(row)
         emit({"stage": "indication", "status": "finished" if row["error"] is None else "error",
               "index": index, "condition": group["condition"]})
@@ -182,6 +200,13 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
         emit({"stage": "russian_market", "status": "finished" if item["error"] is None else "error",
               "query": name, "role": role})
 
+    searches = registry.get("searches", [])
+    failed = [s for s in searches if s.get("status") != "ok"]
+    bounded = any(s.get("page_truncated") or (isinstance(s.get("reported_count"), int) and
+                  s["reported_count"] > (s.get("results_scanned") or 0)) for s in searches)
+    direct_success = any(s.get("status") == "exact_drug_match" for s in registry.get("direct_nct_checks", []))
+    registry_status = ("source_unavailable" if not direct_success and (not searches or all(s.get("status") == "error" for s in searches)) else
+                       "partial" if failed or bounded else "searched_bounded")
     for row in dossiers:
         row["preliminary_potential"] = build_potential(row, russian, target_names=terms, cohort_bundle=cohort_bundle)
     missing = {key: None for key in (
@@ -194,10 +219,17 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             "selection_source": "user_query", "ranking_provenance": None,
             "search_terms": terms, "requested_indication": indication, "requested_nct": nct,
             "search_config": {"page_size": page_size, "max_indications": max_indications},
-            "registry": registry, "indication_inventory": [
+            "registry": registry, "registry_coverage": {"status": registry_status,
+                "failed_queries": [s.get("term") for s in failed], "page_truncated": bounded,
+                "exact_ncts": len(exact)},
+            "indication_inventory": [
                 {"condition": g["condition"], "concept": concept(g["condition"]),
+                 "role": "therapeutic_indication_candidate" if g in groups else "research_context",
+                 "commercial_eligible": g in groups,
                  "ncts": sorted({t["nct"] for t in g["trials"]})}
-                for g in groups],
+                for g in [*groups, *research_contexts]],
+            "research_contexts": [{"condition": g["condition"], "commercial_eligible": False,
+                "ncts": sorted({t["nct"] for t in g["trials"]})} for g in research_contexts],
             "deferred_indications": [g["condition"] for g in deferred],
             "deferred_indication_contexts": [{"condition": g["condition"], "concept": concept(g["condition"]),
                 "reason": g.get("defer_reason"), "representative": g.get("representative"),
@@ -208,7 +240,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             "commercial": commercial_actions({}, None),
             "review_gates": {"identity": "pending", "commercial": "pending"},
             "limitations": [
-                "First-page searches only; absence of a record is not evidence of absence.",
+                "Bounded paginated searches; absence of a record is not evidence of absence.",
                 "Registry conditions can be comorbidities or study contexts, not approved indications.",
                 "No automatic approval of molecule, intervention role, comparator equivalence or cohort.",
                 "Russian registration and price searches use unverified name terms and bounded source coverage.",
@@ -230,12 +262,15 @@ def auto_collect_molecule(client, query, *, resolver=resolve_molecule, progress=
                 "status": "identity_resolution_required", "molecule": query,
                 "identity_resolution": identity,
                 "review_gates": {"identity": "pending", "commercial": "pending"},
-                "financial_inputs": None}
+                "financial_inputs": None,
+                "russian_registration_evidence": identity.get("russian_registration_evidence") or identity.get("grls"),
+                "russian_market_evidence": {"status": "not_searched_identity_unresolved"}}
     # The proposed Russian INN is a search term only; no automatic approval.
     if identity.get("russian_inn_candidate") and not kwargs.get("ru_inn"):
         kwargs["ru_inn"] = identity["russian_inn_candidate"]
     result = collect_molecule(client, terms[0], aliases=terms[1:], progress=progress, **kwargs)
     result["identity_resolution"] = identity
+    result["russian_registration_evidence"] = identity.get("russian_registration_evidence") or identity.get("grls")
     return result
 
 
@@ -289,6 +324,30 @@ def render_molecule(result):
                 out.append(table(["Показатель", "Значение", "Единица", "Статус", "Основание / пробел"], [
                     (k, cohort[k]["value"], cohort[k]["unit"], cohort[k]["status"], cohort[k].get("reason"))
                     for k in ("eligible_patients", "observed_treated_patients", "annual_new_starts", "access_fraction", "prescribing_share")]))
+                research = row.get("cohort_discovery") or {}
+                if research:
+                    out.append("<p>Поиск когортных публикаций: "+e(research.get("status"))+"</p>")
+                    out.append(table(["Запрос", "Статус", "Всего", "Проверено", "Квитанция"], [
+                        (x["kind"], x["status"], x.get("hit_count"), x.get("scanned"), x.get("source"))
+                        for x in research.get("searches", [])]))
+                    out.append(table(["Публикация", "PMID", "Год", "Проверка текста"], [
+                        (x.get("title"), x.get("pmid"), x.get("publication_year"), x.get("full_text_status"))
+                        for x in research.get("documents", [])]))
+                    out.append(table(["Численный кандидат (не финансовый параметр)", "Значение", "Единица", "Числитель", "Знаменатель", "Локатор", "Источник"], [
+                        (x["metric_hint"], x["raw_value"], x["unit_hint"], x["numerator_candidate"], x["denominator_candidate"], x["locator"], x["source"])
+                        for x in research.get("candidates", [])]))
+                if cohort.get("official_statistics"):
+                    out.append("<p>Официальная статистика · справочно, не численность пригодной когорты</p>")
+                    out.append(table(["Группа / коды", "Год", "Территория", "Показатель", "Значение", "Единица", "Охват", "Источник"], [
+                        (x["disease"]+"; "+", ".join(x["codes"]), x["year"], x["geography"], x["metric"],
+                         x["value"], x["unit"], x["match_scope"], x["source"])
+                        for x in cohort["official_statistics"]]))
+                if cohort.get("reference_observations"):
+                    out.append("<p>Справочные наблюдения (не национальная или подходящая когорта)</p>")
+                    out.append(table(["Исход", "Значение", "Единица", "95% ДИ", "Территория / когорта", "Период", "Знаменатель", "Источник", "Ограничения"], [
+                        (x["outcome"], x["value"], x["unit"], x.get("confidence_interval_95"),
+                         x["geography"]+"; "+x["population"], x["observation_years"], x["denominator"], x["source"], x["limitations"])
+                        for x in cohort["reference_observations"]]))
                 for hist in cohort["historical_scenarios"]:
                     out.append("<p>Историческая модель · "+e(hist["scope"])+"</p>")
                     out.append(table(["Шаг", "Значение", "Единица", "Формула / допущение", "Статус", "Источник"], [

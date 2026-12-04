@@ -152,9 +152,20 @@ def import_data(store, source, path, stamp, doc, job):
         data, _ = ru_access.read_index(path)
         if data.get("source_url") != ru_access.URL:
             raise Problem("Неизвестный источник перечня.")
+        if stamp and stamp != data["observed_on"]:
+            raise Problem("Дата импорта не совпала с датой снимка перечней.")
+        meta["date"] = data["observed_on"]
         return save("access_index", "Круг добра · перечни " + data["observed_on"], "access")
     if source == "europe_pmc" and raw.lstrip().startswith(b"{"):
         data = json.loads(raw)
+        from radar.commercial import cohort_reference
+        if isinstance(data, dict) and data.get("schema") == cohort_reference.SCHEMA:
+            try:
+                rows, _ = cohort_reference.parse(raw)
+            except (ValueError, TypeError, KeyError) as exc:
+                raise Problem("Некорректные справочные наблюдения когорт: " + str(exc)) from None
+            return save("cohort_reference", "Справочные наблюдения когорт", "cohort-reference",
+                        reference_count=len(rows))
         reviewed = pinned(raw, "cohorts")
         if not reviewed and (
             data.get("schema") != cohort_evidence.SCHEMA or not isinstance(data.get("records"), list)
@@ -163,7 +174,7 @@ def import_data(store, source, path, stamp, doc, job):
         return save(
             "published_cohorts" if reviewed else "cohort_input",
             "Индекс когорт",
-            "published-cohorts" if reviewed else "cohort-input",
+            "published-cohorts" if reviewed else "cohort-input:" + sha,
         )
     if source == "eis" and raw.lstrip().startswith((b"{", b"[")):
         from radar.commercial.competitors import parse_procurement_snapshot
@@ -184,17 +195,10 @@ def import_data(store, source, path, stamp, doc, job):
 
 def access_sync(store, job):
     raw, ref = Network(store, True, job).read(ru_access.URL, limit=8_000_000)
-    rows = ru_access.parse_tables(raw, {"1": 42, "2": 47})
-    data = dict(
-        rows=rows,
-        counts={str(k): sum(r["list"] == k for r in rows) for k in (1, 2)},
-        source_url=ru_access.URL,
-        observed_on=ref["retrieved_at"][:10],
-        provenance="public_html",
-        scope="Перечни 1 и 2",
-        general_age_rule=None,
-        source=ref,
-    )
+    from radar.source_profile import rebuild_access
+    data = rebuild_access(raw, ref["retrieved_at"][:10], {"1": 42, "2": 47},
+                          parser=ru_access.parse_tables, source_url=ru_access.URL)
+    data.update(provenance="public_html", source=ref)
     from tempfile import TemporaryDirectory
     from pathlib import Path
 

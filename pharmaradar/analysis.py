@@ -114,10 +114,14 @@ def task(store, request, job):
         return commerce.run(store,request,job)
     packet = json.loads(request.payload) if isinstance(request.payload, str) else request.payload
     if kind == "finance":
-        from radar.commercial.dossier import build_dossier
+        from radar.commercial.dossier import build_dossier, build_scenarios, build_route_comparison
 
         job.progress("Проверяю подтверждения и финансовые предпосылки")
         try:
+            if request.operation == "scenarios":
+                return build_scenarios(packet)
+            if request.operation == "route-comparison":
+                return build_route_comparison(packet)
             return build_dossier(packet)
         except (KeyError, ValueError):
             raise Problem(
