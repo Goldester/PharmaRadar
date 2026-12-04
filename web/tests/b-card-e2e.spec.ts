@@ -242,3 +242,107 @@ test("structured assumptions preserve identity and invalidate only commercial ap
   await panel.getByRole("button",{name:"Отменить правки предпосылок"}).click()
   expect(JSON.parse(await editor.inputValue())).toEqual(saved)
 })
+
+
+test("ordinary README process: upload pending packet, fill forms, approve, calculate and reject stale finance",async({page})=>{
+  const normal=process.env.PHARMARADAR_ZIP_URL
+  test.skip(!normal,"Run tools/b_acceptance_zip.py for ordinary launch acceptance")
+  await page.goto(normal+"/#commercial?tab=1")
+  const nct="NCT00000001", label="Synthetic only", indication="Synthetic condition"
+  // Fabricated source receipts are deliberately test-only and never stored in
+  // the distributable profile or represented as evidence for a real molecule.
+  const source={url:"https://clinicaltrials.gov/api/v2/studies/"+nct,retrieved_at:"2026-01-01T00:00:00Z",sha256:"a".repeat(64)}
+  const missing=(reason:string)=>({status:"missing",value:null,missing_reason:reason})
+  const packet={schema_version:1,candidate:{nct,label,indication,molecule_id:null,ranking_provenance:null,
+    selection_provenance:{schema:"pharmaradar.commercial.direct_selection.v1",source:"user_query",query:label,nct,indication,draft_sha256:"b".repeat(64),search_terms:[label],registry_source:source,cohort_source:source},
+    registry_match:{nct,exact_match:true,matched_search_terms:[label],matched_interventions:[label],matched_intervention_types:["DRUG"],conditions:[indication],source},
+    discovery:{cohort:{nct,source,conditions:[indication],interventions:[{type:"DRUG",name:label}]},review_triage:{focus_condition:indication},evidence_candidates:[]},
+    review_decisions:{kind:null,nct,reviews:{},assumptions:{}},identity_review:{status:"pending"},review:{status:"pending"}},
+    patient_forecast:{inputs:{}},integration:{currency:null,treatment_unit:null,price_basis:null,launch_event_id:"commercial_launch"},
+    cashflow_model:{currency:null,base_year:null,horizon_years:null,money_basis:null,discount_rate_basis:null,routes:{izvarino:null,manufacturing_partner:null},tax_treatment:{izvarino:null,manufacturing_partner:null},
+      discount_rate:{izvarino:missing("Not supplied"),manufacturing_partner:missing("Not modelled")},
+      events:[{id:"commercial_launch",parent_event_id:null,year:null,conditional_probability:missing("Not supplied")}],cash_flows:[]},
+    cashflow_coverage:{izvarino:{status:"incomplete"},manufacturing_partner:{status:"not_modelled"}}}
+  await page.getByLabel("Открыть пакет для проверки").setInputFiles({name:"synthetic-pending.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(packet))})
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  const panel=page.getByRole("region",{name:"Финансовые предпосылки"})
+  const approvals=page.getByRole("region",{name:"Формы экспертных подтверждений"})
+  const identity=approvals.locator("form").nth(0), commercial=approvals.locator("form").nth(1)
+  const approve=async(form:typeof identity,who:string,first=false)=>{
+    await form.getByLabel("Эксперт").fill(who)
+    await form.getByLabel("Дата проверки").fill("2026-01-01")
+    await form.getByLabel("Обоснование").fill("Synthetic only")
+    if(first)await form.getByLabel("Источник / локатор доказательства").fill("Synthetic locator")
+    for(const box of await form.getByRole("checkbox").all())await box.check()
+    await form.getByRole("button").click()
+  }
+  await approve(identity,"Synthetic reviewer A",true)
+  await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.identity_review.status).toBe("approved")
+  const identityDigest=JSON.parse(await editor.inputValue()).candidate.identity_review.approved_evidence_sha256
+  const select=async(name:string,value:string)=>panel.getByLabel(name,{exact:true}).selectOption(value)
+  const fill=async(name:string,value:string)=>panel.getByLabel(name,{exact:true}).fill(value)
+  const evidence=async(name:string,value:number)=>{
+    await select(name+" · статус","scenario")
+    await fill(name+" · значение",String(value))
+    await fill(name+" · обоснование сценария","Synthetic only")
+  }
+  await select("Тип спроса","chronic")
+  for(const [name,value] of [
+    ["Первый полный год лечения",2027],["Горизонт прогноза, лет",2],
+    ["Подходящие пациенты к запуску, человек",120],["Новые подходящие пациенты, человек/год",0],
+    ["Доступ, доля 0–1",1],["Доля назначений, 0–1",1],["Единиц терапии в месяц / за курс",1],
+    ["Длительность, целых месяцев",12],["Цена нетто за единицу терапии",10],
+    ["Переменные затраты на единицу",0],["Роялти, доля 0–1",0],["Постоянные затраты за год",0],
+    ["Прекращение терапии в месяц, доля 0–1",0],
+  ] as const)await evidence(name,value)
+  await panel.getByText("Единицы, валюта и горизонт денежных потоков",{exact:true}).click()
+  await fill("Валюта прогноза (ISO, например RUB)","RUB")
+  await fill("Единица терапии (например упаковка)","pack")
+  await select("База цены","per_treatment_unit")
+  await fill("Валюта денежных потоков (ISO)","RUB")
+  await fill("Базовый год денежных потоков","2026")
+  await fill("Горизонт денежных потоков","3")
+  await select("База денежных потоков","nominal")
+  await select("База ставки дисконтирования","nominal")
+  await panel.getByText("Маршруты и полнота затрат обеих сторон",{exact:true}).click()
+  await select("Маршрут · Изварино","license_in")
+  await evidence("Ставка дисконтирования · Изварино",.1)
+  for(const owner of ["Изварино","Производственный партнёр"]){
+    await select("Налоги · "+owner,"pre_tax")
+    await select("Полнота потоков · "+owner,owner==="Изварино"?"complete":"not_modelled")
+    await fill("Проверяющий · "+owner,"Synthetic reviewer")
+    await fill("Дата проверки · "+owner,"2026-01-01")
+    await fill("Обоснование полноты · "+owner,"Synthetic only")
+  }
+  await panel.getByText("События и вероятности",{exact:true}).click()
+  await fill("Год события 1","1")
+  await evidence("Условная вероятность события 1",1)
+  await panel.getByText("Денежные потоки по владельцам",{exact:true}).click()
+  await panel.getByRole("button",{name:"Добавить денежный поток"}).click()
+  await fill("Поток 1 · ID","synthetic-upfront")
+  await select("Поток 1 · владелец","izvarino")
+  await select("Поток 1 · категория","license_upfront")
+  await select("Поток 1 · направление","outflow")
+  await fill("Поток 1 · год","0")
+  await fill("Поток 1 · валюта","RUB")
+  await evidence("Поток 1 · сумма",100)
+  await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
+  await expect(editor).toBeEnabled()
+  const saved=JSON.parse(await editor.inputValue())
+  expect(saved.candidate.identity_review.approved_evidence_sha256).toBe(identityDigest)
+  expect(saved.candidate.review.status).toBe("pending")
+  await approve(commercial,"Synthetic reviewer B")
+  await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.review.status).toBe("approved")
+  await page.getByRole("button",{name:"Проверить и рассчитать"}).click()
+  await expect(page.getByRole("heading",{name:"Пациенты и выручка"})).toBeVisible({timeout:15000})
+  const table=page.getByRole("table").filter({has:page.getByRole("columnheader",{name:"Выручка",exact:true})})
+  expect(await table.locator("tbody tr").count()).toBe(3)
+  expect(await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))).toEqual(["7800","6600","0"])
+  await expect(page.getByRole("heading",{name:"Изварино Фарма"})).toBeVisible()
+  // A later edit cannot silently reuse the old signed financial inputs.
+  await fill("Цена нетто за единицу терапии · значение","20")
+  await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
+  await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.review.status).toBe("pending")
+  await page.getByRole("button",{name:"Проверить и рассчитать"}).click()
+  await expect(page.getByRole("alert")).toContainText("Расчёт отклонён",{timeout:15000})
+})
