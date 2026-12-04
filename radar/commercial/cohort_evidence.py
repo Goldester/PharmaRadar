@@ -116,6 +116,73 @@ def dated_record(record, as_of):
         return False
 
 
+def assemble_chains(target, definition, records):
+    """Join independently reviewed clinical observations; no statistical inference.
+
+    Every transition must name its denominator and numerator. Only exact national
+    year/indication/INN matches previously passed normalize's source checks.
+    A path ends only at the explicitly defined target population. No access,
+    prescribing, foreign rates or trial enrollment enter clinical eligibility.
+    """
+    audit, chains = [], []
+    if target["metric"] != "eligible_prevalent_patients" or target["unit"] != "patients":
+        return chains, [{"kind": "assembled_chain", "decision": "reference_only",
+                         "reason": "Separate flow/episode/course demand is not prevalent patient stock"}]
+    bases, edges = [], {}
+    for r in records:
+        if r.get("kind") == "population_count":
+            if r.get("metric") == "population_count" and r.get("unit") == "patients" and r.get("population_id") and r.get("population_id") != target["population_id"]:
+                bases.append(r)
+            else:
+                audit.append({"kind": "assembled_chain", "candidate": r, "decision": "rejected",
+                              "reason": "Need explicit non-target population count in patients"})
+        elif r.get("kind") == "clinical_filter":
+            parent, child = r.get("denominator_population_id"), r.get("numerator_population_id")
+            if (r.get("metric") == "clinical_eligibility_filter" and r.get("unit") == "fraction"
+                    and isinstance(parent,str) and parent.strip() and isinstance(child,str) and child.strip()
+                    and parent != child and r.get("filter_basis") == "conditional_clinical_eligibility"
+                    and (child != target["population_id"] or r.get("criteria") == definition["criteria"])):
+                edges.setdefault(parent, []).append(r)
+            else:
+                audit.append({"kind": "assembled_chain", "candidate": r, "decision": "rejected",
+                              "reason": "Need clinical conditional transition and exact final criteria; no access/share"})
+    # Bound the search deterministically; never take a partial subset of paths.
+    if len(bases) + sum(map(len, edges.values())) > 100:
+        return [], audit + [{"kind":"assembled_chain","decision":"rejected","reason":"Observation graph exceeds 100 nodes/edges; narrow reviewed scope"}]
+    visits = 0
+    exhausted = False
+    def walk(base, current, steps, seen):
+        nonlocal visits, exhausted
+        visits += 1
+        if visits > 500 or len(chains) >= 32:
+            exhausted = True
+            return
+        if current == target["population_id"]:
+            chains.append({"denominator": base, "filters": steps, "source": [base["source"], *[f["source"] for f in steps]],
+                           "assembly": "exact_reviewed_population_transitions"})
+            return
+        if len(steps) >= 8:
+            if edges.get(current): exhausted = True
+            return
+        for step in edges.get(current, []):
+            child = step["numerator_population_id"]
+            if child in seen:
+                audit.append({"kind":"assembled_chain","decision":"rejected","reason":"Cyclic population transition","candidate":step})
+                continue
+            walk(base,child,[*steps,step],seen|{child})
+            if exhausted: return
+    for base in bases:
+        walk(base,base["population_id"],[],{base["population_id"]})
+        if exhausted: break
+    if exhausted:
+        return [], audit + [{"kind":"assembled_chain","decision":"rejected","reason":"Path limit exceeded; no partial selection"}]
+    audit.append({"kind":"assembled_chain","decision":"candidate" if chains else "incomplete",
+                  "reason":"Exact reviewed conditional paths; numeric validation follows" if chains else
+                           "No complete linked population path; missing denominator or clinical transition",
+                  "denominator_count":len(bases),"transition_count":sum(map(len,edges.values())),"path_count":len(chains)})
+    return chains, audit
+
+
 def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     """Derive candidate scope from dossier; accept explicit target definitions
     only from normalized reviewed source records, never from trial age alone."""
@@ -195,6 +262,9 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
                 direct.append(r)
                 continue
             reason = "Direct count clinical criteria mismatch"
+        elif r.get("kind") in {"population_count", "clinical_filter"}:
+            observations.append(r)
+            continue
         elif r.get("kind") == "chain":
             base, filters = r.get("denominator"), r.get("filters")
             if (isinstance(base, dict) and isinstance(filters, list) and filters
@@ -213,4 +283,8 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
         else:
             reason = "Unsupported normalized evidence kind"
         audit.append({"kind": "normalization", "candidate": r, "decision": "rejected", "reason": reason})
+    if observations:
+        assembled, assembly_audit = assemble_chains(target, definition, observations)
+        chains.extend(assembled)
+        audit.extend(assembly_audit)
     return target, protocol, definition, direct, chains, audit
