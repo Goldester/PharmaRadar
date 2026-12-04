@@ -347,15 +347,34 @@ def build_dossier(payload):
     if not isinstance(cashflow_model, dict):
         raise ValueError("cashflow_model must be supplied explicitly")
     coverage = payload.get("cashflow_coverage")
-    _validate_cashflow_coverage(coverage, cashflow_model)
-    integrated_model = attach_patient_forecast_sales(
-        cashflow_model,
-        forecast,
-        currency=integration.get("currency"),
-        treatment_unit=integration.get("treatment_unit"),
-        price_basis=integration.get("price_basis"),
-        launch_event_id=integration.get("launch_event_id"),
-    )
+    sku = None
+    if integration.get("price_basis") == "per_sku_pack":
+        from .sku_finance import annual_rows, attach
+        if integration.get("currency") != "RUB" or integration.get("treatment_unit") != "full_treatment_course":
+            raise ValueError("SKU mode requires explicit RUB and full_treatment_course")
+        if any((forecast_inputs.get(k) or {}).get("value") is not None for k in (
+                "units_per_month", "net_price_per_unit", "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost")):
+            raise ValueError("SKU mode forbids duplicate scalar economics; royalty and fixed cash flows must be explicit ledger rows")
+        reviewed_at = date.fromisoformat(candidate["review"]["reviewed_at"])
+        if reviewed_at > date.today():
+            raise ValueError("SKU financial approval cannot be future dated")
+        sku = annual_rows(payload.get("sku_finance"), forecast, candidate, as_of=reviewed_at)
+        integrated_model = attach(cashflow_model, sku, integration.get("launch_event_id"))
+        # The existing approval digest covers all SKU assumptions and evidence.
+        # Coverage must attest the actual ledger, including generated missing lines.
+        _validate_cashflow_coverage(coverage, integrated_model)
+    else:
+        if "sku_finance" in payload:
+            raise ValueError("SKU finance requires per_sku_pack integration")
+        _validate_cashflow_coverage(coverage, cashflow_model)
+        integrated_model = attach_patient_forecast_sales(
+            cashflow_model,
+            forecast,
+            currency=integration.get("currency"),
+            treatment_unit=integration.get("treatment_unit"),
+            price_basis=integration.get("price_basis"),
+            launch_event_id=integration.get("launch_event_id"),
+        )
     cashflow = calculate_cashflow(integrated_model)
     perspectives = cashflow["perspectives"]
     statuses = [
@@ -374,12 +393,14 @@ def build_dossier(payload):
         "candidate": candidate,
         "reviewed_forecast_inputs": reviewed,
         "patient_forecast": forecast,
+        **({"sku_finance": sku} if sku is not None else {}),
         "integration": deepcopy(integration),
         "cashflow_coverage": deepcopy(coverage),
         "cashflow_model": integrated_model,
         "cashflow": cashflow,
         "warnings": [
-            "Only product sales are mapped from the patient forecast, to Izvarino and conditional on launch success.",
+            ("SKU mode maps full-course volume to separately reviewed net sales and external variable product COGS; scalar forecast economics remain unused."
+             if sku is not None else "Only product sales are mapped from the patient forecast, to Izvarino and conditional on launch success."),
             "Patient forecast manufacturing cost, royalty, fixed cost and operating contribution outputs are not mapped to either owner's cash flow.",
             "Manufacturing partner economics require explicit owner-labelled cash-flow rows and contract terms.",
             "Missing evidence remains null and blocks valuation metrics; scenario inputs are assumptions, not verified facts.",
