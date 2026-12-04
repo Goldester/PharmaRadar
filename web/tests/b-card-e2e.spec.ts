@@ -388,6 +388,6 @@ for(const [name,blocker] of [["цимелотан","identity"],["юмифлок�
     expect(projection.cards[0].rows.filter((r:Row)=>r.group==="Воронка не построена").map((r:Row)=>r.value)).toEqual(Array(6).fill(null))
     await verifyCard(page,projection,0)
     await exportAndCompare(page,projection,s=>info.outputPath(s))
-    await expect(page.getByRole("button",{name:/Подготовить пакет проверки/})).toHaveCount(0)
+    await expect(page.getByRole("button",{name:"Подготовить для проверки"})).toHaveCount(0)
   })
 }
