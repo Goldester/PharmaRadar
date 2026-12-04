@@ -411,6 +411,26 @@ def create_app(home=None, bundle=None):
             media_type="application/json",
         )
 
+    @app.get(API + "/jobs/{ident}/result.xlsx")
+    def result_xlsx(ident: str):
+        row = queue.get(ident).snapshot()
+        if row["status"] != "done":
+            raise Problem("Задание ещё не завершено.")
+        result = row["result"]
+        if not isinstance(result, dict) or not any(k in result for k in (
+                "indication_dossiers", "label_indication_dossiers", "candidate", "cashflow", "cases", "calculations")):
+            raise Problem("XLSX доступен только для коммерческого досье или финансового расчёта.")
+        from radar.commercial.xlsx_export import render
+        try:
+            content = render(result)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise Problem("Не удалось подготовить XLSX: " + str(exc)) from None
+        return Response(
+            content,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            headers={"Content-Disposition": 'attachment; filename="pharmaradar-commercial.xlsx"'},
+        )
+
     @app.delete(API + "/jobs/{ident}")
     def cancel(ident: str):
         return queue.get(ident).cancel()

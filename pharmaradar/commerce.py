@@ -728,6 +728,8 @@ def run(store, op, job):
             russian_guideline_discovery=ru, usable_in_financial_model=False,
             limitation="RU official directives need currentness and cohort review; US schedules require independent RU evidence; exact presentation review required.")
         row["commercial_contract"] = interface_contract(row, result)
+    for row in label_dossiers["dossiers"]:
+        row["commercial_contract"] = interface_contract(row, result)
     result["cohort_index"] = bundle(store, root)["published_index"]
     result["sources"] = list(net.log.values())
     return result
@@ -759,7 +761,7 @@ def interface_contract(row, result):
     grls = (target.get("result") or {}).get("grls") or {}
     access = result.get("access") or {}
     scoped = funnel.get("scoped_market_funnel") or {}
-    blocker = (scoped.get("first_blocked_stage") if scoped.get("basis") else actual.get("first_blocked_stage"))
+    blocker = (scoped.get("first_blocked_stage") if scoped.get("basis") else actual.get("first_blocked_stage")) or row.get("first_blocked_stage")
     from radar import ru_registration
     from radar.commercial.dossier import ROUTE_COMPARISON_SCHEMA, ROUTE_REQUIREMENTS
 
@@ -775,7 +777,7 @@ def interface_contract(row, result):
     # remains the authority for the inner snapshot/product representation.
     return dict(
         schema="pharmaradar.commercial.interface.v1",
-        scope=dict(indication=row["indication"], anchor_nct=row["anchor_nct"]),
+        scope=dict(indication=row.get("indication"), anchor_nct=row.get("anchor_nct"), evidence_basis=row.get("evidence_basis")),
         funnel=dict(actual=actual, scoped_market=scoped, prices=funnel.get("prices", {}),
                     foreign_price_references=funnel.get("foreign_price_references", {}),
                     fixed_course=funnel.get("fixed_course"),
@@ -809,7 +811,10 @@ def interface_contract(row, result):
         next_action=("repair_clinical_evidence" if row.get("error") else
                      "resolve_" + blocker if blocker else "prepare_review"),
         source_date_note="Use each source observation date or stated period; missing dates stay unknown.",
-        reconsider_if=(potential.get("next_action") or {}).get("changes_if", []),
+        reconsider_if=((potential.get("next_action") or {}).get("changes_if") or
+                       (["Подтверждено точное показание и критерии когорты по проверенному источнику",
+                         "Проверены актуальная схема лечения и точная российская упаковка"]
+                        if row.get("evidence_basis") in {"label_topic_only", "user_requested_unverified_scope"} else [])),
         review_gates=dict(identity="pending", commercial="pending"),
         usable_in_financial_model=False,
     )
