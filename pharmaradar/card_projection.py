@@ -45,6 +45,9 @@ def project(dossier, ranking_context=None):
     if dossier.get('schema') != DOSSIER or dossier.get('status') != 'preliminary_not_approved':
         raise ValueError('Нужен предварительный результат досье, не выбор идентичности или финансовый пакет.')
     cards=[]
+    identity=obj(dossier.get('identity_resolution'))
+    molecule=dossier.get('molecule')
+    synthetic=dossier.get('test_fixture') is True
     for i, row in enumerate(arr(dossier.get('indication_dossiers'))):
         if not isinstance(row,dict): continue
         indication,nct=row.get('indication'),row.get('anchor_nct')
@@ -136,11 +139,17 @@ def project(dossier, ranking_context=None):
             add('Решение','Что изменит решение',{'value':change,'status':'needs_review'},root+f'/preliminary_potential/next_action/changes_if/{j}',next_action)
         blocker=obj(f.get('actual')).get('first_blocked_stage') if valid else None
         add('Решение','Первый незакрытый этап',{'value':STAGES.get(blocker,blocker),'status':'needs_review','missing_reason':'Подтвердить применимость источников и оба шлюза.'},fp+'/actual/first_blocked_stage')
+        add('Идентификация','Молекула',{'value':molecule,'status':identity.get('status') or 'unreviewed'},'/molecule')
+        add('Идентификация','Исходный запрос',{'value':identity.get('query'),'status':identity.get('status') or 'unreviewed'},'/identity_resolution/query',identity)
+        if row.get('error'):
+            add('Диагностика','Ошибка показания',{'value':row['error'],'status':'error'},root+'/error')
+        if synthetic:
+            add('Идентификация','Режим данных',{'value':'СИНТЕТИЧЕСКИЙ ТЕСТ — НЕ ДАННЫЕ РЫНКА','status':'test_fixture'},'/test_fixture')
         if ranking_context:
             for key,value in ranking_context.items():
                 add('Происхождение рейтинга',key,{'value':value,'status':'ranking_context_only'},'/batch/ranking/'+key,ranking_context)
         cards.append({'indication':indication,'nct':nct,'index':i,'rows':out})
-    return {'status':'preliminary_not_approved','usable_in_financial_model':False,'cards':cards}
+    return {'status':'preliminary_not_approved','usable_in_financial_model':False,'molecule':molecule,'test_fixture':synthetic,'cards':cards}
 
 
 def workbook(projection):
