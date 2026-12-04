@@ -28,7 +28,7 @@ MODULES = {
 }
 FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitignore .env.example pyproject.toml setup.py DATA_LICENSES.md THIRD_PARTY_NOTICES Dockerfile .dockerignore
     .github/workflows/workspace.yml tools/python_notices.py tools/package_workspace.py tools/export_workspace.py tools/client_bundle.py
-    tools/check_distribution.py tools/test_installed.py
+    tools/check_distribution.py tools/test_installed.py tools/b_acceptance_zip.py
     docs/packaging.md docs/engine-setup.md docs/workspace.md docs/sources.md docs/card-acceptance.md
     pharmaradar/sources.json pharmaradar/packages.json phase_rank/archives.json phase_rank/FEATURES.md
     radar/commercial/templates/cashflow_model.template.json radar/commercial/templates/patient_forecast.template.json
