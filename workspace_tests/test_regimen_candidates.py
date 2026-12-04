@@ -36,6 +36,26 @@ class RegimenCandidateTest(unittest.TestCase):
         self.assertNotIn("quote",s[0])
         self.assertEqual(len(s[0]["locator"]["text_sha256"]),64)
 
+    def test_reverse_explicit_route_order(self):
+        s,p,d = fixture("5 mg twice daily by mouth for 10 days.")
+        self.assertEqual(s[0]["interval_hours"],12)
+        self.assertEqual(prepare_import(s,p,d,d["indication"],as_of=TODAY)["preview"]["administrations"],20)
+
+    def test_spl_dosage_section_excludes_tables_and_other_sections(self):
+        from pharmaradar.labels import spl
+        raw = b'''<document xmlns="urn:hl7-org:v3">
+          <setId root="11111111-1111-1111-1111-111111111111"/><id root="fixture"/>
+          <effectiveTime value="20250102"/><versionNumber value="1"/>
+          <ingredient classCode="ACTIB"><ingredientSubstance><name>arbitrary substance</name></ingredientSubstance></ingredient>
+          <component><structuredBody><component><section><code code="34067-9"/><text><paragraph>5 mg orally once daily.</paragraph></text></section></component>
+          <component><section><code code="34068-7"/><text><paragraph>5 mg twice daily by mouth for 10 days.</paragraph>
+          <table><tbody><tr><td><paragraph>9 mg orally once daily.</paragraph></td></tr></tbody></table>
+          </text></section></component></structuredBody></component></document>'''
+        row = spl(raw)
+        self.assertEqual(row["openfda"]["substance_name"],["arbitrary substance"])
+        self.assertEqual(row["dosage_and_administration"],["5 mg twice daily by mouth for 10 days."])
+        self.assertEqual(fixed_schedules(row["dosage_and_administration"],LABEL,as_of=TODAY)[0]["interval_hours"],12)
+
     def test_capsules_and_explicit_concentration(self):
         self.assertEqual(parse_pack(ANCHOR["presentation"])["units_per_pack"],20)
         x=parse_pack("раствор для подкожного введения, 2,5 мг/мл, 2 мл - шприцы (3) - пачки картонные")
@@ -55,6 +75,14 @@ class RegimenCandidateTest(unittest.TestCase):
         result=build_regimen_exposure(c,out,[ANCHOR])
         self.assertEqual(result["derived_inputs"][0]["value"],1)
         self.assertIsNone(result["observations"][0]["price_references"][0]["manufacturer_net_price"])
+
+    def test_normalized_indication_alias_in_regimen_engine(self):
+        s,p,d=fixture()
+        d["indication"]="type 2 diabetes mellitus"
+        out=prepare_import(s,p,d,"type 2 diabetes",as_of=TODAY)
+        c=dict(scope=dict(inn_terms=[ANCHOR["inn"]],indication="type2 diabetes",period="2026",as_of=TODAY.isoformat(),
+                          population_id="fixture",metric="eligible_courses",definition_status="source_defined_preliminary"),criteria=CRITERIA)
+        self.assertEqual(build_regimen_exposure(c,out)["derived_inputs"][0]["value"],1)
 
     def test_maintenance_requires_explicit_horizon(self):
         s,p,d=fixture("5 mg orally once daily.")

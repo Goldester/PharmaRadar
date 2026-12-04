@@ -7,6 +7,7 @@ import re
 
 from .regimen_exposure import calculate, decimal_text, evidence, key, number, stamp, text
 from .cohort_evidence import CRITERIA, SCHEMA
+from .market_reference import concept
 
 CANDIDATE_SCHEMA = "pharmaradar.commercial.regimen_candidates.v1"
 MASS = {"g": "g", "mg": "mg", "mcg": "mcg", "µg": "mcg", "мг": "mg", "мкг": "mcg", "г": "g"}
@@ -15,6 +16,11 @@ SCHEDULE = re.compile(
     r"(?<![\w.,+\-–])(?P<dose>\d+(?:\.\d+)?)\s*(?P<unit>mcg|µg|mg|g|IU)\s+"
     r"(?P<route>orally|by mouth|subcutaneously|intravenously)\s+"
     r"(?P<frequency>once daily|twice daily|once weekly|every (?:\d{1,3}) (?:hours?|days?|weeks?))"
+    r"(?:\s+for\s+(?P<duration>\d{1,4})\s+(?P<duration_unit>days?|weeks?))?(?!\w)", re.I)
+SCHEDULE_REVERSED = re.compile(
+    r"(?<![\w.,+\-–])(?P<dose>\d+(?:\.\d+)?)\s*(?P<unit>mcg|µg|mg|g|IU)\s+"
+    r"(?P<frequency>once daily|twice daily|once weekly|every (?:\d{1,3}) (?:hours?|days?|weeks?))\s+"
+    r"(?P<route>orally|by mouth|subcutaneously|intravenously)"
     r"(?:\s+for\s+(?P<duration>\d{1,4})\s+(?P<duration_unit>days?|weeks?))?(?!\w)", re.I)
 CAUTION = re.compile(r"\b(?:up to|at least|at most|approximately|maximum|minimum|initial|loading|"
                      r"titra\w*|increase\w*|decrease\w*|adjust\w*|as needed|or|range|"
@@ -50,7 +56,8 @@ def fixed_schedules(chunks, label, *, as_of=None):
         if not isinstance(chunk, str) or len(chunk) > 20000:
             continue
         chunk = " ".join(chunk.split())
-        for m in SCHEDULE.finditer(chunk):
+        matches = sorted([*SCHEDULE.finditer(chunk), *SCHEDULE_REVERSED.finditer(chunk)], key=lambda m: m.start())
+        for m in matches:
             context = chunk[max(0, m.start()-250):min(len(chunk), m.end()+250)]
             flags = []
             if CAUTION.search(context) or re.search(r"(?:[-–—+<>≤≥~]|\b(?:to|between))\s*$", chunk[max(0,m.start()-30):m.start()], re.I):
@@ -134,7 +141,7 @@ def pack_candidates(anchors, *, as_of=None):
 def prepare_import(schedules, packs, decision, indication, *, as_of=None):
     """Prepare one reviewed simple whole-unit regimen from offline-replayed candidates."""
     as_of = as_of or date.today()
-    if not isinstance(decision, dict) or key(decision.get("indication")) != key(indication):
+    if not isinstance(decision, dict) or concept(decision.get("indication")) != concept(indication):
         raise ValueError("Explicit same indication required")
     def one(rows, field):
         found = {r["id"]:r for r in rows if r["id"] == text(decision, field)}

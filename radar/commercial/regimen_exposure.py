@@ -7,6 +7,7 @@ from decimal import Decimal, InvalidOperation, ROUND_CEILING, localcontext
 import json
 import re
 from urllib.parse import urlsplit
+from .market_reference import concept
 
 SCHEMA = "pharmaradar.commercial.regimen_exposure.v1"
 MASS = {"g": Decimal(1000), "mg": Decimal(1), "mcg": Decimal("0.001")}
@@ -149,7 +150,7 @@ def calculate(record, as_of):
 def build_regimen_exposure(cohort, bundle, anchors=()):
     scope = cohort.get("scope") or {}; criteria = cohort.get("criteria")
     records = [r for r in (bundle or {}).get("records", []) if isinstance(r, dict) and r.get("kind") == "regimen_pack"
-               and key(r.get("inn")) in set(scope.get("inn_terms") or []) and key(r.get("indication")) == key(scope.get("indication"))]
+               and key(r.get("inn")) in set(scope.get("inn_terms") or []) and concept(r.get("indication")) == concept(scope.get("indication"))]
     observations, audit, derived = [], [], []
     for r in records:
         try:
@@ -223,7 +224,7 @@ def augment_bundle(bundle, result):
             compatible = (key(r.get("inn")) == key(source["inn"]) == key(r.get("comparator_inn"))
                 and r.get("pack_equivalence_confirmed") is True
                 and all(r.get(k) == source.get(k) for k in ("basis", "presentation_id", "regimen_id", "population_id", "criteria", "territory"))
-                and str(r.get("period")) == str(source["period"]) and key(r.get("indication")) == key(source["indication"]))
+                and str(r.get("period")) == str(source["period"]) and concept(r.get("indication")) == concept(source["indication"]))
             value = float(selected["exposure"]["pack_equivalents"])
             if compatible and (original is None or (not isinstance(original, bool) and isinstance(original, (int, float)) and original == value)):
                 r["packs_per_exposure"] = value
