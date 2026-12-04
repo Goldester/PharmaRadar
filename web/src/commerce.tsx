@@ -1,4 +1,8 @@
 import { useState } from "react"
+import { request } from "./shared"
+import { PreliminaryCard } from "./preliminary-card"
+import { ReviewForms } from "./review-forms"
+import { FinanceInputs } from "./finance-inputs"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -170,6 +174,7 @@ function Draft({
                   </p>
                   <Tree value={row.preliminary_potential} />
                 </Fold>
+                <PreliminaryCard id={id} index={index} />
               </>
             )}
             <Evidence label="Все сведения по показанию" value={row} />
@@ -284,8 +289,11 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [hashes, setHashes] = useState<Obj>()
+  const [financeDirty, setFinanceDirty] = useState(false)
+  const [submittedFinance, setSubmittedFinance] = useState<string>()
   const edit = (s: string) => {
     setText(s)
+    setFinanceDirty(false)
     setHashes(undefined)
     setError("")
   }
@@ -315,6 +323,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     })
   const calculate = (hash: boolean) =>
     run(async () => {
+      if (financeDirty) throw new Error("Примени или отмени финансовые предпосылки.")
       const c = readPayload(text)
       if (hash) {
         const response = await fetch(api + "digests", {
@@ -328,6 +337,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         setHashes(await response.json())
         return
       }
+      setSubmittedFinance(text)
       finance.submit("Расчёт · " + str(c.label) + " · " + str(c.indication) + " · " + str(c.nct), {
         kind: "finance",
         query: "",
@@ -349,6 +359,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         labels={["Предварительное досье", "Проверка и расчёт"]}
         active={tab}
         select={(tab) => {
+          if (financeDirty && !confirm("Отменить неприменённые финансовые правки?")) return
+          setFinanceDirty(false)
           update({ tab })
           setError("")
         }}
@@ -461,7 +473,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 aria-label="Открыть пакет для проверки"
                 className="sr-only"
                 accept=".json"
-                disabled={busy}
+                disabled={busy || financeDirty || finance.busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   e.target.value = ""
@@ -473,24 +485,30 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               />
             </label>
             {review.job?.status === "done" && (
-              <button disabled={busy} className="btn" onClick={() => open(review.job!.id)}>
+              <button disabled={busy || financeDirty || finance.busy} className="btn" onClick={() => open(review.job!.id)}>
                 Открыть последний пакет
               </button>
             )}
             {text && (
-              <button className="btn" onClick={download}>
+              <button className="btn" disabled={financeDirty} onClick={download}>
                 <Download size={16} />
                 Сохранить JSON
               </button>
             )}
           </div>
+          <FinanceInputs text={text} disabled={busy || finance.busy} onDirty={setFinanceDirty} apply={packet=>edit(JSON.stringify(packet, null, 2))}/>
+          <ReviewForms text={text} disabled={busy || finance.busy || financeDirty} submit={(gate, record) => void run(async () => {
+            const packet = JSON.parse(text)
+            const result = await request<Obj>("review-approval", "POST", {packet, gate, record})
+            edit(JSON.stringify(result, null, 2))
+          })} />
           <textarea
             aria-label="Пакет проверки"
             className="input h-72 font-mono text-sm"
             placeholder="JSON пакета для проверки"
             spellCheck={false}
             value={text}
-            disabled={busy}
+            disabled={busy || financeDirty || finance.busy}
             onChange={(e) => edit(e.target.value)}
           />
           <p className="caption mt-1">
@@ -498,12 +516,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             автоматически.
           </p>
           <div className="actions my-4">
-            <button className="btn" disabled={busy || !text} onClick={() => calculate(true)}>
+            <button className="btn" disabled={busy || !text || financeDirty} onClick={() => calculate(true)}>
               Вычислить SHA-256
             </button>
             <button
               className="btn primary"
-              disabled={busy || !text || finance.busy}
+              disabled={busy || !text || finance.busy || financeDirty}
               onClick={() => calculate(false)}
             >
               Проверить и рассчитать
@@ -521,7 +539,9 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 </div>
               </div>
             ))}
-          <Progress state={finance}>{(r) => <FinanceReport r={r} />}</Progress>
+          {finance.job?.status === "done" && (financeDirty || submittedFinance !== text) ? (
+            <p className="notice warn" role="status">Предыдущий расчёт относится к прежним предпосылкам. Примени правки, получи подтверждение и рассчитай заново.</p>
+          ) : <Progress state={finance}>{(r) => <FinanceReport r={r} />}</Progress>}
         </>
       )}
     </section>

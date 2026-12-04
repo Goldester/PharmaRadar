@@ -87,6 +87,8 @@ jobs:
           python -m pharmaradar --port 8643 --no-browser &
           service=$!
           trap 'kill "$service"' EXIT
+          export PHARMARADAR_RELEASE_ROOT="$GITHUB_WORKSPACE/../candidate"
+          export PHARMARADAR_PYTHON="$(command -v python)"
           cd "$GITHUB_WORKSPACE/web"
           npx playwright install --with-deps chromium
           npm run e2e

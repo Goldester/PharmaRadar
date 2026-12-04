@@ -1,4 +1,5 @@
 import { useState, useContext } from "react"
+import { CommercialBatch } from "./commercial-batch"
 import { Columns3 } from "lucide-react"
 import {
   Download,
@@ -438,6 +439,7 @@ export function Listing({
       <Result state={state}>
         {(data) => (
           <>
+            {m && <CommercialBatch model={m} filters={query} total={data.total} />}
             {data.items.length === 0 ? (
               <Empty>
                 <Search size={21} className="mx-auto mb-2" />В этой выборке совпадений нет.
