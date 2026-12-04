@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from radar.commercial import identity_resolution as ids, dossier, molecule_dossier, catboost
 from radar.commercial.sources import Snapshot, SourceError
 from radar.commercial.patient_forecast import calculate_forecast
-from radar.commercial import cohort_evidence, cohort_estimate
+from radar.commercial import cohort_evidence, cohort_estimate, indication_funnel
 from datetime import date
 from pharmaradar.commerce import interface_contract
 
@@ -234,6 +234,73 @@ class CohortTest(unittest.TestCase):
             scope, _, _, direct, chains, _ = cohort_evidence.normalize(
                 row, ["synthetic"], bundle, as_of=date(2027, 1, 1))
             self.assertIsNone(cohort_estimate.select_estimate(scope, direct, chains)[0])
+
+
+class UniversalMarketTest(unittest.TestCase):
+    def fixture(self, metric="eligible_prevalent_patients", unit="patients",
+                basis="52_week_equivalents"):
+        criteria = {k: "synthetic " + k for k in cohort_evidence.CRITERIA}
+        scope = dict(indication="arbitrary indication", inn_terms=["arbitrary molecule"],
+                     territory="RU", period="2026", population_id="target", metric=metric,
+                     unit=unit, as_of="2026-12-01", definition_status="source_defined_preliminary")
+        cohort = dict(scope=scope, criteria=criteria, eligible_estimate=dict(
+            value=100, low=100, high=100, status="estimate", method="synthetic count",
+            steps=[dict(source=dict(url="https://example.invalid"), source_date="2026-01-01")]))
+        common = dict(kind="commercial_input", inn="arbitrary molecule", indication="arbitrary indication",
+                      territory="RU", period="2026", population_id="target", criteria=criteria, basis=basis,
+                      status="estimate", source_date="2026-01-01", method="Synthetic only",
+                      source=dict(url="https://example.invalid", locator="fixture"))
+        def record(field, value, **extra):
+            return dict(common, field=field, value=value, unit=indication_funnel.MARKET_FIELDS[field], **extra)
+        pack = dict(presentation_id="exact-pack", regimen_id="exact-regimen")
+        records = [
+            record("access_fraction", .5, denominator_population_id="target",
+                   numerator_population_id="accessible"),
+            record("share_fraction", .2, denominator_population_id="accessible"),
+            record("packs_per_exposure", 4, **pack),
+            record("dosage_units_per_exposure", 20, dosage_unit="mg", **pack),
+            record("net_rub_per_pack", 1000, price_basis="manufacturer_net", **pack),
+        ]
+        return cohort, {"records": records}
+
+    def test_unknown_drug_full_scoped_funnel(self):
+        cohort, bundle = self.fixture()
+        out = indication_funnel.scoped_market_funnel(cohort, bundle)
+        stages = {r["id"]: r for r in out["stages"]}
+        self.assertEqual(stages["prescriptions"]["value"], 10)
+        self.assertEqual(stages["therapy_volume"]["value"], 200)
+        self.assertEqual(stages["packs"]["value"], 40)
+        self.assertEqual(stages["manufacturer_revenue"]["value"], 40000)
+        self.assertEqual(out["status"], "conditional_estimate")
+        self.assertFalse(out["usable_in_financial_model"])
+        self.assertTrue(all(r["source_date"] for r in out["inputs"].values()))
+
+    def test_course_is_not_patient_year_and_price_is_not_ceiling(self):
+        cohort, bundle = self.fixture("eligible_episodes", "episodes_per_year", "single_course")
+        out = indication_funnel.scoped_market_funnel(cohort, bundle)
+        stages = {r["id"]: r for r in out["stages"]}
+        self.assertEqual(stages["prescriptions"]["unit"], "completed_courses_per_year")
+        self.assertEqual(stages["manufacturer_revenue"]["unit"], "RUB_per_year")
+        bundle["records"][-1]["price_basis"] = "registered_ceiling"
+        out = indication_funnel.scoped_market_funnel(cohort, bundle)
+        self.assertIsNone(out["stages"][-1]["value"])
+        self.assertEqual(out["first_blocked_stage"], "manufacturer_revenue")
+
+    def test_wrong_population_date_regimen_and_conflict_fail_closed(self):
+        cohort, bundle = self.fixture()
+        bundle["records"][1]["denominator_population_id"] = "different-accessible"
+        bundle["records"][3]["source_date"] = "2027-01-01"
+        bundle["records"][-1]["presentation_id"] = "different-pack"
+        out = indication_funnel.scoped_market_funnel(cohort, bundle)
+        self.assertIsNone(out["inputs"]["share_fraction"]["value"])
+        self.assertIsNone(out["inputs"]["dosage_units_per_exposure"]["value"])
+        self.assertIsNone(out["inputs"]["net_rub_per_pack"]["value"])
+        self.assertEqual(out["first_blocked_stage"], "prescriptions")
+        cohort, bundle = self.fixture()
+        bundle["records"].append(dict(bundle["records"][0], value=.7))
+        out = indication_funnel.scoped_market_funnel(cohort, bundle)
+        self.assertIsNone(out["inputs"]["access_fraction"]["value"])
+        self.assertEqual(out["first_blocked_stage"], "access")
 
 
 # Reused synthetic-only financial fixture from ATMG-PharmaRadar PR #17.

@@ -6,7 +6,7 @@ import re
 
 from .market import number
 from .cohort_estimate import build_cohort_estimate
-from .indication_funnel import build_indication_funnel, apply_cohort_estimate
+from .indication_funnel import build_indication_funnel, apply_cohort_estimate, scoped_market_funnel
 from .source_market_evidence import build_market_evidence
 from .therapeutic_alternatives import GUIDELINES
 from .market_reference import (reference_costs, cost_ranges, commercial_sensitivity,
@@ -241,6 +241,7 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
                                    row=row, bundle=cohort_bundle)
     funnel["cohort_estimate"] = cohort
     apply_cohort_estimate(funnel, cohort, exposure)
+    funnel["scoped_market_funnel"] = scoped_market_funnel(cohort, cohort_bundle)
     return {"schema": SCHEMA, "status": "partial" if discovery or anchors or context else "insufficient_evidence",
             "scope": {"indication": condition, "anchor_nct": nct}, "inputs": inputs, "calculation": calc,
             "population_context": context, "population_bases": bases, "epidemiology_candidates": candidates,

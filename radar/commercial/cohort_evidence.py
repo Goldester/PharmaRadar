@@ -108,6 +108,9 @@ def normalize(row, names, bundle, *, as_of=None):
                           "reason": "Expected structured evidence record"})
             continue
         r = dict(record)
+        if r.get("kind") in {"commercial_input", "foreign_price_reference"}:
+            # These have their own scope/unit validation at the market boundary.
+            continue
         if key(r.get("inn")) not in names or concept(r.get("indication")) != indication:
             audit.append({"kind": "normalization", "candidate": r, "decision": "rejected",
                           "reason": "INN or indication mismatch"})

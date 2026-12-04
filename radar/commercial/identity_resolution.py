@@ -47,7 +47,7 @@ def transliteration_variants(value, limit=24):
     # Prioritize complete replacements and common terminal spellings.
     rules = (("shch", "sch"), ("ks", "x"), ("ts", "c"), ("kh", "ch"),
              ("zh", "j"), ("ya", "ia"), ("yu", "iu"), ("k", "c"),
-             ("f", "ph"), ("t", "th"), ("i", "y"))
+             ("f(?!h)", "ph"), ("t(?=[aeiouy])", "th"), ("i", "y"))
     def add(candidate):
         if candidate and candidate not in variants and len(variants) < limit:
             variants.append(candidate)
@@ -57,13 +57,13 @@ def transliteration_variants(value, limit=24):
         if current[-1:] in {"l", "n", "r", "d", "t", "m", "s", "z"}:
             add(current + "e")
         for old, new in rules:
-            if old not in current:
+            if not re.search(old, current):
                 continue
-            add(current.replace(old, new))
+            add(re.sub(old, new, current))
             # Also retain single occurrences: not every k/f/etc changes.
-            for match in re.finditer(re.escape(old), current):
+            for match in re.finditer(old, current):
                 pos = match.start()
-                add(current[:pos] + new + current[pos+len(old):])
+                add(current[:pos] + new + current[match.end():])
                 if len(variants) >= limit:
                     break
             if len(variants) >= limit:

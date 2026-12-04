@@ -466,7 +466,8 @@ def interface_contract(row, result):
                    if r.get("role") == "target"), {})
     grls = (target.get("result") or {}).get("grls") or {}
     access = result.get("access") or {}
-    blocker = actual.get("first_blocked_stage")
+    scoped = funnel.get("scoped_market_funnel") or {}
+    blocker = (scoped.get("first_blocked_stage") if scoped.get("basis") else actual.get("first_blocked_stage"))
     from radar import ru_registration
 
     registration = dict(status=grls.get("status", "source_unavailable"),
@@ -482,7 +483,7 @@ def interface_contract(row, result):
     return dict(
         schema="pharmaradar.commercial.interface.v1",
         scope=dict(indication=row["indication"], anchor_nct=row["anchor_nct"]),
-        funnel=dict(actual=actual, prices=funnel.get("prices", {}),
+        funnel=dict(actual=actual, scoped_market=scoped, prices=funnel.get("prices", {}),
                     fixed_course=funnel.get("fixed_course"),
                     published_cohort_funnels=funnel.get("published_cohort_funnels", [])),
         scenarios={name: dict(status="not_reviewed", patient_forecast=None, cashflow=None)
