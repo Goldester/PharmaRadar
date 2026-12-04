@@ -35,7 +35,8 @@ def commerce():
     b=replace(b,old,replace(old,"    return out\n",addition+"    return out\n"))
     b=replace(b,function(b,"maps"),function(a,"maps")+"\n")
     cohort=section(a,"    from radar.commercial.cohort_discovery import discover as discover_cohorts\n","    target = hit.get")
-    b=replace(b,"    target = hit.get(\"russian_inn_candidate\") or terms[0]\n",cohort+"    target = hit.get(\"russian_inn_candidate\") or terms[0]\n")
+    anchor='\n    target = hit.get("russian_inn_candidate") or terms[0]\n    # Independent tasks'
+    b=replace(b,anchor,"\n"+cohort+anchor.lstrip("\n"))
     b=replace(b,'            max_indications=getattr(op, "max_indications", 3),','            max_indications=getattr(op, "max_indications", 3),\n            cohort_search=cohort_search,')
     # Use source stream's stricter receipt-bound raw-only adapter as authoritative.
     raw=section(a,'    access = list(links.records(store, "krug_dobra", "access_index"))','    cohort_sources = bundle(store, root)')
