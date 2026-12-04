@@ -80,6 +80,7 @@ def exporter():
     write(path,s)
 
 def integrate():
+    start=git("rev-parse","HEAD").stdout.strip()
     git("config","user.email","integration@users.noreply.github.com")
     git("config","user.name","RC3 integration candidate")
     for ref in (SOURCES,BACKEND,CARD):
@@ -102,6 +103,11 @@ def integrate():
         git("commit","-m","Integrate pinned "+ref[:12]+" in isolated candidate")
     # Always reconcile these semantic joins even when Git can auto-merge them.
     commerce();cohort();exporter()
+    # Do not transfer workflow edits via GITHUB_TOKEN. The integration CI and
+    # existing branch workflow remain the authority; source/runtime code merges.
+    git("restore","--source="+start,"--staged","--worktree","--",".github/workflows")
+    if git("diff","--name-only",start,"--",".github/workflows").stdout.strip():
+        raise RuntimeError("Unexpected workflow changes in integrated tree")
     # Backend upstream uses source twice in one DailyMed diagnostic. Keep
     # the provider and put the checksummed response under its own receipt key.
     label_path="pharmaradar/labels.py"
@@ -119,9 +125,25 @@ def integrate():
     client=Path(client_path).read_text("utf8")
     client=replace(client,'    def post(self, path, **kwargs):\n        return self.request("POST", path, **kwargs)','    def post(self, path, **kwargs):\n        return self.request("POST", path, **kwargs)\n\n    def put(self, path, **kwargs):\n        return self.request("PUT", path, **kwargs)\n\n    def delete(self, path, **kwargs):\n        return self.request("DELETE", path, **kwargs)')
     write(client_path,client)
+    reference_path="radar/commercial/market_reference.py"
+    reference=Path(reference_path).read_text("utf8")
+    reference=replace(reference,'def concept(value):\n    return ALIASES.get(key(value), key(value))', '''def concept(value):
+    normalized = key(value)
+    if normalized in ALIASES:
+        return ALIASES[normalized]
+    # Exact expanded-name abbreviation only, not a disease vocabulary.
+    match = re.fullmatch(r"([^()]+?)\\s*\\(([^()\\s]{2,12})\\)", normalized)
+    if match:
+        base, short = match.groups()
+        words = re.findall(r"[^\\W_]+", base, flags=re.UNICODE)
+        if len(words) >= 2 and short.isalnum() and short == "".join(word[0] for word in words):
+            base = key(base)
+            return ALIASES.get(base, base)
+    return normalized''')
+    write(reference_path,reference)
     for path in git("ls-files","*.py").stdout.splitlines():
         compile(Path(path).read_bytes(),path,"exec")
-    git("add","pharmaradar/commerce.py","radar/commercial/cohort_estimate.py","tools/export_workspace.py",label_path,test_path,client_path)
+    git("add","pharmaradar/commerce.py","radar/commercial/cohort_estimate.py","tools/export_workspace.py",label_path,test_path,client_path,reference_path)
     if git("diff","--cached","--quiet",check=False).returncode:git("commit","-m","Reconcile integrated evidence contracts")
     print("INTEGRATED_SOURCE_SHA",git("rev-parse","HEAD").stdout.strip(),flush=True)
 
