@@ -361,6 +361,30 @@ class CohortTest(unittest.TestCase):
             self.assertIsNone(cohort_estimate.select_estimate(scope, direct, chains)[0])
 
 
+class HistoricalCohortTest(unittest.TestCase):
+    def test_historical_scope_not_relabelled_and_undated_rejected(self):
+        common = dict(inn="new substance", indication="new condition", territory="RU",
+            population_id="target", metric="eligible_prevalent_patients", unit="patients",
+            period="2024", source_date="2025-02-01", status="estimate", method="Synthetic only",
+            criteria={k: "synthetic " + k for k in cohort_evidence.CRITERIA},
+            source=dict(url="https://example.invalid", locator="fixture"))
+        definition = dict(common, kind="target_definition", clinical_scope="drug_specific_market_eligibility")
+        direct = dict(common, kind="direct", value=321)
+        bundle = dict(records=[definition, direct])
+        row = dict(indication="new condition", anchor_nct="NCT00000001")
+        out = cohort_estimate.normalized_history(row, ["new substance"], bundle, as_of=date(2026, 1, 1))
+        self.assertEqual(out[0]["estimate"]["value"], 321)
+        self.assertEqual(out[0]["scope"]["period"], "2024")
+        self.assertIsNone(out[0]["current_year_value"])
+        self.assertFalse(out[0]["usable_in_financial_model"])
+        direct["source_date"] = "2027-01-01"
+        out = cohort_estimate.normalized_history(row, ["new substance"], bundle, as_of=date(2026, 1, 1))
+        self.assertIsNone(out[0]["estimate"])
+        direct["source_date"] = None
+        out = cohort_estimate.normalized_history(row, ["new substance"], bundle, as_of=date(2026, 1, 1))
+        self.assertIsNone(out[0]["estimate"])
+
+
 class UniversalMarketTest(unittest.TestCase):
     def fixture(self, metric="eligible_prevalent_patients", unit="patients",
                 basis="52_week_equivalents"):

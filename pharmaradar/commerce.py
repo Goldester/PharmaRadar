@@ -655,6 +655,7 @@ def interface_contract(row, result):
         reference_scenario_groups=funnel.get("scenario_groups", []),
         market_research=row.get("market_research"),
         generic_procurement_references=(potential.get("source_market_evidence") or {}).get("generic_procurement_references"),
+        historical_cohort_estimates=(funnel.get("cohort_estimate") or {}).get("historical_normalized_estimates", []),
         registration_access_context=dict(
             schema="pharmaradar.ru_source_bundle.v1", territory="RU",
             query=dict(inn=target.get("query"), aliases=[]),

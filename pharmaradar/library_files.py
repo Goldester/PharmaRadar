@@ -163,7 +163,7 @@ def import_data(store, source, path, stamp, doc, job):
         return save(
             "published_cohorts" if reviewed else "cohort_input",
             "Индекс когорт",
-            "published-cohorts" if reviewed else "cohort-input",
+            "published-cohorts" if reviewed else "cohort-input:" + sha,
         )
     if source == "eis" and raw.lstrip().startswith((b"{", b"[")):
         from radar.commercial.competitors import parse_procurement_snapshot
