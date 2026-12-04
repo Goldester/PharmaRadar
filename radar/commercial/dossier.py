@@ -800,7 +800,13 @@ def _comparison_basis(case):
     model = case["cashflow_model"]
     integration = case["integration"]
     decisions = case["candidate"]["review_decisions"]
+    scope = case.get("commercial_scope")
+    if not isinstance(scope, dict) or scope.get("territory") != "RU":
+        raise ValueError("A Russian commercial scope is required for route comparison")
+    population = {k: _text(scope.get(k), "commercial_scope." + k) for k in (
+        "population_id", "population_definition")}
     return dict(identity_sha256=identity_approval_digest(case), demand_kind=decisions["kind"],
+                territory="RU", **population,
                 currency=model["currency"], base_year=model["base_year"], horizon_years=model["horizon_years"],
                 money_basis=model["money_basis"], discount_rate_basis=model["discount_rate_basis"],
                 tax_treatment=model["tax_treatment"], treatment_unit=integration["treatment_unit"],
@@ -862,7 +868,7 @@ def build_route_comparison(payload):
             if basis is None:
                 basis = current
             elif current != basis:
-                raise ValueError("Routes must share identity, valuation horizon, currency, tax and unit basis")
+                raise ValueError("Routes must share identity, territory, population, valuation horizon, currency, tax and unit basis")
             metadata = calculated["patient_forecast"]["metadata"]
             current_population_basis = {k: metadata.get(k) for k in (
                 "eligible_population_unit", "treatment_starts_unit", "treatment_courses_unit",

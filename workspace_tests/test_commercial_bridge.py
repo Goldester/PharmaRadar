@@ -674,6 +674,8 @@ class FinanceTest(unittest.TestCase):
         for name, price in zip(dossier.SCENARIO_NAMES, (80, 100, 120)):
             case = payload()
             case["cashflow_model"]["routes"]["izvarino"] = engine
+            case["commercial_scope"] = dict(territory="RU", population_id="synthetic-eligible",
+                                             population_definition="Synthetic eligible cohort, no actual patient data")
             case["patient_forecast"]["inputs"]["net_price_per_unit"] = scenario(price)
             case["route_evidence"] = {field: dict(status="confirmed_positive", date="2026-01-01",
                 method="Synthetic fixture only", source=dict(reference="synthetic document", locator="line 1"))
@@ -717,6 +719,23 @@ class FinanceTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "discount rates"):
             dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options))
 
+    def test_route_comparison_requires_same_population_and_explicit_baseline(self):
+        options = dict(development=self.route_cases("development", "own_development"),
+                       licensing=self.route_cases("licensing", "license_in"))
+        case = options["licensing"]["cases"]["base"]
+        case["commercial_scope"]["population_id"] = "different"
+        _refresh_hashes(case)
+        with self.assertRaisesRegex(ValueError, "population"):
+            dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options))
+        options = dict(development=self.route_cases("development", "own_development"))
+        out = dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options,
+            refusal=dict(basis="incremental_no_project", no_incremental_obligations=True,
+                         rationale="Synthetic no-project baseline only")))
+        self.assertEqual(out["refusal"]["status"], "scenario_assumption")
+        self.assertEqual(out["refusal"]["expected_npv"], 0)
+        rank = out["rankings"]["base"]["izvarino"]["comparable"][0]
+        self.assertEqual(rank["delta_to_no_project"], rank["expected_npv"])
+
     def test_route_evidence_is_covered_by_existing_approval(self):
         options = dict(development=self.route_cases("development", "own_development"))
         options["development"]["cases"]["base"]["route_evidence"]["freedom_to_operate"]["status"] = "confirmed_negative"
@@ -754,6 +773,8 @@ class FinanceTest(unittest.TestCase):
         self.assertFalse(context["finance_ready"])
         self.assertEqual(contract["review_gates"], {"identity": "pending", "commercial": "pending"})
         self.assertTrue(all(s["cashflow"] is None for s in contract["scenarios"].values()))
+        self.assertFalse(contract["route_options"]["automatic_selection"])
+        self.assertIsNone(contract["route_options"]["refusal"]["expected_npv"])
 
 
 if __name__ == "__main__":

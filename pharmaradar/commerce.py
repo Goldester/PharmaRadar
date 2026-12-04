@@ -621,6 +621,7 @@ def interface_contract(row, result):
     scoped = funnel.get("scoped_market_funnel") or {}
     blocker = (scoped.get("first_blocked_stage") if scoped.get("basis") else actual.get("first_blocked_stage"))
     from radar import ru_registration
+    from radar.commercial.dossier import ROUTE_COMPARISON_SCHEMA, ROUTE_REQUIREMENTS
 
     registration = dict(status=grls.get("status", "source_unavailable"),
                         source=dict(url=grls.get("source_url") or ru_registration.PORTAL,
@@ -650,6 +651,14 @@ def interface_contract(row, result):
             registration=registration, access_programs=[access],
             funded_patients=None, funded_share=None, finance_ready=False),
         first_blocked_stage="clinical_evidence" if row.get("error") else blocker,
+        route_options=dict(schema=ROUTE_COMPARISON_SCHEMA, finance_operation="route-comparison",
+            territory="RU", required_commercial_scope=["territory", "population_id", "population_definition"],
+            alternatives=[dict(route=route, status="needs_evidence", required_evidence=list(requirements),
+                               scenarios={name: None for name in ("pessimistic", "base", "optimistic")})
+                          for route, requirements in ROUTE_REQUIREMENTS.items()],
+            refusal=dict(status="not_modelled", expected_npv=None,
+                         reason="Explicit incremental no-project baseline required"),
+            automatic_selection=False),
         commercial_conclusion=dict(action="defer_investment_decision",
                                    status="preliminary_not_approved"),
         next_action=("repair_clinical_evidence" if row.get("error") else
