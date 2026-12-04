@@ -1,0 +1,50 @@
+name: B card ZIP acceptance
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  zip:
+    # Only the same-repository B acceptance branch; never a fork or another PR.
+    if: (github.event_name == 'pull_request' && github.event.pull_request.number == 3 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/b-card-acceptance') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/codex/b-card-acceptance')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-node@8fccf151e3ba803c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v6.1.1
+        with:
+          python-version: '3.12'
+      - name: Compile pinned client
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: ZIP and clean-profile README launch and browser tests
+        run: |
+          python tools/b_acceptance_zip.py "$RUNNER_TEMP/b-card"
+      - name: Upload data-free candidate and acceptance receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: b-card-zip
+          path: |
+            ${{ runner.temp }}/b-card/PharmaRadar-B.zip
+            ${{ runner.temp }}/b-card/receipt.json
+            ${{ runner.temp }}/b-card/launch.log
+          if-no-files-found: warn
+          retention-days: 3
