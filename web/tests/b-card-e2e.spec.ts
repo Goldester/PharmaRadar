@@ -110,3 +110,54 @@ test("real ranking Top-3 -> batch -> individual XLSX despite one failed molecule
   await verifyCard(page,projection,0)
   await exportAndCompare(page,projection,s=>info.outputPath(s))
 })
+
+
+test("two expert forms, stale identity rejection and no finance bypass",async({page})=>{
+  await page.goto(url+"/#commercial?tab=1")
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  // Isolated test-only packet intentionally lacks the data needed by finance.
+  const packet={schema_version:1,candidate:{label:"synthetic",indication:"Synthetic condition",nct:"NCT00000001",
+    registry_match:{source:{sha256:"synthetic"}},discovery:{cohort:{age:"adult"}},
+    review_decisions:{nct:"NCT00000001",assumptions:{}},identity_review:{status:"pending"},review:{status:"pending"}},
+    patient_forecast:{inputs:{eligible:null}}}
+  await editor.fill(JSON.stringify(packet))
+  const panel=page.getByRole("region",{name:"Формы экспертных подтверждений"})
+  const identity=panel.locator("form").nth(0), commercial=panel.locator("form").nth(1)
+  const fill=async(form:typeof identity,name:string)=>{
+    await form.getByLabel("Эксперт").fill(name)
+    await form.getByLabel("Дата проверки").fill("2026-01-01")
+    await form.getByLabel("Обоснование").fill("Synthetic check")
+  }
+  await expect(commercial.getByRole("button")).toBeDisabled()
+  await fill(identity,"Test reviewer A")
+  await identity.getByLabel("Источник / локатор доказательства").fill("synthetic locator")
+  for(const box of await identity.getByRole("checkbox").all())await box.check()
+  await identity.getByRole("button").click()
+  await expect(commercial.getByRole("button")).toBeEnabled()
+  let saved=JSON.parse(await editor.inputValue())
+  expect(saved.candidate.identity_review.approved_evidence_sha256).toMatch(/^[a-f0-9]{64}$/)
+  expect(saved.candidate.review.status).toBe("pending")
+  saved.candidate.discovery.cohort.age="changed"
+  await editor.fill(JSON.stringify(saved))
+  await fill(commercial,"Test reviewer B")
+  await commercial.getByRole("checkbox").check()
+  await commercial.getByRole("button").click()
+  await expect(page.getByRole("alert")).toContainText("устарело")
+  expect(JSON.parse(await editor.inputValue()).candidate.review.status).toBe("pending")
+  // Reapprove the changed identity; then commercial review can be recorded.
+  await fill(identity,"Test reviewer A")
+  await identity.getByLabel("Источник / локатор доказательства").fill("synthetic locator")
+  for(const box of await identity.getByRole("checkbox").all())await box.check()
+  await identity.getByRole("button").click()
+  await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.identity_review.approved_evidence_sha256).not.toBe(saved.candidate.identity_review.approved_evidence_sha256)
+  await fill(commercial,"Test reviewer B")
+  await commercial.getByRole("checkbox").check()
+  await commercial.getByRole("button").click()
+  await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.review.status).toBe("approved")
+  const approved=JSON.parse(await editor.inputValue())
+  expect(approved.candidate.review.approved_input_sha256).toMatch(/^[a-f0-9]{64}$/)
+  expect(approved.patient_forecast.inputs.eligible).toBeNull()
+  await page.getByRole("button",{name:"Проверить и рассчитать"}).click()
+  await expect(page.getByRole("alert")).toBeVisible()
+  await expect(page.getByText("Пациенты и выручка",{exact:true})).toHaveCount(0)
+})
