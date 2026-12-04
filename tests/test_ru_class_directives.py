@@ -114,5 +114,9 @@ class ClassesTest(unittest.TestCase):
                   'Рекомендовано пациентам исследование крови перед назначением статинов.'):
             with self.subTest(s=s): self.assertEqual(run(s,GRADE),[])
 
+    def test_no_grade_from_different_section(self):
+        b=[(9,[('3.1','Рекомендуется назначение статинов.'),('3.2',GRADE)])]
+        self.assertEqual(extract_rows(b,DOC,RECEIPT,lambda *_:{}),[])
+
 
 if __name__=='__main__': unittest.main()
