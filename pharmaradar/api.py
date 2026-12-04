@@ -388,6 +388,14 @@ def create_app(home=None, bundle=None):
         except ValueError:
             raise Problem("Нужен полный документ с кандидатом.") from None
 
+    @app.post(API + "/review-approval")
+    def approval(body: dict):
+        from .review_approval import record_approval
+        try:
+            return record_approval(body.get("packet"), body.get("gate"), body.get("record"))
+        except (ValueError, TypeError) as exc:
+            raise Problem(str(exc)) from None
+
     @app.post(API + "/jobs")
     def submit(op: Operation):
         if op.kind in ("score", "update", "train"):
