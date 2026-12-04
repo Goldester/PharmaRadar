@@ -62,6 +62,7 @@ class ClassesTest(unittest.TestCase):
     def test_alternative_negative_and_combination_are_candidates(self):
         for s in ('Рекомендуется назначение статинов или диуретиков.',
                   'Не рекомендуется назначение статинов.',
+                  'Не рекомендовано назначение статинов.',
                   'Рекомендуется назначение статинов и синтетического средства.',
                   'Рекомендуется назначение статинов + синтетического средства.'):
             with self.subTest(s=s):
@@ -92,6 +93,26 @@ class ClassesTest(unittest.TestCase):
         r,=run('Рекомендуется назначение БЕТА-БЛОКАТОРОВ.','УУР В (УДД 3)')
         self.assertEqual(r['strength']['uur'],'B')
         self.assertEqual(r['strength']['udd'],3)
+
+    def test_panel_voice_with_preceding_background_and_postverb_cohort(self):
+        r,=run('В дополнение к терапии иАПФ или БРА мы рекомендуем у пациентов с синтетическим заболеванием недиабетической этиологии с СКФ ≥20 мл/мин/1,73 м² применение иНГЛТ-2.', GRADE)
+        self.assertEqual(r['class_id'],'ru_lexical:sglt2_inhibitors')
+        self.assertEqual(r['polarity'],'positive')
+        self.assertEqual(len(r['class_mentions']),3)
+        self.assertTrue(all(x['relation']=='explicit_background_or_comparison_context' for x in r['class_mentions'][1:]))
+        self.assertEqual(r['cohort']['egfr_mentions_in_block'],[dict(operator='≥',value='20',unit='mL/min/1.73m2')])
+        self.assertEqual(r['cohort']['etiology_mentions_in_block'],['недиабетической этиологии'])
+
+    def test_passive_verb_and_panel_subject(self):
+        for s in ('Рекомендовано назначение статинов.','Мы рекомендуем применение статинов.', 'У пациентов синтетической группы рекомендованы статины.'):
+            with self.subTest(s=s):
+                r,=run(s,GRADE)
+                self.assertEqual(r['class_id'],'ru_lexical:statins')
+
+    def test_postverb_background_or_diagnostic_action_not_promoted(self):
+        for s in ('Рекомендуется у пациентов на фоне статинов применение синтетического средства.',
+                  'Рекомендовано пациентам исследование крови перед назначением статинов.'):
+            with self.subTest(s=s): self.assertEqual(run(s,GRADE),[])
 
 
 if __name__=='__main__': unittest.main()
