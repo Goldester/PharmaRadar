@@ -84,6 +84,10 @@ def extract_numbers(abstract, publication, task, receipt, *, limit=12):
             flags.append("signed_or_inequality_context")
         if CAUTION.search(context):
             flags.append("statistical_or_approximate_context")
+        if re.match(r"\s*(?:/|per\b|на\s+\d)", after, re.I):
+            flags.append("rate_or_compound_unit")
+        if re.search(r"\d[.,]\s*$", before):
+            flags.append("incomplete_numeric_token")
         if unit == "percent" and value is not None and value > 100:
             flags.append("outside_fraction_range")
         if unit in {"patients", "episodes", "courses", "packs"} and value is not None and value != value.to_integral_value():
@@ -172,11 +176,12 @@ def prepare_import(research, decision, *, today=None):
     metric = _text(decision, "metric")
     if metric not in MEASURES:
         raise ValueError("Unknown population measure")
-    value = _number(hit["numeric_hint"])
-    if value is None:
-        # numeric_hint is already canonical decimal; a three-place decimal
-        # is not an ambiguous source token when the extractor accepted it.
+    try:
         value = Decimal(hit["numeric_hint"])
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError("Invalid replayed numeric candidate") from exc
+    if not value.is_finite() or not 0 <= value <= Decimal("1000000000000000"):
+        raise ValueError("Invalid replayed numeric candidate")
     row = dict(inn=inn, indication=research["indication"], territory="RU", period=period,
                population_id=population, criteria=criteria, status="estimate",
                source_date=source_date, method=decision["method"],

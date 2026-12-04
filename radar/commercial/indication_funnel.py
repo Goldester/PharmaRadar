@@ -4,7 +4,7 @@ from datetime import date
 from math import isfinite
 from .funnel_applicability import assess
 from .market_reference import concept, key
-from .cohort_evidence import source_ok
+from .cohort_evidence import source_ok, dated_record
 
 SCHEMA = "pharmaradar.commercial.indication_funnel.v1"
 UNITS = {
@@ -345,7 +345,7 @@ DEMAND_BASES = {
 
 def _date_ok(value, as_of):
     try:
-        return isinstance(value, str) and date.fromisoformat(value) <= date.fromisoformat(as_of)
+        return dated_record({"source_date": value}, date.fromisoformat(as_of))
     except (TypeError, ValueError):
         return False
 

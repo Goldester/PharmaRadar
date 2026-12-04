@@ -223,6 +223,7 @@ def discover(client, nct, page_size=20, max_queries=10, molecule_terms=None, *,
 
 MARKET_RESEARCH_TERMS = {
     "clinical_eligibility": ("eligible patients", "treatment eligibility", "severity", "biomarker",
+                             "prevalence", "incidence", "newly diagnosed", "распространенность", "заболеваемость",
                              "критерии назначения", "тяжесть заболевания"),
     "access_and_share": ("treatment access", "treatment patterns", "prescribing", "reimbursement",
                          "drug utilization", "охват лечением", "назначение"),
