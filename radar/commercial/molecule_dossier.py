@@ -47,7 +47,7 @@ def _priority(card):
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
-                     market_loader=build_competitor_report, progress=None):
+                     market_loader=build_competitor_report, progress=None, cohort_search=None):
     """Discover separate indication dossiers from exact drug-name matches.
 
     A user-supplied name/alias is a search term, not verified substance identity.
@@ -134,6 +134,15 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                         "source": cohort["source"]})
         except (SourceError, ValueError, KeyError, TypeError) as exc:
             row["error"] = str(exc)
+        if cohort_search is not None:
+            emit({"stage": "cohort_literature", "status": "started", "condition": group["condition"]})
+            try:
+                row["cohort_discovery"] = cohort_search(client, group["condition"],
+                    aliases=indication_aliases if indication else ())
+            except (SourceError, OSError, ValueError, KeyError, TypeError) as exc:
+                row["cohort_discovery"] = dict(status="source_unavailable", documents=[], candidates=[],
+                    reason=type(exc).__name__, usable_in_financial_model=False)
+            emit({"stage": "cohort_literature", "status": row["cohort_discovery"]["status"], "condition": group["condition"]})
         dossiers.append(row)
         emit({"stage": "indication", "status": "finished" if row["error"] is None else "error",
               "index": index, "condition": group["condition"]})
@@ -289,6 +298,18 @@ def render_molecule(result):
                 out.append(table(["Показатель", "Значение", "Единица", "Статус", "Основание / пробел"], [
                     (k, cohort[k]["value"], cohort[k]["unit"], cohort[k]["status"], cohort[k].get("reason"))
                     for k in ("eligible_patients", "observed_treated_patients", "annual_new_starts", "access_fraction", "prescribing_share")]))
+                research = row.get("cohort_discovery") or {}
+                if research:
+                    out.append("<p>Поиск когортных публикаций: "+e(research.get("status"))+"</p>")
+                    out.append(table(["Запрос", "Статус", "Всего", "Проверено", "Квитанция"], [
+                        (x["kind"], x["status"], x.get("hit_count"), x.get("scanned"), x.get("source"))
+                        for x in research.get("searches", [])]))
+                    out.append(table(["Публикация", "PMID", "Год", "Проверка текста"], [
+                        (x.get("title"), x.get("pmid"), x.get("publication_year"), x.get("full_text_status"))
+                        for x in research.get("documents", [])]))
+                    out.append(table(["Численный кандидат (не финансовый параметр)", "Значение", "Единица", "Числитель", "Знаменатель", "Локатор", "Источник"], [
+                        (x["metric_hint"], x["raw_value"], x["unit_hint"], x["numerator_candidate"], x["denominator_candidate"], x["locator"], x["source"])
+                        for x in research.get("candidates", [])]))
                 if cohort.get("reference_observations"):
                     out.append("<p>Справочные наблюдения (не национальная или подходящая когорта)</p>")
                     out.append(table(["Исход", "Значение", "Единица", "95% ДИ", "Территория / когорта", "Период", "Знаменатель", "Источник", "Ограничения"], [
