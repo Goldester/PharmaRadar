@@ -15,6 +15,7 @@ from radar.registries.regulatory_refresh import atomic
 from . import credentials, connections as links, guidelines, library_files as library, labels as spl
 from .network import Network, now
 from .asia_sources import official_asia
+from radar.authorized_asia import load as load_authorized_asia
 
 INPUTS = [
     *library.COUNTRY,
@@ -342,8 +343,10 @@ def attach(page, store):
         gap_reason=None if good else "Подтверждённых назначений в проверенной части источников нет.",
     )
     if page["country"] in ("CN", "JP"):
+        if not good and any(r.get("reason") == "rights_permission_required" for r in checks):
+            page["gap_reason"] = "Ограничение прав на автоматическое использование каталога; доступны разрешённые локальные документы и независимые источники."
         page["scope"] = (
-            "Поиск публикаций и метаданных национальных каталогов, локальные разделы рекомендаций. Полнота каталога и применимость терапии не подтверждены."
+            "Поиск публикаций и разрешённых метаданных национальных каталогов, локальные документы. Полнота каталога и применимость терапии не подтверждены."
         )
 
 
@@ -354,7 +357,9 @@ def read_index(store):
 
 def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
-    version = "official-asia-v1:" + links.fingerprint(store, INPUTS)
+    authorized_root = store.home / "authorized_guidelines"
+    has_authorized = (authorized_root / "manifest.json").exists()
+    version = "official-asia-v2:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
     personal_index = read_index(store)
     index = library.team_index(store)
     resolution = resolve(store, net, request, index)
@@ -369,11 +374,15 @@ def build(store, request, job):
         result["resolution"] = resolution
     code = s["code"]
     old = personal_index.get("maps", {}).get(code)
-    if old and not net.live and old.get("version") == version:
+    if old and not net.live and not has_authorized and old.get("version") == version:
         return dict(old, mode="personal_cache", resolution=result["resolution"])
     pages = {p["country"]: p for p in result["countries"]}
     personal(store, code, pages)
     jobs = [("RU", "Рекомендации Минздрава", lambda: guidelines.russian(store, s, net))]
+    jobs.extend(
+        (country, "Разрешённые локальные документы", partial(load_authorized_asia, authorized_root, s, country))
+        for country in ("JP", "CN")
+    )
     if s.get("family_name_en"):
         jobs.extend(
             [
@@ -425,8 +434,9 @@ def build(store, request, job):
             page.setdefault("discovery", {}).setdefault("sources", []).extend(
                 found.get("discovery", {}).get("sources", [])
             )
-            if found.get("source_receipts"):
-                page.setdefault("source_receipts", []).extend(found["source_receipts"])
+            receipts = found.get("source_receipts") or (found.get("discovery", {}).get("sources", []) if label == "Разрешённые локальные документы" else [])
+            if receipts:
+                page.setdefault("source_receipts", []).extend(receipts)
             job.preview(country + " · " + label, found)
     for p in pages.values():
         attach(p, store)
