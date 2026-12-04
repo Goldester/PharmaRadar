@@ -173,6 +173,42 @@ test("therapy stays offline until consent and labels evidence separately", async
     await expect(page.getByText("Найденные документы").first()).toBeVisible()
   }
 })
+test("scenario envelopes are routed to the reviewed scenario engine", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  let submitted: Record<string, unknown> | undefined
+  await page.route("**/api/v1/jobs", async (route) => {
+    submitted = route.request().postDataJSON()
+    await route.fulfill({ json: { id: "scenario-job", status: "queued", progress: "Ожидание", result: null, error: null } })
+  })
+  await page.route("**/api/v1/jobs/scenario-job", async (route) => route.fulfill({
+    json: { id: "scenario-job", status: "done", progress: "Готово", result: { schema: "pharmaradar.commercial.scenarios.v1", cases: {} }, error: null },
+  }))
+  const envelope = {
+    schema: "pharmaradar.commercial.scenarios.v1",
+    cases: { pessimistic: { candidate: {} }, base: { candidate: {} }, optimistic: { candidate: {} } },
+  }
+  await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
+  await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "scenarios", payload: envelope })
+  await expect(page.getByRole("link", { name: "Скачать XLSX" })).toBeVisible()
+})
+
+test("route comparison envelopes are routed to the reviewed route engine", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  let submitted: Record<string, unknown> | undefined
+  await page.route("**/api/v1/jobs", async (route) => {
+    submitted = route.request().postDataJSON()
+    await route.fulfill({ json: { id: "route-job", status: "queued", progress: "Ожидание", result: null, error: null } })
+  })
+  await page.route("**/api/v1/jobs/route-job", async (route) => route.fulfill({
+    json: { id: "route-job", status: "done", progress: "Готово", result: { schema: "pharmaradar.commercial.route_comparison.v1", routes: {}, calculations: {} }, error: null },
+  }))
+  const envelope = { schema: "pharmaradar.commercial.route_comparison.v1", routes: { development: { cases: {} } } }
+  await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
+  await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "route-comparison", payload: envelope })
+})
+
 test("financial submission cannot bypass review", async ({ page }) => {
   await page.goto("/#commercial?tab=1")
   await page

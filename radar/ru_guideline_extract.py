@@ -405,6 +405,8 @@ def extract_pages(pages,doc,lex,receipt):
                          disease_match_basis=doc["match_basis"],subtype_applicability="not_established",
                          timing=dict(status="needs_manual_review" if candidate else "already_recommended_in_edition",edition=doc["edition"],exact_date=None,precision=None,interval=None,evidence_doc_ids=[doc["id"]]),
                          registration=None,actual_use=None,grls_name_reference=receipt["grls"]))
+        from radar.commercial.ru_regimen_candidates import extract as extract_regimens
+        rows[-1]["regimen_candidates"] = extract_regimens(statement, rows[-1], doc, receipt)
     return rows,stats
 
 def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
@@ -413,6 +415,7 @@ def extract_pdf(doc,raw,final,*,dictionary=grls_lexicon):
     from pypdf.errors import PdfReadError
     digest=hashlib.sha256(raw).hexdigest()
     receipt=dict(sha256=digest,final_url=final,checked_at=datetime.now(timezone.utc).isoformat())
+    receipt["source"]=dict(url=final,sha256=digest,retrieved_at=receipt["checked_at"])
     try:
         reader=PdfReader(io.BytesIO(raw))
         if reader.is_encrypted or len(reader.pages)>600: raise ValueError("Encrypted PDF or page limit")

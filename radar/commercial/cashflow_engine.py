@@ -14,7 +14,7 @@ PARTNER_ROUTE = "contract_manufacturing"
 STATUSES = {"verified", "estimate", "scenario", "missing"}
 BASE_IZVARINO_CATEGORIES = {
     "clinical_development", "regulatory", "cmc", "technology_transfer_fee",
-    "manufacturing_service", "commercialization", "sales_revenue", "tax",
+    "manufacturing_service", "commercialization", "sales_revenue", "product_cogs", "tax",
     "working_capital", "other",
 }
 ROUTE_CATEGORIES = {
@@ -28,7 +28,7 @@ ROUTE_CATEGORIES = {
 }
 PARTNER_CATEGORIES = {
     "technology_transfer", "technology_transfer_revenue", "capex",
-    "materials", "labor", "utilities", "quality_release",
+    "materials", "labor", "utilities", "quality_release", "production_cogs",
     "manufacturing_revenue", "tax", "working_capital", "other",
 }
 INTERNAL_TRANSFER_PAIRS = {
@@ -365,10 +365,10 @@ def _validate_model(data):
         inflow_categories = {"sales_revenue", "manufacturing_revenue", "technology_transfer_revenue"}
         outflow_categories = {
             "clinical_development", "regulatory", "cmc", "technology_transfer_fee",
-            "manufacturing_service", "commercialization", "license_upfront",
+            "manufacturing_service", "product_cogs", "commercialization", "license_upfront",
             "license_milestone", "rights_acquisition", "acquisition_milestone",
             "royalty", "tax", "technology_transfer", "capex", "materials",
-            "labor", "utilities", "quality_release",
+            "labor", "utilities", "quality_release", "production_cogs",
         }
         if category in inflow_categories and direction != "inflow":
             raise ValueError(f"{name}.direction: {category} must be an inflow")

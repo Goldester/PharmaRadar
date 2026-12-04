@@ -6,7 +6,8 @@ import re
 
 from .market import number
 from .cohort_estimate import build_cohort_estimate
-from .indication_funnel import build_indication_funnel, apply_cohort_estimate
+from .indication_funnel import (build_indication_funnel, apply_cohort_estimate,
+                                scoped_market_funnel, foreign_price_references)
 from .source_market_evidence import build_market_evidence
 from .therapeutic_alternatives import GUIDELINES
 from .market_reference import (reference_costs, cost_ranges, commercial_sensitivity,
@@ -205,7 +206,9 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
         products = grls.get("products")
         coverage.append({"query": item["query"], "role": item["role"],
                          "registration_status": "error" if item.get("error") else
-                             ("exact_inn_matches" if products else "no_results_in_snapshot" if products == [] else "unknown"),
+                             ("exact_inn_matches" if products else "no_results_in_snapshot"
+                              if products == [] and grls.get("status") == "snapshot_parsed"
+                              else grls.get("status", "unknown")),
                          "grls_as_of": grls.get("as_of"), "price_status": price.get("status"),
                          "registration_conclusion": "exact_query_match_only" if products else "not_established",
                          "query_script": "cyrillic" if re.search(r"[а-яё]", item["query"], re.I) else "non_cyrillic",
@@ -241,6 +244,12 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
                                    row=row, bundle=cohort_bundle)
     funnel["cohort_estimate"] = cohort
     apply_cohort_estimate(funnel, cohort, exposure)
+    from .regimen_exposure import build_regimen_exposure, augment_bundle
+    regimen = build_regimen_exposure(cohort, cohort_bundle, anchors)
+    market_bundle = augment_bundle(cohort_bundle, regimen)
+    funnel["regimen_exposure"] = regimen
+    funnel["scoped_market_funnel"] = scoped_market_funnel(cohort, market_bundle)
+    funnel["foreign_price_references"] = foreign_price_references(cohort, market_bundle)
     return {"schema": SCHEMA, "status": "partial" if discovery or anchors or context else "insufficient_evidence",
             "scope": {"indication": condition, "anchor_nct": nct}, "inputs": inputs, "calculation": calc,
             "population_context": context, "population_bases": bases, "epidemiology_candidates": candidates,

@@ -76,14 +76,35 @@ def source_ok(r):
     s = r.get("source")
     return (isinstance(s, dict) and isinstance(s.get("url"), str) and s["url"].startswith("https://")
             and bool(s.get("locator")) and bool(r.get("method"))
-            and r.get("status") in {"verified", "estimate"})
+            and isinstance(r.get("status"), str) and r.get("status") in {"verified", "estimate"})
 
 
-def normalize(row, names, bundle, *, as_of=None):
+def dated_record(record, as_of):
+    """Preserve source precision; reject future or absent dates, not old dates."""
+    source = record.get("source") or {}
+    if not isinstance(source, dict):
+        return False
+    stamp = record.get("source_date") or record.get("observation_date") or source.get("source_date")
+    if not isinstance(stamp, str):
+        return False
+    try:
+        if len(stamp) == 4 and stamp.isdecimal():
+            return 1900 <= int(stamp) <= as_of.year
+        if len(stamp) == 7:
+            return date.fromisoformat(stamp + "-01") <= as_of
+        return date.fromisoformat(stamp) <= as_of
+    except ValueError:
+        return False
+
+
+def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     """Derive candidate scope from dossier; accept explicit target definitions
     only from normalized reviewed source records, never from trial age alone."""
     as_of = as_of or date.today()
-    period = str(as_of.year)
+    if observation_year is not None and (isinstance(observation_year, bool) or
+            not isinstance(observation_year, int) or not 1900 <= observation_year <= as_of.year):
+        raise ValueError("Invalid historical observation year")
+    period = str(observation_year if observation_year is not None else as_of.year)
     indication = concept(row["indication"])
     names = sorted({key(n) for n in names if key(n)})
     pair = sha256(json.dumps([names, indication], ensure_ascii=False).encode()).hexdigest()[:24]
@@ -108,12 +129,15 @@ def normalize(row, names, bundle, *, as_of=None):
                           "reason": "Expected structured evidence record"})
             continue
         r = dict(record)
+        if r.get("kind") in {"commercial_input", "foreign_price_reference", "regimen_pack", "regimen_multi_pack"}:
+            # These have their own scope/unit validation at the market boundary.
+            continue
         if key(r.get("inn")) not in names or concept(r.get("indication")) != indication:
-            audit.append({"kind": "normalization", "candidate": r, "decision": "rejected",
-                          "reason": "INN or indication mismatch"})
+            # Do not copy unrelated personal records into the dossier.
             continue
         r["indication"] = indication
-        if r.get("territory") != "RU" or str(r.get("period")) != period or not source_ok(r):
+        if (r.get("territory") != "RU" or str(r.get("period")) != period or not source_ok(r)
+                or not dated_record(r, as_of)):
             audit.append({"kind": "normalization", "candidate": r, "decision": "rejected",
                           "reason": "Need dated national RU scope, source URL/locator, method and reviewed evidence status"})
             continue
@@ -156,7 +180,7 @@ def normalize(row, names, bundle, *, as_of=None):
             base, filters = r.get("denominator"), r.get("filters")
             if (isinstance(base, dict) and isinstance(filters, list) and filters
                     and all(isinstance(f, dict) for f in filters)
-                    and all(source_ok(x) and key(x.get("inn")) in names
+                    and all(source_ok(x) and dated_record(x, as_of) and key(x.get("inn")) in names
                             and concept(x.get("indication")) == indication for x in [base, *filters])
                     and filters[-1].get("criteria") == definition["criteria"]):
                 # Each nested step retains its own territory, year and unit.

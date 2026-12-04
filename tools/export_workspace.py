@@ -13,16 +13,16 @@ sys.path.insert(0, str(ROOT))
 from pharmaradar import modelpack
 
 MODULES = {
-    "pharmaradar": "__main__ api catalog analysis commerce connections market guidelines network therapy library_files credentials ct_delta engine ingest ingest_files inspector jobs lineage packages pipeline projection refresh scoring september setup supplement training transfer",
+    "pharmaradar": "__main__ api catalog analysis commerce connections market guidelines network therapy library_files credentials ct_delta engine ingest ingest_files inspector jobs labels lineage packages pipeline projection refresh scoring september setup supplement training transfer",
     "radar": "guideline_discovery icd_reference ru_access ru_guideline_discovery ru_guideline_extract ru_pdf_identity ru_registration therapy_discovery therapy_map",
     "radar/editions": "locking registry_cards release_history",
     "radar/registries": "pmda_library regulatory_refresh regulatory_refresh_fetch",
     "radar/evidence": "indication_context source_library stop_reasons",
     "radar/catalog": "build_molecule_crosswalk ingredient_names intervention_kind molecule_catalog molecule_normalization registry_alias_mapper registry_synonyms unii_aact unii_cards unii_dictionary update_registry_synonyms",
-    "radar/commercial": """__main__ cashflow_engine catboost catboost_dossier cohort_coverage cohort_estimate cohort_evidence
-         competitors direct_review discovery dossier evidence_triage funnel_applicability identity_resolution indication_funnel
-         manifest market market_reference molecule_dossier patient_cashflow_adapter patient_forecast preliminary_potential
-         presentation prices ranking_views report review source_catalog source_market_evidence sources therapeutic_alternatives valuation workflow""",
+    "radar/commercial": """__main__ cashflow_engine catboost catboost_dossier chronic_sku cohort_coverage cohort_estimate cohort_evidence
+         competitors direct_review discovery dossier evidence_triage exposure_mix extended_regimen funnel_applicability identity_resolution indication_funnel label_dossiers
+         manifest market market_reference molecule_dossier multi_pack numeric_evidence patient_cashflow_adapter patient_forecast preliminary_potential
+         presentation prices ranking_views regimen_candidates regimen_exposure report review ru_regimen_candidates source_catalog sku_finance source_market_evidence sources therapeutic_alternatives valuation workflow xlsx_export""",
     "phase_rank": "extract features historical_mira identity panel train verify",
     "phase_rank/multitarget": "calendar_time condition_vocabulary registry_targets target_definitions targets train train_population train_report train_selection",
 }

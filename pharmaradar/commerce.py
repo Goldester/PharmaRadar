@@ -13,8 +13,8 @@ from radar.commercial import (
     identity_resolution as ids,
     molecule_dossier as dossier,
 )
-from . import catalog, connections as links, library_files, market, therapy
-from .network import Client, Network, bind, SourceError
+from . import catalog, connections as links, library_files, market, therapy, labels
+from .network import Client, Network, bind, SourceError, now
 from .packages import Problem
 
 
@@ -32,6 +32,7 @@ def safe(name):
 def identity(store, client, query, grls):
     folder = store.active()
     hits = links.find(folder, query)
+    external = None
     initial = dict(
         schema="pharmaradar.commercial.identity_resolution.v1",
         query=query,
@@ -46,6 +47,7 @@ def identity(store, client, query, grls):
     if (
         not hits
         and not links.internal(query)
+        and not ids.CYRILLIC.search(query)
         and not ids.ID.fullmatch(query)
         and normalizer.state(store)["ready"]
     ):
@@ -63,17 +65,25 @@ def identity(store, client, query, grls):
             return dict(
                 initial, reason="ID отсутствует в выбранном каталоге. Запрос во внешние сервисы не отправлен."
             )
-        external = ids.resolve_molecule(client, query, grls_loader=grls)
-        if not external["clinical_search_terms"]:
+        external = ids.resolve_molecule(
+            client, query, grls_loader=grls,
+            crosswalk_path=store.home / "russian_inn_crosswalk.json",
+        )
+        if not external["clinical_search_terms"] or external["status"] != "unique_source_candidate":
             return external
-        for term in external["clinical_search_terms"]:
+        exact = (external.get("chembl") or {}).get("exact") or []
+        for term in [*(x["chembl_id"] for x in exact), *external["clinical_search_terms"]]:
             hits.extend(links.find(folder, term))
         hits = sorted(set(hits))
         if not hits:
             return external
     if len(hits) > 1:
-        return dict(initial, status="ambiguous", catalog_candidates=hits)
+        return dict(initial, status="ambiguous", catalog_candidates=hits, external_resolution=external)
     ident = hits[0]
+    if external:
+        exact = (external.get("chembl") or {}).get("exact") or []
+        if ident.startswith("CHEMBL") and exact and ident != exact[0]["chembl_id"]:
+            return dict(external, status="ambiguous", clinical_search_terms=[], catalog_candidates=hits)
     with catalog.read(folder) as db:
         name, data = db.execute("SELECT display,identity_data FROM molecule WHERE id=?", (ident,)).fetchone()
         card = json.loads(data)
@@ -125,9 +135,18 @@ def identity(store, client, query, grls):
                 and set(links.find(folder, label)) <= {ident}
             ):
                 terms.append(label)
-    if not terms:
+    if external:
+        # A local catalog join must not discard the source-confirmed international spelling.
+        terms = external["clinical_search_terms"]
+    if not terms or all(ids.CYRILLIC.search(t) for t in terms):
+        if ids.CYRILLIC.search(query) and not external:
+            return ids.resolve_molecule(client, query, grls_loader=grls,
+                crosswalk_path=store.home / "russian_inn_crosswalk.json")
         return dict(initial, molecule_id=ident, reason="У ID нет безопасного однозначного имени для поиска.")
-    registered = grls(terms[0], identity_lookup=True)
+    russian_hint = (external or {}).get("russian_inn_candidate")
+    if not russian_hint and ids.CYRILLIC.search(query):
+        russian_hint = query
+    registered = grls(russian_hint or terms[0], identity_lookup=True)
     russian = {links.key(p["inn"]): p["inn"] for p in registered["products"] if p["inn"]}
     if not russian:
         for row in links.records(store, "prices", "price"):
@@ -136,10 +155,12 @@ def identity(store, client, query, grls):
                 russian[links.key(inn)] = inn
     candidate = list(russian.values())[0] if len(russian) == 1 else None
     ru_basis = "library" if candidate else None
+    if not russian and russian_hint:
+        candidate, ru_basis = russian_hint, "original_or_resolved_search_only"
     # A reversible search hint for an unregistered or unindexed Russian name.
     # It is never a substance bridge, a registration, or a confirmed net price.
     latin = terms[0].lower()
-    if not russian and ident.startswith("CHEMBL") and re.fullmatch("[a-z]{6,40}", latin):
+    if not russian and not candidate and ident.startswith("CHEMBL") and re.fullmatch("[a-z]{6,40}", latin):
         alphabet = {v: k for k, v in ids.RU.items() if len(v) == 1 and k != "э"}
         spelling = latin.removesuffix("e")
         if all(c in alphabet for c in spelling):
@@ -157,6 +178,7 @@ def identity(store, client, query, grls):
         confirmed_reference_names=verified,
         source=card.get("source"),
         grls=registered,
+        external_resolution=external,
         russian_inn_candidate=candidate,
         russian_inn_basis=ru_basis,
         russian_name_candidates=[dict(inn=n) for n in sorted(russian.values())],
@@ -173,20 +195,26 @@ def registry(client, program, page_size, identity, nct=None):
     report = catboost.discover_program(client, program, page_size)
     known = {r["nct"] for r in report["exact_matches"]}
     studies = identity.get("local_studies", [])
-    # Add individually verified registry cards beyond the bounded first page.
-    # Never turn a limited local projection into a full protocol.
-    selected = [nct] if nct and nct in {r["nct"] for r in studies} else []
+    # A user-specified NCT can be beyond every retrieved page or absent from
+    # the local catalog. Fetch independently; verify the exact intervention.
+    requested = nct.strip().upper() if isinstance(nct, str) else None
+    if requested and not re.fullmatch(r"NCT[0-9]{8}", requested):
+        raise ValueError("Expected NCT identifier")
+    selected = [requested] if requested else []
+    direct_checks = []
     if not known:
         selected.extend(r["nct"] for r in reversed(studies) if r["role"] == "investigational")
     for code in list(dict.fromkeys(selected))[:4]:
         if code in known:
             continue
+        check = dict(nct=code, source=None, status="unconfirmed_intervention")
         try:
             snap = client.trial(code)
+            check["source"] = snap.reference()
             names = [
                 i["name"]
                 for i in snap.payload["protocolSection"]["armsInterventionsModule"]["interventions"]
-                if i.get("name")
+                if isinstance(i, dict) and i.get("name") and i.get("type") in {"DRUG", "BIOLOGICAL"}
             ]
             for term in program["search_terms"]:
                 matches = [x for x in names if dossier._key(x) == dossier._key(term)]
@@ -195,12 +223,17 @@ def registry(client, program, page_size, identity, nct=None):
                     if card and card["nct"] == code:
                         card["matched_search_terms"] = [term]
                         report["exact_matches"].append(card)
+                        known.add(code)
+                        check["status"] = "exact_drug_match"
                         report["candidate_matches"] = [
                             x for x in report["candidate_matches"] if x["nct"] != code
                         ]
                         break
-        except (OSError, SourceError, KeyError, ValueError):
-            continue
+        except (OSError, SourceError, KeyError, ValueError, TypeError) as exc:
+            check.update(status="source_unavailable", error=str(exc))
+        direct_checks.append(check)
+    if direct_checks:
+        report["direct_nct_checks"] = direct_checks
     return report
 
 
@@ -218,7 +251,15 @@ def bundle(store, cache):
             if kind == "published_cohorts" and library_files.pinned(raw, "cohorts"):
                 out.update(published_records=data["records"], published_index=ref)
             elif kind == "cohort_input":
-                out.update(records=data["records"], source=ref, status="loaded")
+                # Retain independently imported evidence; conflicting observations are
+                # evaluated at the exact cohort boundary, not overwritten silently.
+                combined = [*out.get("records", []), *data["records"]]
+                unique = {json.dumps(r, sort_keys=True, ensure_ascii=False): r for r in combined}
+                receipts = out.get("import_receipts", [])
+                if not receipts and out.get("source"):
+                    receipts = [out["source"]]
+                out.update(records=list(unique.values()), source=ref, status="loaded",
+                           import_receipts=[*receipts, ref])
     return out
 
 
@@ -245,6 +286,156 @@ def maps(store, condition):
     return result
 
 
+
+def russian_regimen_context(store, condition, target, net, *, selection=None):
+    """Read official Russian guideline sources via the shared adapter, without writing therapy maps."""
+    from types import SimpleNamespace
+    from . import guidelines
+    from radar.commercial.ru_regimen_candidates import from_report
+    try:
+        request = SimpleNamespace(query=condition, selection=selection)
+        resolution = therapy.resolve(store, net, request, library_files.team_index(store))
+        selected = resolution.get("selected")
+        if resolution.get("status") != "resolved" or not selected:
+            return dict(status="indication_unresolved", resolution=resolution, schedule_candidates=[], documents=[])
+        selected = dict(selected)
+        # The pinned reviewed index predates the independent resolver's shape.
+        # Reuse therapy_map.build's explicit code/family normalization.
+        if "code" not in selected:
+            codes = selected.get("codes") or []
+            if not codes:
+                return dict(status="indication_unresolved", resolution=resolution, schedule_candidates=[], documents=[])
+            family = codes[0].split(".")[0]
+            requested = (resolution.get("classification") or {}).get("input_code") or family
+            selected.update(code=requested, family_code=family, family_name_en=selected.get("name_en"),
+                            family_name_ru=selected.get("name_ru"))
+        selected.setdefault("family_code", selected["code"].split(".")[0])
+        selected.setdefault("family_name_ru", selected.get("name_ru"))
+        resolution = dict(resolution, selected=selected)
+        report = guidelines.russian(store, selected, net)
+        rows = from_report(report, target)
+        documents = [dict(id=d.get("id"), url=d.get("url"), title=d.get("title"),
+                          edition=d.get("edition"), match_basis=d.get("match_basis"),
+                          check=d.get("official_pdf_check"))
+                     for d in report.get("documents", [])]
+        checked = [d for d in documents if (d.get("check") or {}).get("status") == "found_pdf"]
+        return dict(status="review_required" if rows else "no_fixed_schedule_in_checked_documents" if checked else
+                    "no_readable_document_in_checked_catalog" if documents else "no_catalog_match",
+                    resolution=resolution, schedule_candidates=rows, documents=documents,
+                    sources=(report.get("discovery") or {}).get("sources", []),
+                    coverage="bounded", usable_in_financial_model=False)
+    except (SourceError, OSError, KeyError, TypeError, ValueError, ImportError) as exc:
+        return dict(status="source_unavailable", error=str(exc)[:180], schedule_candidates=[], documents=[])
+
+
+def augment_alternatives(result, therapy_maps, grls, target_terms, *, max_registration_queries=12):
+    """Read the source stream's country maps for any resolved indication.
+
+    Non-projectable regimen/label/class rows remain separate context. Exact
+    Russian INN observations can seed price research, never clinical equivalence.
+    The same function is used during draft and offline review replay.
+    """
+    target = {links.key(t) for t in target_terms}
+    candidates = result.get("candidates", [])
+    seen = {(links.key(r.get("name")), r.get("role")) for r in candidates}
+    receipts, context, registration_cache = [], [], {}
+    def registration(inn, *, identity_lookup=False):
+        cache_key = (inn, identity_lookup)
+        if cache_key in registration_cache:
+            return registration_cache[cache_key]
+        if len(registration_cache) >= max_registration_queries:
+            return dict(status="not_checked_bounded", products=None, source=None)
+        try:
+            raw = grls(inn, identity_lookup=identity_lookup)
+            available = raw.get("status") in ("snapshot_parsed", "exact_inn_matches") or (
+                raw.get("status") is None and bool(raw.get("as_of")))
+            products = raw.get("products") or []
+            exact = [p for p in products if links.key(p.get("inn")) == links.key(inn)]
+            evidence = dict(status=("exact_inn_matches" if exact else
+                "candidate_matches" if products and identity_lookup else
+                "no_results_in_snapshot" if available else raw.get("status", "source_unavailable")),
+                products=exact if not identity_lookup else products,
+                source={k: raw.get(k) for k in ("source_url", "as_of", "sha256", "receipt")},
+                authorized_indication=None)
+        except (OSError, SourceError, ValueError, TypeError, KeyError) as exc:
+            evidence = dict(status="source_unavailable", products=None, source=None, error=type(exc).__name__)
+        registration_cache[cache_key] = evidence
+        return evidence
+
+    for report in therapy_maps:
+        for country in report.get("countries", []):
+            for r in country.get("recommendations", []):
+                if not isinstance(r, dict):
+                    continue
+                # Explicitly preserve the source's non-projection and polarity.
+                names = r.get("inns") or []
+                if not isinstance(names, list):
+                    names = []
+                context.append(dict(country=country.get("country"), code=report.get("code"),
+                    source_url=r.get("source_url"), edition=(r.get("timing") or {}).get("edition"),
+                    section=r.get("section"), locator=r.get("locator"),
+                    polarity=r.get("polarity"), inns=names,
+                    regimen_mentions=r.get("regimen_mentions"), cohort=r.get("cohort"),
+                    review_status=r.get("review_status"),
+                    consumer_drug_projection_allowed=r.get("consumer_drug_projection_allowed"),
+                    usable_in_model=False))
+                if (country.get("country") != "RU" or r.get("polarity") != "positive"
+                        or r.get("consumer_drug_projection_allowed") is not True
+                        or len(names) != 1 or not isinstance(names[0], str)):
+                    continue
+                inn = names[0]
+                if not ids.CYRILLIC.search(inn) or links.key(inn) in target:
+                    continue
+                if not (r.get("source_url") and (r.get("timing") or {}).get("edition") and
+                        (r.get("section") or r.get("locator"))):
+                    continue
+                marker = (links.key(inn), "guideline_option")
+                if marker in seen:
+                    continue
+                seen.add(marker)
+                reg = registration(inn)
+                candidates.append(dict(name=inn, identity_group_key=links.key(inn), ru_inn=inn,
+                    role="guideline_option", indication=result["scope"]["indication"],
+                    review_status="pending", applicability="unconfirmed",
+                    applicability_reasons=["Review source cohort, line, severity and regimen; no clinical equivalence inferred"],
+                    usable_in_model=False, russian_registration=reg,
+                    registration_identifiers=sorted({p["registration"] for p in reg.get("products") or []
+                                                     if p.get("registration")}),
+                    evidence=[dict(nct=None, url=r["source_url"], source_date=(r.get("timing") or {}).get("edition"),
+                        guideline_edition=(r.get("timing") or {}).get("edition"),
+                        cohort_restrictions=r.get("cohort"), applicability="unconfirmed",
+                        source=dict(url=r["source_url"], edition=(r.get("timing") or {}).get("edition"),
+                                    receipt=r.get("receipt"), locator=r.get("locator") or r.get("section")),
+                        basis=dict(section=r.get("section"), index_type="local_therapy_map",
+                                   map_version=report.get("version")))]))
+    # A registered name found from a protocol is useful even outside the manual
+    # guideline index. A reversible transliteration is a candidate ONLY.
+    for row in candidates:
+        if row.get("ru_inn") or row.get("role") not in {
+                "active_trial_comparator", "potential_market_alternative", "guideline_option"}:
+            continue
+        name = row.get("name")
+        if not isinstance(name, str) or links.key(name) in target:
+            continue
+        if ids.CYRILLIC.search(name):
+            report = registration(name)
+            if report["status"] == "exact_inn_matches":
+                row["ru_inn"] = name
+                row["russian_registration"] = report
+                row["russian_inn_basis"] = "literal_russian_protocol_name"
+        else:
+            report = registration(name, identity_lookup=True)
+            row["russian_registration_candidates"] = report
+            row["russian_inn_basis"] = "registration_candidate_not_identity"
+    for (query, identity_lookup), evidence in registration_cache.items():
+        receipts.append(dict(source="GRLS", query=query, identity_lookup=identity_lookup,
+                             status=evidence["status"], receipt=evidence.get("source")))
+    result["candidates"] = candidates
+    result["therapy_map_context"] = context
+    result["sources"] = [*result.get("sources", []), *receipts]
+    return result
+
+
 def run(store, op, job):
     is_review = op.kind == "review"
     net = Network(store, op.live and not is_review, job)
@@ -257,7 +448,50 @@ def run(store, op, job):
         return identity(store, c, q, grls)
 
     def alternatives(*a, **kw):
-        return dossier.search_alternatives(*a, grls_loader=grls, **kw)
+        result = dossier.search_alternatives(*a, grls_loader=grls, **kw)
+        return augment_alternatives(result, maps(store, a[2]), grls, a[3])
+
+    if is_review and op.operation == "regimen-evidence-review":
+        from radar.commercial.regimen_candidates import pack_candidates, prepare_import
+        from radar.commercial.preliminary_potential import price_anchors
+        try:
+            packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
+            if not op.query.strip() or not op.indication:
+                raise ValueError("Explicit molecule and indication required")
+            hit = resolve(client, op.query.strip())
+            terms = hit["clinical_search_terms"]
+            target = hit.get("russian_inn_candidate")
+            if not terms or not target:
+                raise ValueError("Molecule and Russian INN must be resolved")
+            job.progress("Повторная сверка инструкции и упаковки из локальной библиотеки")
+            label_evidence = labels.molecule_label_context(store, terms, net, search_remote=True)
+            schedules = [s for r in label_evidence["records"] for s in r.get("regimen_candidates", [])]
+            ru = russian_regimen_context(store, op.indication, target, net, selection=getattr(op, "selection", None))
+            schedules.extend(ru["schedule_candidates"])
+            result = market.market(store, net, grls, target, root / "prices", True)
+            packs = pack_candidates(price_anchors(dict(query=target, result=result), "target"))
+            return prepare_import(schedules, packs, packet, op.indication)
+        except (ValueError, KeyError, TypeError, OSError, SourceError) as exc:
+            raise Problem("Схема терапии не подготовлена: " + str(exc)) from None
+
+    if is_review and op.operation == "market-evidence-review":
+        from radar.commercial.discovery import market_research
+        from radar.commercial.numeric_evidence import prepare_import
+        try:
+            packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
+            if not op.indication or not op.query.strip():
+                raise ValueError("Explicit molecule and indication required")
+            hit = resolve(client, op.query.strip())
+            terms = hit["clinical_search_terms"]
+            if not terms:
+                raise ValueError("Molecule identity unresolved")
+            target = hit.get("russian_inn_candidate") or terms[0]
+            names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
+            job.progress("Повторная сверка численного доказательства из локального кеша")
+            research = market_research(client, op.indication, names)
+            return prepare_import(research, packet)
+        except (ValueError, KeyError, TypeError, SourceError) as exc:
+            raise Problem("Численное доказательство не подготовлено: " + str(exc)) from None
 
     if is_review:
         packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
@@ -280,7 +514,23 @@ def run(store, op, job):
     hit = resolve(client, op.query.strip())
     terms = hit["clinical_search_terms"]
     if not terms:
-        return dossier.auto_collect_molecule(client, op.query, resolver=lambda *_: hit)
+        result = dossier.auto_collect_molecule(client, op.query, resolver=lambda *_: hit)
+        # Preserve independently observed exact Russian registration even if the
+        # international identity is unresolved. Do not select among substances.
+        if hit.get("status") == "russian_name_candidate" and hit.get("russian_inn_candidate"):
+            exact = [c for c in hit.get("russian_name_candidates", []) if c.get("match") == "literal"]
+            if len(exact) == 1:
+                target = hit["russian_inn_candidate"]
+                item = dict(role="target", query=target, identity_status="russian_registration_only",
+                            result=None, error=None)
+                try:
+                    item["result"] = market.market(store, net, grls, target, root / "prices", client.offline)
+                except (SourceError, OSError, ValueError, KeyError, TypeError) as exc:
+                    item["error"] = str(exc)
+                result["russian_market_evidence"] = [item]
+                result["access"] = access_context(store, target)
+        result["sources"] = list(net.log.values())
+        return result
     job.preview(
         "Молекула и исследования",
         dict(
@@ -370,7 +620,7 @@ def run(store, op, job):
                 job.preview(
                     "Публикации Europe PMC", dict(total=snap.payload.get("hitCount"), ref=snap.reference())
                 )
-            except (SourceError, ValueError):
+            except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError):
                 pass
 
         global_task = pool.submit(global_search)
@@ -390,9 +640,13 @@ def run(store, op, job):
             offline=client.offline,
             indication=op.indication,
             nct=op.nct,
+            max_indications=getattr(op, "max_indications", 3),
         )
         global_task.result()
-        result["library"] = related.result()
+        try:
+            result["library"] = related.result()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            result["library"] = dict(status="source_unavailable", error=str(exc)[:180])
     if result["global_literature"]["status"] == "error":
         # A narrower, separately labelled search. Do not assign its results to any indication.
         try:
@@ -409,16 +663,158 @@ def run(store, op, job):
                 publications=[{k: r.get(k) for k in ("title", "pmid", "doi", "pubYear")} for r in articles],
             )
             net.log.update(short.log)
-        except SourceError:
-            pass
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            result["global_literature"]["recovery_error"] = str(exc)[:180]
+    from radar.commercial.discovery import market_research
+    # Supplemental metadata is separate from the checksummed clinical packet.
+    # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
+    ru_consent = getattr(op, "icd_consent", False)
+    ru_net = Network(store, net.live and ru_consent, job)
+    def supplement(row):
+        job.progress("Рыночные публикации · " + row["indication"])
+        try:
+            row["local_therapy_maps"] = maps(store, row["indication"])
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            row["local_therapy_maps"] = []
+            row["local_therapy_maps_error"] = str(exc)[:180]
+        row["russian_regimen_context"] = russian_regimen_context(store, row["indication"], target, ru_net,
+            selection=getattr(op, "selection", None) if op.indication == row["indication"] else None)
+        if net.live and not ru_consent:
+            row["russian_regimen_context"]["remote_access"] = "consent_required_local_cache_only"
+        search_names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
+        try:
+            row["market_research"] = market_research(client, row["indication"], search_names)
+        except (ValueError, TypeError) as exc:
+            row["market_research"] = dict(status="invalid_search_scope", error=str(exc), publications=[])
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(supplement, result["indication_dossiers"]))
+    net.log.update(ru_net.log)
+    result["access"] = access_context(store, target)
+    result["label_evidence"] = labels.molecule_label_context(
+        store, terms, net, search_remote=True)
+    from radar.commercial.label_dossiers import build_label_dossiers
+    from radar.commercial.preliminary_potential import price_anchors
+    label_dossiers = build_label_dossiers(result, requested_indication=op.indication,
+        requested_nct=op.nct, max_topics=getattr(op, "max_indications", 3))
+    result["label_indication_dossiers"] = label_dossiers
+    # Separate bounded research path, not an NCT or a finance packet.
+    target_market = next((x for x in result.get("russian_market_evidence", []) if x.get("role") == "target"), None)
+    def label_supplement(row):
+        supplement(row)
+        row["registration_access_context"] = dict(registration=(target_market or {}).get("result", {}) or {},
+            access=result["access"], scope="molecule_only_not_indication_or_patient_eligibility")
+        row["price_anchors"] = price_anchors(target_market, "target") if target_market else []
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        list(pool.map(label_supplement, label_dossiers["dossiers"]))
+    net.log.update(ru_net.log)
+    result["evidence_path"] = ("registry_indication_dossier" if result["indication_dossiers"] else
+        "label_indication_dossier" if label_dossiers["dossiers"] else
+        "label_context_only" if result["label_evidence"]["records"] else "no_confirmed_indication_in_checked_sources")
+    from radar.commercial.regimen_candidates import CANDIDATE_SCHEMA, pack_candidates
+    schedules = [s for r in result["label_evidence"]["records"] for s in r.get("regimen_candidates", [])]
+    for row in label_dossiers["dossiers"]:
+        ru = row["russian_regimen_context"]
+        packs = pack_candidates(row["price_anchors"])
+        row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
+            schedule_candidates=[*ru["schedule_candidates"], *schedules], pack_candidates=packs,
+            status="review_required", review_operation="regimen-evidence-review", usable_in_financial_model=False)
     for row in result["indication_dossiers"]:
-        row["local_therapy_maps"] = maps(store, row["indication"])
-    access = list(links.records(store, "krug_dobra", "access_index"))
-    result["access"] = (
-        ru_access.search(target, index=library_files.file(store, access[-1]))
-        if access
-        else dict(status="not_installed", reason="Перечни «Круга добра» доступны в источниках.")
-    )
+        packs = pack_candidates((row.get("preliminary_potential") or {}).get("price_anchors", []))
+        ru = row["russian_regimen_context"]
+        combined = [*ru["schedule_candidates"], *schedules]
+        row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
+            status="review_required" if combined and any(p["parsed"] and p["role"] == "target" for p in packs) else "partial",
+            schedule_candidates=combined, pack_candidates=packs, review_operation="regimen-evidence-review",
+            russian_guideline_discovery=ru, usable_in_financial_model=False,
+            limitation="RU official directives need currentness and cohort review; US schedules require independent RU evidence; exact presentation review required.")
+        row["commercial_contract"] = interface_contract(row, result)
+    for row in label_dossiers["dossiers"]:
+        row["commercial_contract"] = interface_contract(row, result)
     result["cohort_index"] = bundle(store, root)["published_index"]
     result["sources"] = list(net.log.values())
     return result
+
+
+def access_context(store, target):
+    """Return a dated independent access-program context, even with no NCT."""
+    access = list(links.records(store, "krug_dobra", "access_index"))
+    if access:
+        try:
+            context = ru_access.search(target, index=library_files.file(store, access[-1]))
+        except (OSError, ValueError, KeyError, TypeError, Problem) as exc:
+            context = dict(status="source_unavailable", records=[], error=type(exc).__name__)
+    else:
+        context = dict(status="not_installed", records=[],
+                                reason="Перечни «Круга добра» доступны в источниках.")
+    context.setdefault("source", dict(url=ru_access.URL, observed_on=None))
+    context.setdefault("checked_at", now())
+    return context
+
+
+def interface_contract(row, result):
+    """Additive evidence-only UI view. Never creates approved financial inputs."""
+    potential = row.get("preliminary_potential") or {}
+    funnel = potential.get("indication_funnel") or {}
+    actual = funnel.get("actual") or {}
+    target = next((r for r in result.get("russian_market_evidence", [])
+                   if r.get("role") == "target"), {})
+    grls = (target.get("result") or {}).get("grls") or {}
+    access = result.get("access") or {}
+    scoped = funnel.get("scoped_market_funnel") or {}
+    blocker = (scoped.get("first_blocked_stage") if scoped.get("basis") else actual.get("first_blocked_stage")) or row.get("first_blocked_stage")
+    from radar import ru_registration
+    from radar.commercial.dossier import ROUTE_COMPARISON_SCHEMA, ROUTE_REQUIREMENTS
+
+    registration = dict(status=grls.get("status", "source_unavailable"),
+                        source=dict(url=grls.get("source_url") or ru_registration.PORTAL,
+                                    snapshot_date=grls.get("as_of"), observed_on=None,
+                                    sha256=grls.get("sha256")),
+                        checked_at=access.get("checked_at"),
+                        as_of=grls.get("as_of"), receipt=grls.get("receipt"),
+                        products=grls.get("products", []),
+                        error=target.get("error"))
+    # Compatible outer shape with the source stream; the workspace GRLS adapter
+    # remains the authority for the inner snapshot/product representation.
+    return dict(
+        schema="pharmaradar.commercial.interface.v1",
+        scope=dict(indication=row.get("indication"), anchor_nct=row.get("anchor_nct"), evidence_basis=row.get("evidence_basis")),
+        funnel=dict(actual=actual, scoped_market=scoped, prices=funnel.get("prices", {}),
+                    foreign_price_references=funnel.get("foreign_price_references", {}),
+                    fixed_course=funnel.get("fixed_course"),
+                    regimen_exposure=funnel.get("regimen_exposure"),
+                    published_cohort_funnels=funnel.get("published_cohort_funnels", [])),
+        scenarios={name: dict(status="not_reviewed", patient_forecast=None, cashflow=None)
+                   for name in ("pessimistic", "base", "optimistic")},
+        reference_scenario_groups=funnel.get("scenario_groups", []),
+        market_research=row.get("market_research"),
+        regimen_source_candidates=row.get("regimen_source_candidates"),
+        generic_procurement_references=(potential.get("source_market_evidence") or {}).get("generic_procurement_references"),
+        historical_cohort_estimates=(funnel.get("cohort_estimate") or {}).get("historical_normalized_estimates", []),
+        registration_access_context=dict(
+            schema="pharmaradar.ru_source_bundle.v1", territory="RU",
+            query=dict(inn=target.get("query"), aliases=[]),
+            checked_at=access.get("checked_at"),
+            scope="molecule_only_not_indication_or_patient_eligibility",
+            registration=registration, access_programs=[access],
+            funded_patients=None, funded_share=None, finance_ready=False),
+        first_blocked_stage="clinical_evidence" if row.get("error") else blocker,
+        route_options=dict(schema=ROUTE_COMPARISON_SCHEMA, finance_operation="route-comparison",
+            territory="RU", required_commercial_scope=["territory", "population_id", "population_definition"],
+            alternatives=[dict(route=route, status="needs_evidence", required_evidence=list(requirements),
+                               scenarios={name: None for name in ("pessimistic", "base", "optimistic")})
+                          for route, requirements in ROUTE_REQUIREMENTS.items()],
+            refusal=dict(status="not_modelled", expected_npv=None,
+                         reason="Explicit incremental no-project baseline required"),
+            automatic_selection=False),
+        commercial_conclusion=dict(action="defer_investment_decision",
+                                   status="preliminary_not_approved"),
+        next_action=("repair_clinical_evidence" if row.get("error") else
+                     "resolve_" + blocker if blocker else "prepare_review"),
+        source_date_note="Use each source observation date or stated period; missing dates stay unknown.",
+        reconsider_if=((potential.get("next_action") or {}).get("changes_if") or
+                       (["Подтверждено точное показание и критерии когорты по проверенному источнику",
+                         "Проверены актуальная схема лечения и точная российская упаковка"]
+                        if row.get("evidence_basis") in {"label_topic_only", "user_requested_unverified_scope"} else [])),
+        review_gates=dict(identity="pending", commercial="pending"),
+        usable_in_financial_model=False,
+    )
