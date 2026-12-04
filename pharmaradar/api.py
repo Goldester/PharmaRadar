@@ -470,7 +470,13 @@ def create_app(home=None, bundle=None):
         if row["status"] != "done":
             raise Problem("Задание ещё не завершено.")
         try:
-            return project(batch_item(ident, item) if item is not None else row["result"] or {})
+            if item is None:
+                return project(row["result"] or {})
+            dossier = batch_item(ident, item)
+            batch = row["result"]
+            entry = batch["items"][item]
+            context = {**batch["ranking"], **{k:entry.get(k) for k in ("molecule_id","display","rank","score")}}
+            return project(dossier, ranking_context=context)
         except ValueError as exc:
             raise Problem(str(exc)) from None
 
