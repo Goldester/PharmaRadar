@@ -160,11 +160,11 @@ def discover_ru(selected,*,loader=load,check=pdf_check):
                              source_status="needs_manual_review",review_status="needs_manual_review")
                     related.append(x)
                 extracted=[]
-            usable=[x for x in extracted if x.get("evidence_status")=="machine_extracted_directive"]
+            usable=[x for x in extracted if x.get("evidence_status") in ("machine_extracted_directive","machine_extracted_class")]
             methods=[x for x in extracted if x.get("evidence_status")=="machine_extracted_modality"]
             evidence.extend(usable)
             modalities.extend(methods)
-            candidates.extend(x for x in extracted if x.get("evidence_status") in ("incomplete_combination_candidate","unclassified_treatment_candidate","modality_context_candidate"))
+            candidates.extend(x for x in extracted if x.get("evidence_status") in ("incomplete_combination_candidate","unclassified_treatment_candidate","modality_context_candidate","class_context_candidate"))
             doc["official_pdf_check"]=checked_pdf
             if usable or methods:
                 doc.update(access="official_pdf_text_checked",status="found",scope="Machine-extracted directives; currentness and clinical review not verified")
