@@ -75,6 +75,11 @@ def _grls(home, receipt):
             registration=x["certificate"],
             registered=x.get("registration_date"),
             stated_expiry=x.get("expiry_date"),
+            cancellation=x.get("cancellation_date"),
+            archive_member=x.get("archive_member"),
+            workbook_tab=x.get("workbook_tab"),
+            workbook_sha256=x.get("workbook_sha256"),
+            registration_status=x.get("registration_status"),
             holder=x.get("holder"),
             country=x.get("holder_country"),
             forms=x.get("forms"),
@@ -99,11 +104,18 @@ def grls_adapter(store):
         r["receipt"] == meta["receipt"] and r["snapshot_date"] == meta["date"] for r in rows
     ))
 
+    from .grls_archive import NAMES
+    counts = {label: sum(r["status"] == label for r in rows) for label in NAMES}
+    valid = valid and all(r["status"] in NAMES for r in rows) and bool(counts["Действующий"])
+
     def search(name, *unused, identity_lookup=False):
         wanted = key(name)
-        items = [
+        matched = [
             rows[i] for i in sorted(idx.get(wanted, ())) if valid and (identity_lookup or key(rows[i]["inn"]) == wanted)
         ]
+        # Preserve the original active-only contract for identity and competitor/price engines.
+        items = [r for r in matched if r["status"] == "Действующий"]
+        status_items = [r for r in matched if key(r["inn"]) == wanted]
         return dict(
             status="snapshot_parsed" if valid else "needs_manual_review" if meta else "not_installed",
             origin=meta.get("origin"),
@@ -113,8 +125,10 @@ def grls_adapter(store):
             receipt=meta.get("receipt"),
             source_url=ingest.grls.PORTAL,
             products=items,
-            coverage=dict(rows_scanned=len(rows)),
-            limitation="Проверен импортированный лист. Текущая регистрация и показания требуют проверки.",
+            status_products=status_items,
+            coverage=dict(rows_scanned=counts["Действующий"], status_rows_scanned=len(rows),
+                          status_counts={label: count for label, count in counts.items() if count}),
+            limitation="Проверены только импортированные статусы. Текущая регистрация и показания требуют проверки.",
         )
 
     return search
