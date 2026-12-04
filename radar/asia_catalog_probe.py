@@ -16,7 +16,7 @@ def allowed(url,hosts):
 
 
 
-RESTRICTED_HOSTS={'minds.jcqhc.or.jp','cs.medjournals.cn','cmab.yiigle.com'}
+RESTRICTED_HOSTS={'minds.jcqhc.or.jp','medjournals.cn','yiigle.com'}
 
 def rights_restricted(url):
     host=urlsplit(url).hostname or ''
@@ -55,7 +55,6 @@ def discover_asia(selected,country,*,loader=fetch,catalogue_permissions=()):
     term=selected.get('family_name_en') or selected.get('name_en')
     local=selected.get('family_name_'+lang) or selected.get('name_'+lang)
     receipts=[]; docs=[]; seen=set()
-    restricted=RESTRICTED_HOSTS
     permissions=set(catalogue_permissions)
     if country=='JP' and 'minds.jcqhc.or.jp' not in permissions:
         r=dict(source='Minds public search',query_url='https://minds.jcqhc.or.jp/search/',status='source_unavailable',reason='rights_permission_required',checked_at=now())
@@ -63,14 +62,15 @@ def discover_asia(selected,country,*,loader=fetch,catalogue_permissions=()):
     def request(name,url,allowed_hosts):
         receipt=dict(source=name,query_url=url,checked_at=now())
         receipts.append(receipt)
-        if urlsplit(url).hostname in restricted-permissions:
+        if rights_restricted(url) and urlsplit(url).hostname not in permissions:
             receipt.update(status='source_unavailable',reason='rights_permission_required')
             return None
         try:
-            response=loader(url,allowed_hosts)
+            effective_hosts={h for h in allowed_hosts if not rights_restricted('https://'+h) or h in permissions}
+            response=loader(url,effective_hosts)
             raw,ctype,final=response[:3]
             metadata=response[3] if len(response)>3 else {}
-            if not allowed(final,allowed_hosts): raise ValueError('Unexpected final URL')
+            if not allowed(final,effective_hosts): raise ValueError('Unexpected final URL')
             receipt.update(status='needs_manual_review',sha256=sha256(raw).hexdigest(),final_url=final,content_type=ctype)
             receipt.update({k:metadata[k] for k in ('retrieved_at','response_origin','redirect_verified') if k in metadata})
             return raw,ctype,final,receipt
@@ -110,7 +110,7 @@ def discover_asia(selected,country,*,loader=fetch,catalogue_permissions=()):
             found=0
             for title,href in links[:1000]:
                 title=unescape(title); dest=urljoin(final,href)
-                if not title or query.casefold() not in title.casefold() or not allowed(dest,hosts) or dest==final: continue
+                if not title or query.casefold() not in title.casefold() or not allowed(dest,hosts) or (rights_restricted(dest) and urlsplit(dest).hostname not in permissions) or dest==final: continue
                 if not any(w in title.casefold() for w in ('ガイドライン','指南','共识','guideline','consensus')): continue
                 found+=1
                 if dest in seen or len(docs)>=30: continue
