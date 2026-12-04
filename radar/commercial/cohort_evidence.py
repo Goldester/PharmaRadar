@@ -129,7 +129,7 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
                           "reason": "Expected structured evidence record"})
             continue
         r = dict(record)
-        if r.get("kind") in {"commercial_input", "foreign_price_reference", "regimen_pack"}:
+        if r.get("kind") in {"commercial_input", "foreign_price_reference", "regimen_pack", "regimen_multi_pack"}:
             # These have their own scope/unit validation at the market boundary.
             continue
         if key(r.get("inn")) not in names or concept(r.get("indication")) != indication:

@@ -211,7 +211,9 @@ def build_regimen_exposure(cohort, bundle, anchors=()):
             common["source"]["exposure_distribution"] = r["exposure_distribution"]
         derived = [dict(common, field="packs_per_exposure", unit="pack_equivalents_per_exposure", value=float(x["pack_equivalents"])),
                    dict(common, field="dosage_units_per_exposure", unit="dosage_units_per_exposure", value=float(x["administered_quantity"]), dosage_unit=x["dosage_unit"])]
-    return dict(schema=SCHEMA, status="conditional_exposure" if derived else "representative_exposure_only" if len(signatures) == 1 and observations[0]["exposure"].get("representative_only") else "conflicting_regimens" if observations else "no_compatible_regimen",
+    from .multi_pack import build as build_multi_pack
+    multi = build_multi_pack(cohort, bundle, anchors)
+    return dict(schema=SCHEMA, multi_presentation=multi, status="conditional_exposure" if derived else "representative_exposure_only" if len(signatures) == 1 and observations[0]["exposure"].get("representative_only") else "conflicting_regimens" if observations else "no_compatible_regimen",
                 observations=observations, audit=audit, derived_inputs=derived, usable_in_financial_model=False,
                 limitation="Fixed full exposure for one reviewed presentation; no multi-strength allocation, adherence, clinical advice, actual purchases or manufacturer net inference.")
 
