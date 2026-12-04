@@ -27,7 +27,7 @@ def hashes(folder):
             for p in sorted(folder.rglob("*")) if p.is_file()}
 
 
-def run(out, tracked=False, live=False):
+def run(out, tracked=False, live=False, names=(), full=False):
     if sys.version_info[:2] != (3, 12) or os.name != "posix":
         raise RuntimeError("Use Python 3.12 on Linux/macOS for this ZIP acceptance runner.")
     out = out.resolve()
@@ -106,6 +106,11 @@ def run(out, tracked=False, live=False):
             save()
             if python_result.returncode:
                 raise SystemExit(python_result.returncode)
+            if full:
+                suite=subprocess.run([env["PHARMARADAR_PYTHON"],"-m","unittest","discover","-s","workspace_tests","-v"],cwd=extracted,env=env)
+                receipt["full_workspace"]="passed" if suite.returncode==0 else "failed"
+                save()
+                if suite.returncode: raise SystemExit(suite.returncode)
             # Browser runner stays outside ZIP; application never invokes Node.
             result=subprocess.run(["npm","run","e2e","--","tests/b-card-e2e.spec.ts"],
                                   cwd=ROOT/"web",env=env)
@@ -118,10 +123,10 @@ def run(out, tracked=False, live=False):
                 # Raw dossier files stay on the ephemeral runner, not in artifacts.
                 live_out=out/"live-local"
                 subprocess.run([str(extracted/".venv/bin/python"),str(ROOT/"tools/b_live_acceptance.py"),
-                                site,str(live_out),"--live","--timeout","420"],cwd=extracted,env=env,check=True)
+                                site,str(live_out),"--live","--timeout","420",*[arg for name in names for arg in ("--name",name)]],cwd=extracted,env=env,check=True)
                 report_data=json.loads((live_out/"report.json").read_text(encoding="utf8"))
                 items=report_data["items"]
-                receipt["live"]="xlsx_parity_passed" if len(items)==2 and all(i.get("status")=="done" and i.get("xlsx_rows",0)>0 and not i.get("error") for i in items) else "incomplete"
+                receipt["live"]="xlsx_parity_passed" if len(items)==(len(names) if names else 2) and all(i.get("status")=="done" and i.get("xlsx_rows",0)>0 and not i.get("error") for i in items) else "incomplete"
                 receipt["live_summary"]=[{k:i.get(k) for k in ("query","job_id","status","identity_status","xlsx_rows","first_blocker","error")} for i in items]
                 save()
                 for item in report_data["items"]:
@@ -142,5 +147,7 @@ if __name__ == "__main__":
     parser.add_argument("out",type=Path)
     parser.add_argument("--tracked",action="store_true",help="Verify git archive HEAD, not a rebuilt export")
     parser.add_argument("--live",action="store_true",help="After synthetic checks, opt in to live public source queries")
+    parser.add_argument("--name",action="append",default=[])
+    parser.add_argument("--full",action="store_true")
     args=parser.parse_args()
-    run(args.out,args.tracked,args.live)
+    run(args.out,args.tracked,args.live,args.name,args.full)
