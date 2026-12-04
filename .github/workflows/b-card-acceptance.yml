@@ -3,6 +3,12 @@ on:
   pull_request:
     types: [opened, synchronize, reopened]
   workflow_dispatch:
+    inputs:
+      live:
+        description: 'Run live public source acceptance after offline tests'
+        required: false
+        default: false
+        type: boolean
 permissions:
   contents: read
 jobs:
@@ -33,10 +39,14 @@ jobs:
           npm ci
           npm run build
           npx playwright install --with-deps chromium
-      - name: ZIP and clean-profile README launch and browser tests
+      - name: Verify exact tracked ZIP, clean-profile README launch and browser tests
+        env:
+          LIVE_ACCEPTANCE: ${{ github.event_name == 'workflow_dispatch' && inputs.live }}
         run: |
-          python tools/b_acceptance_zip.py "$RUNNER_TEMP/b-card"
-      - name: Upload data-free candidate and acceptance receipt
+          args=(--tracked)
+          if [ "$LIVE_ACCEPTANCE" = true ]; then args+=(--live); fi
+          python tools/b_acceptance_zip.py "$RUNNER_TEMP/b-card" "${args[@]}"
+      - name: Upload verified branch ZIP and acceptance receipt
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -45,114 +55,5 @@ jobs:
             ${{ runner.temp }}/b-card/PharmaRadar-B.zip
             ${{ runner.temp }}/b-card/receipt.json
             ${{ runner.temp }}/b-card/launch.log
-          if-no-files-found: warn
-          retention-days: 3
-
-  publish-static:
-    needs: zip
-    # The build and browser runner has only read permissions. This separate
-    # job consumes its successful artifact and fast-forwards ONLY the B branch.
-    if: github.event_name == 'pull_request' && github.event.pull_request.number == 3 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/b-card-acceptance'
-    permissions:
-      contents: write
-      actions: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      sha: ${{ steps.publish.outputs.sha }}
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          persist-credentials: false
-          lfs: false
-          submodules: false
-      - name: Retrieve verified build and sync only its static files
-        id: publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
-          B_REF: refs/heads/codex/b-card-acceptance
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          gh run download "$GITHUB_RUN_ID" --name b-card-zip --dir "$RUNNER_TEMP/b-built"
-          python - "$RUNNER_TEMP/b-built" <<'PY'
-          import hashlib, json, pathlib, re, shutil, sys, zipfile
-          directory=pathlib.Path(sys.argv[1])
-          receipt=json.loads((directory/"receipt.json").read_text())
-          archive=directory/"PharmaRadar-B.zip"
-          assert receipt["readme_launch"]==receipt["browser"]=="passed"
-          assert hashlib.sha256(archive.read_bytes()).hexdigest()==receipt["zip_sha256"]
-          assets=receipt["assets"]
-          assert {"index.html","THIRD_PARTY_NOTICES.txt"} <= assets.keys()
-          assert any(name.endswith(".js") for name in assets)
-          target=directory/"verified-static"; target.mkdir()
-          with zipfile.ZipFile(archive) as z:
-              for name,expected in assets.items():
-                  assert name in ("index.html","THIRD_PARTY_NOTICES.txt") or re.fullmatch(r"assets/[\w.-]+\.(js|css)",name)
-                  data=z.read("pharmaradar/static/"+name)
-                  assert hashlib.sha256(data).hexdigest()==expected
-                  p=target/name; p.parent.mkdir(parents=True,exist_ok=True); p.write_bytes(data)
-          root=pathlib.Path("pharmaradar/static")
-          assert root.is_dir() and not root.is_symlink()
-          shutil.rmtree(root)
-          shutil.copytree(target,root)
-          print("Verified generated assets:", ", ".join(sorted(assets)))
-          PY
-          git add -A -- pharmaradar/static
-          if git diff --cached --quiet; then
-            echo "sha=$SOURCE_SHA" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          if git diff --cached --name-only | grep -v '^pharmaradar/static/'; then exit 1; fi
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git commit -m "Sync verified compiled frontend for B card ZIP"
-          gh auth setup-git
-          test "$(git ls-remote origin "$B_REF" | cut -f1)" = "$SOURCE_SHA"
-          git push origin "HEAD:$B_REF"
-          git rev-parse HEAD | sed 's/^/sha=/' >> "$GITHUB_OUTPUT"
-          echo "Published static commit $(git rev-parse HEAD)"
-  tracked-zip:
-    needs: publish-static
-    if: needs.publish-static.outputs.sha != ''
-    permissions:
-      contents: read
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    env:
-      GIT_LFS_SKIP_SMUDGE: '1'
-      PYTHONUTF8: '1'
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        with:
-          ref: ${{ needs.publish-static.outputs.sha }}
-          persist-credentials: false
-          lfs: false
-          submodules: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version: '24'
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        with:
-          python-version: '3.12'
-      - name: Compile for byte comparison and install browser
-        working-directory: web
-        run: |
-          npm ci
-          npm run build
-          npx playwright install --with-deps chromium
-      - name: Check exact branch ZIP through README
-        run: |
-          python tools/b_acceptance_zip.py "$RUNNER_TEMP/b-tracked" --tracked
-      - name: Upload tracked ZIP and non-source receipt
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: b-card-tracked-zip
-          path: |
-            ${{ runner.temp }}/b-tracked/PharmaRadar-B.zip
-            ${{ runner.temp }}/b-tracked/receipt.json
           if-no-files-found: warn
           retention-days: 3
