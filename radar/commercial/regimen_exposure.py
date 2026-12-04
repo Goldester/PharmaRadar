@@ -88,6 +88,9 @@ def decimal_text(v):
 
 
 def calculate(record, as_of):
+    if "exposure_distribution" in record:
+        from .exposure_mix import calculate_mix
+        return calculate_mix(record, as_of)
     from .extended_regimen import normalize, enrich
     prepared, info = normalize(record, as_of)
     return enrich(_calculate_fixed(prepared, as_of), info)
@@ -185,7 +188,8 @@ def build_regimen_exposure(cohort, bundle, anchors=()):
                     continue
                 prices.append(dict(price_basis="registered_ceiling_ex_vat", currency="RUB", price_per_pack=str(p),
                     cost_per_exposure_pack_equivalents=str(p*Decimal(result["pack_equivalents"])),
-                    cost_per_exposure_whole_packs=str(p*result["whole_packs_for_one_exposure"]),
+                    cost_per_exposure_whole_packs=str(p*Decimal(result.get("mean_whole_packs_per_exposure", result["whole_packs_for_one_exposure"]))),
+                    whole_pack_cost_basis="weighted_stratum_mean" if result.get("distribution_id") else "one_exposure",
                     source=receipt, source_date=anchor["source_date"], registry_id=anchor["registry_id"],
                     manufacturer_net_price=None, usable_in_financial_model=False))
             observations.append(dict(regimen_id=r["regimen_id"], presentation_id=r["presentation_id"], basis=r["basis"],
@@ -201,6 +205,10 @@ def build_regimen_exposure(cohort, bundle, anchors=()):
         common = {k:r[k] for k in ("inn", "indication", "territory", "period", "population_id", "criteria", "basis", "regimen_id", "presentation_id", "source_date")}
         common.update(kind="commercial_input", status="estimate", method="Derived from reviewed regimen phases and exact presentation; full exposure only",
                       source=dict(r["source"], regimen=r["regimen"], pack=r["pack"]))
+        if x.get("distribution_id"):
+            common.update(distribution_id=x["distribution_id"], treated_population_id=x["treated_population_id"],
+                          method="Weighted reviewed treated exposure strata; per-stratum rounding before weighting")
+            common["source"]["exposure_distribution"] = r["exposure_distribution"]
         derived = [dict(common, field="packs_per_exposure", unit="pack_equivalents_per_exposure", value=float(x["pack_equivalents"])),
                    dict(common, field="dosage_units_per_exposure", unit="dosage_units_per_exposure", value=float(x["administered_quantity"]), dosage_unit=x["dosage_unit"])]
     return dict(schema=SCHEMA, status="conditional_exposure" if derived else "representative_exposure_only" if len(signatures) == 1 and observations[0]["exposure"].get("representative_only") else "conflicting_regimens" if observations else "no_compatible_regimen",
@@ -225,7 +233,7 @@ def augment_bundle(bundle, result):
         original = r.get("packs_per_exposure")
         r["packs_per_exposure"] = None
         r.pop("exposure_evidence", None)
-        if selected:
+        if selected and not selected["exposure"].get("distribution_id"):
             source = selected["source_record"]
             compatible = (key(r.get("inn")) == key(source["inn"]) == key(r.get("comparator_inn"))
                 and r.get("pack_equivalence_confirmed") is True
