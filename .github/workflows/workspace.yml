@@ -1,6 +1,11 @@
 name: Local workspace candidate
 on:
   workflow_dispatch:
+    inputs:
+      live_sources:
+        description: Check real source metadata and the public access lists on a new profile
+        type: boolean
+        default: false
   pull_request:
   push:
     branches: [main]
@@ -65,7 +70,7 @@ jobs:
           echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  scan.tar.gz" | sha256sum -c -
           tar xzf scan.tar.gz gitleaks
           ./gitleaks dir --redact=100 --max-archive-depth=3 "$GITHUB_WORKSPACE/../candidate"
-      - name: Check API and build and launch standalone executable
+      - name: Check API and source adapters in the exported tree
         run: |
           cd ../candidate
           python -m venv ../freeze
@@ -78,6 +83,21 @@ jobs:
           python -m pip check
           python -m unittest discover -s tests
           python -m unittest discover -s workspace_tests
+      - name: Check live source coverage
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources
+        timeout-minutes: 15
+        run: |
+          cd ../candidate
+          source ../freeze/bin/activate
+          python tools/accept_sources_live.py
+      - name: Build and launch standalone executable
+        run: |
+          cd ../candidate
+          if test -f ../freeze/Scripts/activate; then
+            source ../freeze/Scripts/activate
+          else
+            source ../freeze/bin/activate
+          fi
           python tools/package_workspace.py ../desktop
       - name: Inspect standalone archive for secrets
         if: runner.os == 'Linux'

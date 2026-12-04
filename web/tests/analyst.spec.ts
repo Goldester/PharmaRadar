@@ -29,6 +29,29 @@ test("fresh install starts with storage and source choices", async ({ page }, in
     .setInputFiles({ name: "20260901_flat.zip", mimeType: "application/zip", buffer: Buffer.from("") })
   await expect(source.locator("input[type=date]").first()).toHaveValue("2026-09-01")
 })
+test("therapy view presents population evidence separately from the four countries", async ({ page }) => {
+  // Synthetic API result for a rendering regression; real providers are checked separately.
+  await page.route("**/api/v1/jobs", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({ kind: "therapy", query: "N18", live: false })
+    await route.fulfill({ json: {
+      id: "synthetic-therapy", status: "done", result: {
+        resolution: { selected: { code: "N18", name_ru: "Синтетический пример" } },
+        countries: ["RU", "US", "JP", "CN"].map(country => ({ country, status: "source_unavailable" })),
+        population_context: {
+          literature: { status: "source_unavailable", documents: [] },
+          reference_observations: [{ id: "synthetic-reference" }],
+          official_statistics: [{ id: "synthetic-statistics", match_scope: "related_group_not_exact" }],
+        },
+      },
+    } })
+  })
+  await page.goto("/#therapy?q=N18")
+  await page.getByRole("button", { name: "Открыть карту" }).click()
+  await expect(page.getByRole("heading", { name: "Популяционные данные" })).toBeVisible()
+  await expect(page.getByText(/Когортные публикации Europe PMC · 0/)).toBeVisible()
+  await expect(page.getByText(/Справочные наблюдения из публикаций · 1/)).toBeVisible()
+  await expect(page.getByText(/Официальная статистика · 1/)).toBeVisible()
+})
 test("model switch, top filter, export, scores and model passport", async ({ page, request }, info) => {
   const published = models.filter((m) => m.ranking_rows > 0)
   test.skip(!published.length, "Requires a ranking")

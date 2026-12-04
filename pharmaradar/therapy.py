@@ -5,6 +5,8 @@ from functools import partial
 import json
 import re
 from urllib.parse import urlencode
+from xml.etree.ElementTree import ParseError
+from zipfile import BadZipFile
 from radar import (
     therapy_map as engine,
     therapy_discovery as us,
@@ -13,7 +15,7 @@ from radar import (
 )
 from radar.registries.regulatory_refresh import atomic
 from . import credentials, connections as links, guidelines, library_files as library, labels as spl
-from .network import Network, now
+from .network import Client, Network, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
 from radar.oa_guideline_rights import checked_article
@@ -62,7 +64,7 @@ def reference(store, net):
                 raw, ref = net.read(url, lambda b, m: parse(b), ttl=365 * 86400)
             data[lang] = parse(raw)
             info[lang] = dict(ref, status="found")
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, BadZipFile, ParseError) as exc:
             info[lang] = dict(status="source_unavailable", error=str(exc)[:180])
     return data["en"], data["ru"], info
 
@@ -366,6 +368,27 @@ def cache_version(store):
     return "official-asia-v3:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
 
 
+def population_context(store, net, selected):
+    from radar.commercial import cohort_discovery, cohort_reference, official_statistics
+    from .commerce import bundle
+
+    evidence = bundle(store, store.home / "cache" / "commercial")
+    code = selected["code"]
+    names = [selected[field] for field in ("name_en", "name_ru") if selected.get(field)]
+    search = {"status": "not_requested", "documents": [], "searches": []}
+    if names:
+        net.stage("Когортные публикации · " + code)
+        try:
+            search = cohort_discovery.discover(Client(store, net), names[0], aliases=names[1:])
+        except ValueError:
+            search["status"] = "needs_manual_review"
+    return dict(
+        literature=search,
+        reference_observations=cohort_reference.matching(evidence["reference_records"], code, icd.key),
+        official_statistics=official_statistics.matching(evidence["official_statistics_records"], code, icd.key),
+    )
+
+
 def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
     authorized_root = store.home / "authorized_guidelines"
@@ -386,7 +409,8 @@ def build(store, request, job):
     code = s["code"]
     old = personal_index.get("maps", {}).get(code)
     if old and not net.live and not has_authorized and old.get("version") == version:
-        return dict(old, mode="personal_cache", resolution=result["resolution"])
+        return dict(old, mode="personal_cache", resolution=result["resolution"],
+                    population_context=population_context(store, net, s))
     pages = {p["country"]: p for p in result["countries"]}
     personal(store, code, pages)
     jobs = [("RU", "Рекомендации Минздрава", lambda: guidelines.russian(store, s, net))]
@@ -451,6 +475,7 @@ def build(store, request, job):
             job.preview(country + " · " + label, found)
     for p in pages.values():
         attach(p, store)
+    context = population_context(store, net, s)
     result.update(
         mode="local_and_discovery",
         catalog=links.series(store),
@@ -461,4 +486,4 @@ def build(store, request, job):
     personal_index.update(index)
     personal_index.setdefault("maps", {})[code] = result
     job.commit(lambda: atomic(store.home / "therapy_map_index.json", personal_index))
-    return result
+    return dict(result, population_context=context)
