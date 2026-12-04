@@ -550,6 +550,29 @@ def run(store, op, job):
                     item["error"] = str(exc)
                 result["russian_market_evidence"] = [item]
                 result["access"] = access_context(store, target)
+        access = list(links.records(store, "krug_dobra", "access_index"))
+        def lookup_access_without_identity(name):
+            if len(access) != 1:
+                raise ValueError("Expected one current workspace access snapshot")
+            entry = access[0]
+            found = ru_access.search(name, index=library_files.file(store, entry), raw_only=True)
+            if found["status"] in ("found", "not_found_in_checked_edition"):
+                source = found["source"]
+                if (source["sha256"] != entry["details"]["sha"]
+                        or entry.get("since") not in ("", None, source["observed_on"])):
+                    raise ValueError("Access snapshot receipt or observation date mismatch")
+                source["library_receipt"] = entry["receipt"]
+            return found
+        literal_query = op.query.strip()
+        source_query = hit.get("russian_inn_candidate") or literal_query
+        source_identity_basis = hit.get("russian_inn_basis")
+        if not source_identity_basis:
+            source_identity_basis = "literal_russian_query" if re.search(r"[а-яё]", literal_query, re.I) else "unresolved_literal_query"
+        result["ru_source_bundle"] = ru_sources.collect(
+            source_query, grls_lookup=grls, access_lookup=lookup_access_without_identity if access else None,
+            normalize=links.key, identity_basis=source_identity_basis,
+        )
+        result["access"] = result["ru_source_bundle"]["access_programs"][0]
         result["sources"] = list(net.log.values())
         return result
     job.preview(
