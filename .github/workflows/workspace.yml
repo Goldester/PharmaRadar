@@ -12,16 +12,16 @@ on:
         default: false
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/b-sources-rc3]
 permissions:
   contents: read
 jobs:
   desktop:
-    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch'
+    if: github.event.repository.private == false || github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref_name == 'codex/b-sources-rc3')
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.linux_sources_only && '["ubuntu-24.04"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
+        os: ${{ fromJSON((inputs.linux_sources_only || (github.event_name == 'push' && github.ref_name == 'codex/b-sources-rc3')) && '["ubuntu-24.04"]' || '["ubuntu-24.04","windows-2025","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults:
@@ -30,6 +30,7 @@ jobs:
     env:
       GIT_LFS_SKIP_SMUDGE: '1'
       PYTHONUTF8: '1'
+      FOCUSED_SOURCES: ${{ inputs.linux_sources_only || (github.event_name == 'push' && github.ref_name == 'codex/b-sources-rc3') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -39,8 +40,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
-          package-manager-cache: ${{ inputs.linux_sources_only || false }}
-          cache: ${{ inputs.linux_sources_only && 'npm' || '' }}
+          package-manager-cache: ${{ env.FOCUSED_SOURCES == 'true' }}
+          cache: ${{ env.FOCUSED_SOURCES == 'true' && 'npm' || '' }}
           cache-dependency-path: web/package-lock.json
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -51,17 +52,17 @@ jobs:
           npm ci --prefer-offline
           npm run build
       - name: Verify tracked Web client matches the build
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && !inputs.linux_sources_only
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && env.FOCUSED_SOURCES != 'true'
         run: diff -r web/dist pharmaradar/static
       - name: Save rebuilt Web client
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && !inputs.linux_sources_only
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && env.FOCUSED_SOURCES != 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sources-web-${{ github.sha }}
           path: web/dist/
           if-no-files-found: error
       - name: Capture verified frontend bytes for this branch update
-        if: inputs.linux_sources_only
+        if: env.FOCUSED_SOURCES == 'true'
         run: |
           python - <<'PY'
           from base64 import b64encode
@@ -93,7 +94,7 @@ jobs:
             cp -R web/dist/. ../candidate/pharmaradar/static/
           fi
       - name: Scan exported tree for secrets
-        if: runner.os == 'Linux' && !inputs.linux_sources_only
+        if: runner.os == 'Linux' && env.FOCUSED_SOURCES != 'true'
         run: |
           cd "$RUNNER_TEMP"
           curl -fsSL --retry 3 https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz -o scan.tar.gz
@@ -101,7 +102,7 @@ jobs:
           tar xzf scan.tar.gz gitleaks
           ./gitleaks dir --redact=100 --max-archive-depth=3 "$GITHUB_WORKSPACE/../candidate"
       - name: Check API and source adapters in the exported tree
-        if: ${{ !inputs.linux_sources_only }}
+        if: env.FOCUSED_SOURCES != 'true'
         run: |
           cd ../candidate
           python -m venv ../freeze
@@ -115,14 +116,14 @@ jobs:
           python -m unittest discover -s tests
           python -m unittest discover -s workspace_tests
       - name: Check live source coverage
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources && !inputs.linux_sources_only
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources && env.FOCUSED_SOURCES != 'true'
         timeout-minutes: 15
         run: |
           cd ../candidate
           source ../freeze/bin/activate
           python tools/accept_sources_live.py
       - name: Build and launch standalone executable
-        if: ${{ !inputs.linux_sources_only }}
+        if: env.FOCUSED_SOURCES != 'true'
         run: |
           cd ../candidate
           if test -f ../freeze/Scripts/activate; then
@@ -132,11 +133,11 @@ jobs:
           fi
           python tools/package_workspace.py ../desktop
       - name: Inspect standalone archive for secrets
-        if: runner.os == 'Linux' && !inputs.linux_sources_only
+        if: runner.os == 'Linux' && env.FOCUSED_SOURCES != 'true'
         run: |
           "$RUNNER_TEMP/gitleaks" dir --redact=100 --max-archive-depth=3 ../desktop
       - name: Check optional numeric engine and first-run browser flow
-        if: runner.os == 'Linux' && !inputs.linux_sources_only
+        if: runner.os == 'Linux' && env.FOCUSED_SOURCES != 'true'
         run: |
           source ../freeze/bin/activate
           cd ../candidate
@@ -151,7 +152,7 @@ jobs:
           npx playwright install --with-deps chromium
           npm run e2e
       - name: Regress packaged Sources on Linux
-        if: inputs.linux_sources_only
+        if: env.FOCUSED_SOURCES == 'true'
         run: |
           cd ../candidate
           python -m venv ../freeze
@@ -161,14 +162,14 @@ jobs:
           python -m unittest discover -s tests
           python -m unittest discover -s workspace_tests
       - name: Search N18 and G40 once on a clean profile
-        if: inputs.linux_sources_only && inputs.live_sources
+        if: env.FOCUSED_SOURCES == 'true' && (inputs.live_sources || github.event_name == 'push')
         timeout-minutes: 6
         run: |
           cd ../candidate
           source ../freeze/bin/activate
           python tools/accept_sources_live.py --guidelines-only
       - name: Verify guideline and FDA separation in the packaged UI
-        if: inputs.linux_sources_only
+        if: env.FOCUSED_SOURCES == 'true'
         run: |
           source ../freeze/bin/activate
           cd ../candidate
