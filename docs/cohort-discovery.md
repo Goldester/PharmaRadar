@@ -18,3 +18,50 @@ python -m unittest discover -s tests -p 'test_cohort_discovery.py' -v
 python -m unittest discover -s workspace_tests -p 'test_cohort_discovery_integration.py' -v
 
 Первый набор 9/9 изолированно выполнен на синтетических данных с настоящим модулем oa_guideline_rights. Второй добавлен, не выполнен. Прямые запросы REST для N18/G40 не доступны из текущего окружения, живые результаты/число документов не заявлены. Независимо найдены статьи PMID 32450794, 21035312, PMC11010601, PMC11876103; их нельзя считать результатом автоматического поиска. Для следующего этапа необходим установленный RC3 с сетью/разрешёнными снимками, сверка полного маршрута, национальных официальных источников и ручная проверка чисел/знаменателей перед любым повышением статуса.
+
+
+## Assemble independently reviewed national observations
+
+No disease or molecule whitelist is needed. The local normalized cohort evidence
+bundle (schema `pharmaradar.commercial.normalized_cohort_evidence.v1`) can contain
+separate operator-reviewed records from independent publications. Existing
+Europe PMC library import keeps all source receipts rather than overwriting
+previous records. The current-year clinical definition is still explicit:
+`kind=target_definition`, `clinical_scope=drug_specific_market_eligibility`,
+population ID, demand metric/unit, age/subtype/severity/treatment line/
+contraindications, reviewed source locator, method and date.
+
+New optional normalized records:
+- `kind=population_count`, `metric=population_count`, `unit=patients`,
+  `population_basis=prevalent_patient_stock`, explicit population ID and count.
+- `kind=clinical_filter`, `metric=clinical_eligibility_filter`, `unit=fraction`,
+  `filter_basis=conditional_clinical_eligibility`, denominator and numerator
+  population IDs, low/high fraction and criteria matching the final definition
+  when this transition terminates at the target population.
+
+All records must match the substance, indication, national RU territory and
+observation year. Population IDs must refer to the same reviewed populations,
+not just equal strings copied from unrelated studies. The engine joins only
+explicit sequential transitions, rejects incomplete paths, preserves source
+steps, propagates bounds, and does not average conflicting accepted estimates.
+Exact direct counts still take precedence. A previous-year observation stays
+historical. No conversion from episodes, annual incidence, programmes, trial
+enrollment, foreign populations, access or prescribing into eligible stock.
+Search bounds (100 records/edges, 8 transitions, 500 visits, 32 candidate paths)
+are protective; when exceeded, no partial graph estimate is selected.
+
+The existing local-cache replay operation `market-evidence-review` now supports
+two additional fields: `population_count` (explicit confirmation of prevalent
+stock and stock definition) and `clinical_filter` (explicit conditional clinical
+eligibility and confirmation that the percentage is not access/prescribing,
+distinct denominator/numerator matching the reviewed population). Both require
+existing identity, national RU, source, unit, year, denominator and clinical
+review checks. This operation prepares normalized evidence for local import;
+it does not approve or write the finance packet or automatically create the
+target definition. The review remains an API/import workflow; no new
+expert-review UI was added this cycle.
+
+Synthetic acceptance imports four independent files, then uses the actual
+commercial funnel: 1000 × 0.4 × 0.25 = 100 eligible patients, with downstream
+access and all dependent stages null. Source-by-source rows appear in the
+preliminary card and XLSX. These synthetic counts are not market findings.
