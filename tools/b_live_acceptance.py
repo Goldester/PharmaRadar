@@ -68,13 +68,23 @@ def summarize(dossier):
             "scenario_groups":[{"basis":g.get("basis"),"scenarios":[s.get("scenario_id") for s in g.get("scenarios",[])]} for g in f.get("scenario_groups",[])],
             "next_action":p.get("next_action")})
     first=None
-    if dossier.get("status")=="identity_resolution_required" or not identity.get("clinical_search_terms"):
-        first={"stage":"identity","owner":"PR #2 commercial backend"}
+    identity_status=identity.get("status")
+    if dossier.get("status")=="identity_resolution_required" or not identity.get("clinical_search_terms") or identity_status not in ("unique_source_candidate","local_catalog"):
+        first={"stage":"identity","status":identity_status,"owner":"PR #2 commercial backend; verify evidence and provider coverage"}
     elif not rows:
         first={"stage":"registry/indication","owner":"PR #2 commercial backend; verify provider coverage first"}
+    elif any(row["error"] for row in rows):
+        first={"stage":"indication_collection","owner":"PR #2 commercial backend; inspect source failure"}
+    elif any(row["first_blocked_stage"] for row in rows):
+        first={"stage":"funnel","blocked":[{"indication":row["indication"],"nct":row["nct"],"stage":row["first_blocked_stage"]} for row in rows if row["first_blocked_stage"]],
+               "owner":"PR #1 source evidence and PR #2 applicability/inputs; verify the missing input"}
+    anchors={}
+    for row in rows:
+        if row["nct"]:
+            anchors.setdefault(row["nct"],[]).append(row["indication"])
     return {"dossier_status":dossier.get("status"),"identity_status":identity.get("status"),
         "clinical_search_terms":identity.get("clinical_search_terms"),"first_blocker":first,
-        "indications":rows,"access_status":(dossier.get("access") or {}).get("status"),
+        "indications":rows,"shared_anchor_groups":[{"nct":nct,"indications":names} for nct,names in anchors.items() if len(names)>1],"access_status":(dossier.get("access") or {}).get("status"),
         "cohort_index":dossier.get("cohort_index"),
         "sources":[{k:s.get(k) for k in ("name","source","url","status","error","retrieved_at","checked_at")} for s in dossier.get("sources",[]) if isinstance(s,dict)]}
 
