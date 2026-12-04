@@ -75,6 +75,11 @@ def _grls(home, receipt):
             registration=x["certificate"],
             registered=x.get("registration_date"),
             stated_expiry=x.get("expiry_date"),
+            cancellation=x.get("cancellation_date"),
+            archive_member=x.get("archive_member"),
+            workbook_tab=x.get("workbook_tab"),
+            workbook_sha256=x.get("workbook_sha256"),
+            registration_status=x.get("registration_status"),
             holder=x.get("holder"),
             country=x.get("holder_country"),
             forms=x.get("forms"),
@@ -95,21 +100,35 @@ def _grls(home, receipt):
 def grls_adapter(store):
     meta = status(store, "grls")
     rows, idx = _grls(store.home, meta.get("receipt"))
+    valid = bool(meta and rows and meta.get("date") and meta.get("receipt") and all(
+        r["receipt"] == meta["receipt"] and r["snapshot_date"] == meta["date"] for r in rows
+    ))
+
+    from .grls_archive import NAMES
+    counts = {label: sum(r["status"] == label for r in rows) for label in NAMES}
+    valid = valid and all(r["status"] in NAMES for r in rows) and bool(counts["Действующий"])
 
     def search(name, *unused, identity_lookup=False):
         wanted = key(name)
-        items = [
-            rows[i] for i in sorted(idx.get(wanted, ())) if identity_lookup or key(rows[i]["inn"]) == wanted
+        matched = [
+            rows[i] for i in sorted(idx.get(wanted, ())) if valid and (identity_lookup or key(rows[i]["inn"]) == wanted)
         ]
+        # Preserve the original active-only contract for identity and competitor/price engines.
+        items = [r for r in matched if r["status"] == "Действующий"]
+        status_items = [r for r in matched if key(r["inn"]) == wanted]
         return dict(
-            status="snapshot_parsed" if meta else "not_installed",
+            status="snapshot_parsed" if valid else "needs_manual_review" if meta else "not_installed",
+            origin=meta.get("origin"),
+            imported_at=meta.get("checked_at"),
             as_of=meta.get("date"),
             sha256=meta.get("sha256"),
             receipt=meta.get("receipt"),
             source_url=ingest.grls.PORTAL,
             products=items,
-            coverage=dict(rows_scanned=len(rows)),
-            limitation="Проверен импортированный лист. Текущая регистрация и показания требуют проверки.",
+            status_products=status_items,
+            coverage=dict(rows_scanned=counts["Действующий"], status_rows_scanned=len(rows),
+                          status_counts={label: count for label, count in counts.items() if count}),
+            limitation="Проверены только импортированные статусы. Текущая регистрация и показания требуют проверки.",
         )
 
     return search

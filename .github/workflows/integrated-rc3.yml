@@ -1,0 +1,66 @@
+name: RC3 integrated acceptance
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  integrate:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/b-integrated-rc3'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+          lfs: false
+          submodules: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24'
+      - name: Confirm integrated ancestry
+        run: |
+          git merge-base --is-ancestor 1e90795662060f1e8bfea3fe1e9cded274e9052f HEAD
+          git merge-base --is-ancestor b2d673ad25b5f48f975e1c777dcd9bbfc6991316 HEAD
+          git merge-base --is-ancestor e3ac13e52c32a74051c5df44ee39c539cd28965b HEAD
+      - name: Compile tracked Python modules
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          import subprocess
+          for path in subprocess.check_output(["git","ls-files","*.py"],text=True).splitlines():
+              compile(Path(path).read_bytes(),path,"exec")
+          PY
+      - name: Build one combined frontend
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+          npx playwright install --with-deps chromium
+      - name: Data-free export, README launch, B acceptance
+        run: |
+          python tools/b_acceptance_zip.py "$RUNNER_TEMP/integrated" --tracked
+      - name: Run full workspace and source regression suites on supported runtime
+        run: |
+          cd "$RUNNER_TEMP/integrated/unpacked"
+          .venv/bin/python -m unittest discover -s workspace_tests -v
+          .venv/bin/python -m unittest discover -s tests -v
+      - name: Upload data-free integrated candidate and receipt
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: integrated-tracked-zip
+          path: |
+            ${{ runner.temp }}/integrated/PharmaRadar-B.zip
+            ${{ runner.temp }}/integrated/receipt.json
+            ${{ runner.temp }}/integrated/launch.log
+          if-no-files-found: warn
+          retention-days: 3

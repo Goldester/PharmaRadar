@@ -29,22 +29,67 @@ def key(value):
     return " ".join(str(value or "").casefold().replace("ё", "е").split())
 
 def concept(value):
-    return ALIASES.get(key(value), key(value))
+    normalized = key(value)
+    if normalized in ALIASES:
+        return ALIASES[normalized]
+    # Exact expanded-name abbreviation only, not a disease vocabulary.
+    match = re.fullmatch(r"([^()]+?)\s*\(([^()\s]{2,12})\)", normalized)
+    if match:
+        base, short = match.groups()
+        words = re.findall(r"[^\W_]+", base, flags=re.UNICODE)
+        if len(words) >= 2 and short.isalnum() and short == "".join(word[0] for word in words):
+            base = key(base)
+            return ALIASES.get(base, base)
+    return normalized
+
+def context_concepts(groups):
+    """Display-only acronym candidates from the actual registry inventory.
+
+    No external disease dictionary or transfer of cohort scope. A bare acronym
+    is linked only when its uppercase spelling has one exact expansion in this
+    inventory. Ambiguous initials are left separate for human review.
+    """
+    expansions = {}
+    for group in groups:
+        name = group["condition"]
+        normalized = concept(name)
+        words = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+        if len(words) >= 2 and not any(x in normalized for x in "()"):
+            initials = "".join(w[0] for w in words)
+            expansions.setdefault(initials, set()).add(normalized)
+    result = {}
+    for group in groups:
+        name = group["condition"]
+        normalized = concept(name)
+        options = expansions.get(key(name), set())
+        if (normalized == key(name) and re.fullmatch(r"[^\W_]{2,12}", name)
+                and name == name.upper() and name != name.lower() and len(options) == 1):
+            result[name] = next(iter(options))
+        else:
+            result[name] = normalized
+    return result
+
 
 def select_distinct(groups, limit):
     """Display selection only: never combine NCT lists or patient cohorts."""
+    groups = list(groups)
+    contexts = context_concepts(groups)
     chosen, deferred, seen = [], [], {}
     for group in groups:
-        k = concept(group["condition"])
+        name = group["condition"]
+        k = contexts[name]
         if k in seen:
-            deferred.append({**group, "defer_reason": "synonym_scope_already_selected",
+            reason = "acronym_scope_candidate_already_selected" if (
+                concept(name) != k or concept(seen[k]) != k) else "synonym_scope_already_selected"
+            deferred.append({**group, "defer_reason": reason,
                              "representative": seen[k]})
         elif len(chosen) >= limit:
             deferred.append({**group, "defer_reason": "bounded_search"})
         else:
             chosen.append(group)
-            seen[k] = group["condition"]
+            seen[k] = name
     return chosen, deferred
+
 
 def dec(value):
     try:

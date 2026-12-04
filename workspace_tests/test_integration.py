@@ -40,6 +40,16 @@ class Integration(unittest.TestCase):
             c.literature(self.mid)
         self.assertFalse(self.net.log)
 
+    def test_russian_access_query_remains_literal_without_grls_identity(self):
+        query = "Синтетическое вещество"
+        with patch.object(commerce.ru_sources, "collect", wraps=commerce.ru_sources.collect) as collect:
+            result = commerce.run(self.store, Operation(kind="commercial", query=query), Job())
+        self.assertEqual(collect.call_args.args[0], query)
+        bundle = result["ru_source_bundle"]
+        self.assertEqual(bundle["query"]["identity_basis"], "literal_russian_query")
+        self.assertFalse(bundle["query"]["molecule_link_verified"])
+        self.assertEqual(bundle["access_programs"][0]["reason"], "workspace_access_not_imported")
+
     def test_four_country_transcriptions_and_index_invalidation(self):
         for country, key in (("RU", "ru_guidelines"), ("CN", "cma"), ("US", "us_guidelines"), ("JP", "minds")):
             path = self.store.home / "test.csv"

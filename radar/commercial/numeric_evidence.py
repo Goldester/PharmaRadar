@@ -205,6 +205,27 @@ def prepare_import(research, decision, *, today=None):
                 or (metric != "eligible_prevalent_patients" and decision.get("annual_flow_confirmed") is not True)):
             raise ValueError("Count is not a confirmed direct eligible population in the required unit")
         row.update(kind="direct", metric=metric, unit=MEASURES[metric], value=int(value))
+    elif field == "population_count":
+        if (metric != "eligible_prevalent_patients" or hit["metric"] != "clinical_eligibility"
+                or hit["unit_family"] != "patients" or value != value.to_integral_value()
+                or decision.get("prevalent_stock_confirmed") is not True
+                or not _text(decision, "stock_definition")):
+            raise ValueError("Need a reviewed prevalent patient stock, not incidence, trial enrollment or treatment flow")
+        row.update(kind="population_count", metric="population_count", unit="patients",
+                   population_basis="prevalent_patient_stock", value=int(value))
+    elif field == "clinical_filter":
+        if (metric != "eligible_prevalent_patients" or hit["metric"] != "clinical_eligibility"
+                or hit["unit_family"] != "percent" or not 0 <= value <= 100
+                or decision.get("conditional_clinical_eligibility_confirmed") is not True
+                or decision.get("not_access_or_prescribing") is not True):
+            raise ValueError("Expected reviewed conditional clinical percentage, not access/share or flow")
+        denominator = _text(decision, "denominator_population_id")
+        numerator = _text(decision, "numerator_population_id")
+        if denominator == numerator or numerator != population:
+            raise ValueError("Explicit distinct denominator and numerator matching this population required")
+        row.update(kind="clinical_filter", metric="clinical_eligibility_filter", unit="fraction",
+                   filter_basis="conditional_clinical_eligibility", low=str(value/100), high=str(value/100),
+                   denominator_population_id=denominator, numerator_population_id=numerator)
     elif field in {"access_fraction", "share_fraction"}:
         if hit["metric"] != "access_and_share" or hit["unit_family"] != "percent" or not 0 <= value <= 100:
             raise ValueError("Expected reviewed access/share percentage")
@@ -219,7 +240,7 @@ def prepare_import(research, decision, *, today=None):
                    basis=basis, value=float(value/100), denominator_population_id=denominator,
                    numerator_population_id=numerator)
     else:
-        raise ValueError("Only direct eligible counts and access/share percentages are supported")
+        raise ValueError("Only reviewed eligible counts, population stock, clinical filters and access/share percentages are supported")
     return dict(schema=SCHEMA, records=[row], review_status="prepared_for_local_import",
                 target_definition_required=True, usable_in_financial_model=False,
                 warning="Human-classified preliminary estimate. Import beside a matching source-defined cohort. Both finance approvals remain required.")

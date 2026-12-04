@@ -4,7 +4,7 @@ import tempfile
 import time
 import unittest
 from unittest.mock import patch
-from fastapi.testclient import TestClient
+from workspace_tests.b_http_client import TestClient
 
 from pharmaradar.api import create_app
 from pharmaradar import credentials, catalog
@@ -28,9 +28,9 @@ class AppTest(unittest.TestCase):
         self.addCleanup(self.folder.cleanup)
         self.home = Path(self.folder.name)
         self.app = create_app(self.home)
-        self.c = TestClient(self.app, base_url="http://127.0.0.1")
-        self.c.__enter__()
-        self.addCleanup(self.c.__exit__, None, None, None)
+        manager = TestClient(self.app, base_url="http://127.0.0.1")
+        self.c = manager.__enter__()
+        self.addCleanup(manager.__exit__, None, None, None)
         self.headers = {"X-PharmaRadar": "1"}
 
     def test_local_origin_and_redaction(self):

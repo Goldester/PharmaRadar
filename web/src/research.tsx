@@ -65,6 +65,8 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
   const pages = array(r.countries).map(object)
   const page = pages[index]
   const recs = array(page?.recommendations).map(object)
+  const population = object(r.population_context)
+  const literature = object(population.literature)
   return (
     <>
       <Warnings report={r} />
@@ -148,6 +150,12 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
               <Evidence label="Документы, кандидаты и границы поиска" value={page} />
             </div>
           )}
+          {!!population.literature && <div className="my-4">
+            <h3>Популяционные данные</h3>
+            <Evidence label={`Когортные публикации Europe PMC · ${array(literature.documents).length} · ${term(literature.status)}`} value={literature} />
+            <Evidence label={`Справочные наблюдения из публикаций · ${array(population.reference_observations).length}`} value={population.reference_observations} />
+            <Evidence label={`Официальная статистика · ${array(population.official_statistics).length}`} value={population.official_statistics} />
+          </div>}
         </>
       )}
       <Evidence label="Идентификация заболевания" value={resolution} />

@@ -24,9 +24,29 @@ def norm(value):
 
 
 def read_index(path=INDEX):
-    raw = Path(path).read_bytes()
+    path = Path(path)
+    if path.stat().st_size > 8_000_000:
+        raise ValueError("Access index too large")
+    raw = path.read_bytes()
     data = json.loads(raw)
-    date.fromisoformat(data["observed_on"])
+    if not isinstance(data, dict) or data.get("source_url") != URL or not isinstance(data.get("rows"), list):
+        raise ValueError("Invalid access snapshot source or structure")
+    observed = date.fromisoformat(data["observed_on"])
+    if observed > datetime.now(timezone.utc).date():
+        raise ValueError("Future observation date")
+    counts = data.get("counts")
+    if (not isinstance(counts, dict) or set(counts) != {"1", "2"}
+            or any(type(n) is not int or not 1 <= n <= 10000 for n in counts.values())
+            or len(data["rows"]) != sum(counts.values())
+            or not isinstance(data.get("provenance"), str) or not data["provenance"]
+            or not isinstance(data.get("scope"), str) or not data["scope"]
+            or "general_age_rule" not in data):
+        raise ValueError("Invalid access snapshot counts or provenance")
+    for row in data["rows"]:
+        if (not isinstance(row, dict) or type(row.get("list")) is not int or row["list"] not in (1, 2)
+                or type(row.get("row")) is not int or not isinstance(row.get("name"), str) or not row["name"].strip()
+                or not isinstance(row.get("decision_dates"), list) or not row["decision_dates"]):
+            raise ValueError("Invalid access snapshot row")
     for group in (1, 2):
         items = [r for r in data["rows"] if r["list"] == group]
         if [r["row"] for r in items] != list(range(1, data["counts"][str(group)]+1)):
@@ -35,7 +55,7 @@ def read_index(path=INDEX):
         if not r["name"] or not r["decision_dates"]:
             raise ValueError("Missing row evidence")
         for d in r["decision_dates"]:
-            if date.fromisoformat(d) > date.fromisoformat(data["observed_on"]):
+            if date.fromisoformat(d) > observed:
                 raise ValueError("Decision date later than observation")
     return data, hashlib.sha256(raw).hexdigest()
 
@@ -86,7 +106,7 @@ def fetch(url=URL):
         return raw
 
 
-def search(inn, *, aliases=(), index=INDEX, live=False, loader=fetch):
+def search(inn, *, aliases=(), index=None, live=False, loader=fetch, raw_only=False):
     names = [inn, *aliases]
     if any(not isinstance(n, str) or not norm(n) for n in names):
         raise ValueError("Nonempty INN or explicit aliases required")
@@ -94,13 +114,17 @@ def search(inn, *, aliases=(), index=INDEX, live=False, loader=fetch):
     result = dict(schema=SCHEMA, query=dict(inn=inn, aliases=list(aliases)), territory="RU",
                   program="Круг добра", checked_at=datetime.now(timezone.utc).isoformat(),
                   coverage="none", records=[], funded_patients=None, funded_share=None)
+    from radar.source_profile import access_index_path
+    if index is None:
+        index = access_index_path(INDEX)
     try:
         data, digest = read_index(index)
-    except (OSError, ValueError, KeyError) as exc:
-        return dict(result, status="source_unavailable", error=str(exc))
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        return dict(result, status="source_unavailable" if isinstance(exc, OSError) else "needs_manual_review",
+                    source=dict(url=URL, observed_on=None, legal_currentness_verified=False), error=str(exc))
     source = dict(url=data["source_url"], observed_on=data["observed_on"],
                   provenance=data["provenance"], sha256=digest, counts=data["counts"],
-                  scope=data["scope"], legal_currentness_verified=False)
+                  scope=data["scope"], raw_sha256=data.get("raw_sha256"), legal_currentness_verified=False)
     result.update(source=source, general_age_rule=data["general_age_rule"])
     rows = data["rows"]
     if live:
@@ -121,6 +145,9 @@ def search(inn, *, aliases=(), index=INDEX, live=False, loader=fetch):
                       provenance="live_public_html", sha256=hashlib.sha256(raw).hexdigest(),
                       counts={str(g):sum(r["list"]==g for r in rows) for g in (1,2)})
     for r in rows:
+        if raw_only:
+            # A workspace import is not a reviewed enrichment/alias attestation.
+            r = {k: r[k] for k in ("list", "row", "name", "decision_dates")}
         if not ({norm(r["name"]), norm(r.get("inn", r["name"]))} & terms):
             continue
         # Compound names and dosage annotations are not split into singleton INNs.
@@ -149,9 +176,10 @@ def main():
     cli.add_argument("inn")
     cli.add_argument("--alias", action="append", default=[])
     cli.add_argument("--live", action="store_true")
+    cli.add_argument("--index", type=Path, help="Local approved access snapshot")
     cli.add_argument("--out", type=Path)
     args = cli.parse_args()
-    result = search(args.inn, aliases=args.alias, live=args.live)
+    result = search(args.inn, aliases=args.alias, live=args.live, index=args.index)
     output = json.dumps(result, ensure_ascii=False, indent=2, allow_nan=False)+"\n"
     if args.out:
         args.out.write_text(output, encoding="utf-8")

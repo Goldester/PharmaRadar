@@ -13,7 +13,7 @@ from radar.commercial import (
     identity_resolution as ids,
     molecule_dossier as dossier,
 )
-from . import catalog, connections as links, library_files, market, therapy, labels
+from . import catalog, connections as links, library_files, market, therapy, labels, ru_sources
 from .network import Client, Network, bind, SourceError, now
 from .packages import Problem
 
@@ -240,7 +240,7 @@ def registry(client, program, page_size, identity, nct=None):
 def bundle(store, cache):
     # Keep legacy personal cache inputs and reviewed files with their original
     # status. Missing optional data are reported without private research paths.
-    out = cohort_evidence.load_bundle(cache)
+    out = cohort_evidence.load_bundle(cache, statistics_root=store.home / "official_statistics")
     if out.get("published_index", {}).get("status") == "unavailable":
         out["published_index"] = {"status": "not_installed"}
     for kind in ("published_cohorts", "cohort_input"):
@@ -260,12 +260,35 @@ def bundle(store, cache):
                     receipts = [out["source"]]
                 out.update(records=list(unique.values()), source=ref, status="loaded",
                            import_receipts=[*receipts, ref])
+    from radar.commercial import cohort_reference
+    receipts = []
+    refs = {r["id"]: r for r in out.get("reference_records", [])}
+    for entry in links.records(store, "europe_pmc", "cohort_reference"):
+        try:
+            raw = library_files.file(store, entry).read_bytes()
+            rows, digest = cohort_reference.parse(raw)
+            if digest != entry["details"]["sha"]:
+                raise ValueError("reference receipt mismatch")
+            collisions = set(refs) & {r["id"] for r in rows}
+            if collisions:
+                raise ValueError("reference ID conflicts with existing observations")
+            refs.update({r["id"]: dict(r, provenance="operator_supplied_reference_not_independently_verified",
+                                       import_receipt=entry["receipt"]) for r in rows})
+            receipts.append(dict(status="loaded_reference_only", sha256=digest, receipt=entry["receipt"], records=len(rows)))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            receipts.append(dict(status="needs_manual_review", reason=type(exc).__name__))
+    out["reference_records"] = list(refs.values())
+    out.setdefault("reference_index", {})["local_receipts"] = receipts
     return out
 
 
 def maps(store, condition):
     result = []
-    version = links.fingerprint(store, therapy.INPUTS)
+    version = therapy.cache_version(store)
+    # The authorized local documents are mutable and not redistributable.
+    # Re-open the therapy map to inspect them; do not copy cached excerpts to dossiers.
+    if version.endswith(":authorized-local"):
+        return result
     for report in therapy.read_index(store).get("maps", {}).values():
         s = report["resolution"].get("selected") or {}
         names = [s.get("name_en"), s.get("name_ru"), s.get("code"), *s.get("aliases", [])]
@@ -278,7 +301,7 @@ def maps(store, condition):
                     checked=report["updated"],
                     version=version,
                     countries=[
-                        dict(country=c["country"], **{k: c.get(k, []) for k in therapy.FIELDS})
+                        dict(country=c["country"], **{k: [r for r in c.get(k, []) if r.get("redistribution_allowed") is not False] for k in therapy.FIELDS})
                         for c in report["countries"]
                     ],
                 )
@@ -445,7 +468,8 @@ def run(store, op, job):
     root = store.home / "cache"
 
     def resolve(c, q):
-        return identity(store, c, q, grls)
+        from radar.commercial.registry_identity_hint import probe
+        return probe(c, identity(store, c, q, grls))
 
     def alternatives(*a, **kw):
         result = dossier.search_alternatives(*a, grls_loader=grls, **kw)
@@ -473,6 +497,23 @@ def run(store, op, job):
             return prepare_import(schedules, packs, packet, op.indication)
         except (ValueError, KeyError, TypeError, OSError, SourceError) as exc:
             raise Problem("Схема терапии не подготовлена: " + str(exc)) from None
+
+    if is_review and op.operation == "cohort-definition-review":
+        from radar.commercial.cohort_evidence import prepare_definition_import
+        try:
+            packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
+            if not op.indication or not op.query.strip():
+                raise ValueError("Explicit molecule and indication required")
+            hit = resolve(client, op.query.strip())
+            terms = hit.get("clinical_search_terms") or []
+            target = hit.get("russian_inn_candidate") or (terms[0] if terms else None)
+            if not target:
+                raise ValueError("Molecule identity unresolved; resolve the molecule before defining its cohort")
+            names = list(dict.fromkeys([*terms, target]))
+            job.progress("Проверка экспертного определения целевой популяции")
+            return prepare_definition_import(packet, resolved_names=names, indication=op.indication)
+        except (ValueError, KeyError, TypeError, OSError, SourceError) as exc:
+            raise Problem("Определение целевой когорты не подготовлено: " + str(exc)) from None
 
     if is_review and op.operation == "market-evidence-review":
         from radar.commercial.discovery import market_research
@@ -528,7 +569,9 @@ def run(store, op, job):
                 except (SourceError, OSError, ValueError, KeyError, TypeError) as exc:
                     item["error"] = str(exc)
                 result["russian_market_evidence"] = [item]
-                result["access"] = access_context(store, target)
+                attach_ru_sources(store, result, hit, target, grls, op.query)
+        if "ru_source_bundle" not in result and safe(op.query.strip()) and ids.CYRILLIC.search(op.query):
+            attach_ru_sources(store, result, hit, op.query.strip(), grls, op.query)
         result["sources"] = list(net.log.values())
         return result
     job.preview(
@@ -571,6 +614,34 @@ def run(store, op, job):
         result = dossier.discover(*a, **kw)
         job.preview(kw["focus_condition"], dict(nct=result["cohort"]["nct"], searches=result["searches"]))
         return result
+
+    from radar.commercial.cohort_discovery import discover as discover_cohorts
+    from radar.oa_guideline_rights import checked_article
+
+    def load_cohort_article(pmid, pmcid):
+        if not re.fullmatch(r"PMC\d+", pmcid):
+            raise ValueError("Invalid PMCID")
+        url = "https://www.ebi.ac.uk/europepmc/webservices/rest/" + pmcid + "/fullTextXML"
+        from urllib.parse import urlsplit
+
+        def verify(raw, meta):
+            final = urlsplit(meta.get("final", url))
+            if final.scheme != "https" or final.netloc != "www.ebi.ac.uk":
+                raise ValueError("Unexpected full-text response host")
+            checked_article(raw, pmid)
+
+        raw, receipt = net.read(url, verify, ttl=30 * 86400, limit=8_000_000)
+        xml, license_url = checked_article(raw, pmid)
+        return xml, license_url, receipt
+
+    def cohort_search(c, condition, *, aliases=()):
+        net.stage("Когортные публикации · " + condition)
+        found = discover_cohorts(c, condition, aliases=aliases,
+                                 article_loader=load_cohort_article if op.full_text else None)
+        found["full_text_requested"] = bool(op.full_text)
+        job.preview("Когортные публикации · " + condition, dict(status=found["status"],
+                    documents=len(found["documents"]), candidates=len(found["candidates"]), searches=found["searches"]))
+        return found
 
     target = hit.get("russian_inn_candidate") or terms[0]
     # Independent tasks. The existing engine receives the exact same checksummed
@@ -620,7 +691,7 @@ def run(store, op, job):
                 job.preview(
                     "Публикации Europe PMC", dict(total=snap.payload.get("hitCount"), ref=snap.reference())
                 )
-            except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError):
+            except (SourceError, ValueError):
                 pass
 
         global_task = pool.submit(global_search)
@@ -641,12 +712,10 @@ def run(store, op, job):
             indication=op.indication,
             nct=op.nct,
             max_indications=getattr(op, "max_indications", 3),
+            cohort_search=cohort_search,
         )
         global_task.result()
-        try:
-            result["library"] = related.result()
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            result["library"] = dict(status="source_unavailable", error=str(exc)[:180])
+        result["library"] = related.result()
     if result["global_literature"]["status"] == "error":
         # A narrower, separately labelled search. Do not assign its results to any indication.
         try:
@@ -663,8 +732,8 @@ def run(store, op, job):
                 publications=[{k: r.get(k) for k in ("title", "pmid", "doi", "pubYear")} for r in articles],
             )
             net.log.update(short.log)
-        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            result["global_literature"]["recovery_error"] = str(exc)[:180]
+        except SourceError:
+            pass
     from radar.commercial.discovery import market_research
     # Supplemental metadata is separate from the checksummed clinical packet.
     # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
@@ -672,11 +741,7 @@ def run(store, op, job):
     ru_net = Network(store, net.live and ru_consent, job)
     def supplement(row):
         job.progress("Рыночные публикации · " + row["indication"])
-        try:
-            row["local_therapy_maps"] = maps(store, row["indication"])
-        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            row["local_therapy_maps"] = []
-            row["local_therapy_maps_error"] = str(exc)[:180]
+        row["local_therapy_maps"] = maps(store, row["indication"])
         row["russian_regimen_context"] = russian_regimen_context(store, row["indication"], target, ru_net,
             selection=getattr(op, "selection", None) if op.indication == row["indication"] else None)
         if net.live and not ru_consent:
@@ -689,7 +754,7 @@ def run(store, op, job):
     with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(supplement, result["indication_dossiers"]))
     net.log.update(ru_net.log)
-    result["access"] = access_context(store, target)
+    attach_ru_sources(store, result, hit, target, grls, op.query)
     result["label_evidence"] = labels.molecule_label_context(
         store, terms, net, search_remote=True)
     from radar.commercial.label_dossiers import build_label_dossiers
@@ -697,28 +762,26 @@ def run(store, op, job):
     label_dossiers = build_label_dossiers(result, requested_indication=op.indication,
         requested_nct=op.nct, max_topics=getattr(op, "max_indications", 3))
     result["label_indication_dossiers"] = label_dossiers
-    # Separate bounded research path, not an NCT or a finance packet.
-    target_market = next((x for x in result.get("russian_market_evidence", []) if x.get("role") == "target"), None)
+    target_market = next((x for x in result.get("russian_market_evidence", [])
+                          if x.get("role") == "target"), None)
     def label_supplement(row):
         supplement(row)
-        row["registration_access_context"] = dict(registration=(target_market or {}).get("result", {}) or {},
-            access=result["access"], scope="molecule_only_not_indication_or_patient_eligibility")
+        row["registration_access_context"] = dict(
+            registration=(target_market or {}).get("result", {}) or {},
+            access=result.get("access") or {},
+            scope="molecule_only_not_indication_or_patient_eligibility")
         row["price_anchors"] = price_anchors(target_market, "target") if target_market else []
     with ThreadPoolExecutor(max_workers=3) as pool:
         list(pool.map(label_supplement, label_dossiers["dossiers"]))
-    net.log.update(ru_net.log)
     result["evidence_path"] = ("registry_indication_dossier" if result["indication_dossiers"] else
         "label_indication_dossier" if label_dossiers["dossiers"] else
         "label_context_only" if result["label_evidence"]["records"] else "no_confirmed_indication_in_checked_sources")
+    for item in result.get("indication_inventory", []):
+        item["indication_evidence"] = labels.indication_mentions(result["label_evidence"], item["condition"])
     from radar.commercial.regimen_candidates import CANDIDATE_SCHEMA, pack_candidates
     schedules = [s for r in result["label_evidence"]["records"] for s in r.get("regimen_candidates", [])]
-    for row in label_dossiers["dossiers"]:
-        ru = row["russian_regimen_context"]
-        packs = pack_candidates(row["price_anchors"])
-        row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
-            schedule_candidates=[*ru["schedule_candidates"], *schedules], pack_candidates=packs,
-            status="review_required", review_operation="regimen-evidence-review", usable_in_financial_model=False)
     for row in result["indication_dossiers"]:
+        row["indication_evidence"] = labels.indication_mentions(result["label_evidence"], row["indication"])
         packs = pack_candidates((row.get("preliminary_potential") or {}).get("price_anchors", []))
         ru = row["russian_regimen_context"]
         combined = [*ru["schedule_candidates"], *schedules]
@@ -728,10 +791,51 @@ def run(store, op, job):
             russian_guideline_discovery=ru, usable_in_financial_model=False,
             limitation="RU official directives need currentness and cohort review; US schedules require independent RU evidence; exact presentation review required.")
         row["commercial_contract"] = interface_contract(row, result)
+        row["commercial_contract"]["registration_access_context"] = result["ru_source_bundle"]
     for row in label_dossiers["dossiers"]:
+        ru = row.get("russian_regimen_context") or {}
+        packs = pack_candidates(row.get("price_anchors", []))
+        row["regimen_source_candidates"] = dict(schema=CANDIDATE_SCHEMA, indication=row["indication"],
+            schedule_candidates=[*ru.get("schedule_candidates", []), *schedules], pack_candidates=packs,
+            status="review_required", review_operation="regimen-evidence-review", usable_in_financial_model=False)
         row["commercial_contract"] = interface_contract(row, result)
-    result["cohort_index"] = bundle(store, root)["published_index"]
+    cohort_sources = bundle(store, root)
+    result["cohort_index"] = cohort_sources["published_index"]
+    result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
+    result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})
     result["sources"] = list(net.log.values())
+    return result
+
+
+def attach_ru_sources(store, result, hit, target, grls, query):
+    access = list(links.records(store, "krug_dobra", "access_index"))
+
+    def lookup_access(name):
+        if len(access) != 1:
+            raise ValueError("Expected one current workspace access snapshot")
+        entry = access[0]
+        found = ru_access.search(name, index=library_files.file(store, entry), raw_only=True)
+        if found["status"] in ("found", "not_found_in_checked_edition"):
+            source = found["source"]
+            if (source["sha256"] != entry["details"]["sha"]
+                    or entry.get("since") not in ("", None, source["observed_on"])):
+                raise ValueError("Access snapshot receipt or observation date mismatch")
+            source["library_receipt"] = entry["receipt"]
+        return found
+
+    source_query = target
+    source_identity_basis = hit.get("russian_inn_basis")
+    literal_name = query.strip()
+    if not hit.get("russian_inn_candidate") and safe(literal_name) and re.search(r"[а-яё]", literal_name, re.I):
+        # Exact local lists can still be searched when ChEMBL or GRLS has not
+        # confirmed the name. Keep this separate from the clinical search hint.
+        source_query = literal_name
+        source_identity_basis = "literal_russian_query"
+    result["ru_source_bundle"] = ru_sources.collect(
+        source_query, grls_lookup=grls, access_lookup=lookup_access if access else None,
+        normalize=links.key, identity_basis=source_identity_basis,
+    )
+    result["access"] = result["ru_source_bundle"]["access_programs"][0]
     return result
 
 
@@ -811,10 +915,7 @@ def interface_contract(row, result):
         next_action=("repair_clinical_evidence" if row.get("error") else
                      "resolve_" + blocker if blocker else "prepare_review"),
         source_date_note="Use each source observation date or stated period; missing dates stay unknown.",
-        reconsider_if=((potential.get("next_action") or {}).get("changes_if") or
-                       (["Подтверждено точное показание и критерии когорты по проверенному источнику",
-                         "Проверены актуальная схема лечения и точная российская упаковка"]
-                        if row.get("evidence_basis") in {"label_topic_only", "user_requested_unverified_scope"} else [])),
+        reconsider_if=(potential.get("next_action") or {}).get("changes_if", []),
         review_gates=dict(identity="pending", commercial="pending"),
         usable_in_financial_model=False,
     )
