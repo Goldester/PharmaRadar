@@ -189,6 +189,30 @@ def project(dossier, ranking_context=None):
         if valid:
             scoped=obj(f.get('scoped_market_funnel'))
             cohort=obj(f.get('cohort_estimate'))
+            # Display independently reviewed population paths as their own
+            # evidence table; they remain preliminary and never finance inputs.
+            cp=fp+'/cohort_estimate'
+            assembled=[a for a in arr(cohort.get('candidate_assessment')) if obj(a).get('kind')=='assembled_chain']
+            if assembled:
+                for j,audit in enumerate(arr(cohort.get('candidate_assessment'))):
+                    if obj(audit).get('kind')!='assembled_chain': continue
+                    add('Расчёт когорты · проверка связей','Результат сборки',
+                        {'value':audit.get('decision'),'status':'needs_review','reason':audit.get('reason')},
+                        cp+'/candidate_assessment/'+str(j),audit)
+                estimate=obj(cohort.get('eligible_estimate'))
+                if estimate.get('method')=='denominator_times_conditional_fractions':
+                    for j,step in enumerate(arr(estimate.get('steps'))):
+                        step=obj(step)
+                        unit=step.get('unit')
+                        val=step.get('value')
+                        if unit=='fraction' and val is None and step.get('low')==step.get('high'):
+                            val=step.get('low')
+                        path=cp+'/eligible_estimate/steps/'+str(j)
+                        field='Исходный знаменатель' if j==0 else 'Условная клиническая доля '+str(j)
+                        fact={'value':val,'unit':unit,'status':'reviewed_preliminary','reason':'Не финансовое подтверждение.'}
+                        add('Расчёт когорты · источники',field,fact,path,step)
+                        if step.get('low')!=step.get('high'):
+                            range_rows('Расчёт когорты · источники',field,{**fact,'low':step.get('low'),'high':step.get('high')},path,step)
             scoped_scope=obj(scoped.get('scope'))
             cohort_scope=obj(cohort.get('scope'))
             sp=fp+'/scoped_market_funnel'
