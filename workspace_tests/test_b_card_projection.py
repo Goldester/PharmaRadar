@@ -1,3 +1,4 @@
+import json
 import unittest
 from io import BytesIO
 from openpyxl import load_workbook
@@ -31,6 +32,25 @@ class CardProjectionTests(unittest.TestCase):
         self.assertEqual([(r['path'], r['value'], r['status']) for r in rows],
                          [(r['path'], r['value'], r['status']) for r in exported
                           if r['group'] == 'Экспертный разбор когорты'])
+
+    def test_review_draft_retains_receipt_and_leaves_expert_decisions_open(self):
+        dossier = fixture('Synthetic molecule', 'Synthetic condition', 'NCT00000001', [None]*6)
+        observation = dict(id='candidate-1', metric='clinical_eligibility', unit_family='percent',
+                           search_scope='RU_SEARCH', status='candidate', usable_in_financial_model=False,
+                           raw_value='40%', source={'sha256': 'a'*64}, flags=[])
+        dossier['indication_dossiers'][0]['market_research'] = {
+            'usable_in_financial_model': False,
+            'publications': [{'numeric_candidates': [observation, dict(observation, flags=['range'])]}]}
+        projection = project(dossier)
+        sheet = load_workbook(BytesIO(workbook(projection))).active
+        exported = [dict(zip(COLS, values)) for values in sheet.values]
+        drafts = [json.loads(r['value']) for r in exported if r['field'] == 'Черновик решения по наблюдению']
+        self.assertEqual(len(drafts), 1)
+        draft = drafts[0]
+        self.assertEqual((draft['candidate_id'], draft['source_sha256']), ('candidate-1', 'a'*64))
+        self.assertFalse(draft['cohort_match'])
+        self.assertIsNone(draft['period'])
+        self.assertTrue(all(value is None for value in draft['criteria'].values()))
 
     def test_two_mnns_card_xlsx_parity(self):
         for name,ind,nct,values in [('ралинепаг','PAH','NCT00000001',[120,120,36,None,468,163800000]),('дупилумаб','Atopic Dermatitis','NCT00000002',[1000,500,100,2600,1300,123000])]:
