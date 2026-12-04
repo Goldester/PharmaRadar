@@ -127,7 +127,7 @@ def lexicon(home, receipt):
     )
 
 
-def check_pdf(store, net, doc, local):
+def check_pdf(store, net, doc, local, *, name_index=None):
     code = doc["locator"]["code_version"]
     net.job.progress("Рекомендации РФ · " + code + " · " + doc["title"][:100])
 
@@ -169,12 +169,12 @@ def check_pdf(store, net, doc, local):
         extract.STOP.pattern.replace(r"Приложение\s+[А-ЯA-Z]", r"Приложение\s+[А-ЯA-Z]\d*(?!\w)"), re.I
     )
     parser = bind(extract.extract_pages, treatment_pages=bind(extract.treatment_pages, STOP=stop))
-    rows, counts = parser(pages, doc, names, receipt)
+    rows, counts = parser(pages, doc, names, receipt, name_index=name_index)
     receipt.update(counts)
     return dict(status="found_pdf", extraction=receipt, evidence=rows)
 
 
-def russian(store, selected, net):
+def russian(store, selected, net, *, name_index=None):
     loaded = library_files.catalog_loader(store, net)
     rows, mapping, _, _ = loaded[0]
     docs = discovery.select(selected, rows, mapping)
@@ -198,7 +198,7 @@ def russian(store, selected, net):
 
         def check(doc):
             try:
-                return check_pdf(store, net, doc, local)
+                return check_pdf(store, net, doc, local, name_index=name_index)
             except (OSError, ValueError, KeyError) as exc:
                 return dict(status="source_unavailable", reason=str(exc)[:180], evidence=[])
 
@@ -218,6 +218,7 @@ def russian(store, selected, net):
         checked=len(ids),
         scope="До 8 серий и все загруженные редакции",
         grls=bool(connections.status(store, "grls")),
+        directive_name_reference=name_index.receipt if name_index is not None else {"status":"not_requested"},
     )
     items = {
         k: [x for report in reports for x in report.get(k, [])]
