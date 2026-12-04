@@ -51,6 +51,27 @@ jobs:
           name: sources-web-${{ github.sha }}
           path: web/dist/
           if-no-files-found: error
+      - name: Emit the public-to-repository browser bundle for verification
+        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch'
+        run: |
+          python - <<'PY'
+          from base64 import b64encode
+          from hashlib import sha256
+          from io import BytesIO
+          from pathlib import Path
+          from zipfile import ZipFile, ZIP_DEFLATED
+          packet = BytesIO()
+          root = Path('web/dist')
+          with ZipFile(packet, 'w', compression=ZIP_DEFLATED) as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file():
+                      archive.write(path, path.relative_to(root))
+          raw = packet.getvalue()
+          data = b64encode(raw).decode('ascii')
+          print('WEB_BUNDLE_SHA256', sha256(raw).hexdigest())
+          for offset in range(0, len(data), 2048):
+              print('WEB_BUNDLE_DATA', data[offset:offset + 2048])
+          PY
       - name: Prepare a new data-free tree
         run: |
           if test -f tools/export_workspace.py; then
