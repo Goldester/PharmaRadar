@@ -115,6 +115,7 @@ def directive(statement):
 
 def extract_rows(blocks, doc, receipt, cohort_fields):
     """Reuse validated treatment chapter boundaries and hash the source block."""
+    from radar.ru_directive_scope import assess as assess_scope
     offsets, locations, parts, pos = [], [], [], 0
     for page, lines in blocks:
         for section, line in lines:
@@ -146,13 +147,14 @@ def extract_rows(blocks, doc, receipt, cohort_fields):
         if parsed is None:
             continue
         digest = hashlib.sha256(statement.encode()).hexdigest()
-        if digest in seen:
-            continue
-        seen.add(digest)
         page, section = locations[bisect_right(offsets,start)-1]
         last, grade_section = locations[bisect_right(offsets,grade.end()-1)-1]
         if grade_section != section or last-page > 2:
             continue
+        anchor=(digest,section,page)
+        if anchor in seen:
+            continue
+        seen.add(anchor)
         target, candidate = parsed["target"], parsed["candidate"]
         cohort = cohort_fields(statement, doc)
         cohort["individual_drug_applicability_verified"] = False
@@ -184,4 +186,5 @@ def extract_rows(blocks, doc, receipt, cohort_fields):
             timing=dict(status="needs_manual_review" if candidate else "already_recommended_in_edition",
                         edition=doc["edition"],exact_date=None,precision=None,interval=None,evidence_doc_ids=[doc["id"]]),
             grls_name_reference=receipt.get("grls")))
+        rows[-1]["directive_scope"] = assess_scope(statement,section,doc,receipt,rows[-1]["locator"])
     return rows
