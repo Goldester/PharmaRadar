@@ -76,7 +76,7 @@ def source_ok(r):
     s = r.get("source")
     return (isinstance(s, dict) and isinstance(s.get("url"), str) and s["url"].startswith("https://")
             and bool(s.get("locator")) and bool(r.get("method"))
-            and r.get("status") in {"verified", "estimate"})
+            and isinstance(r.get("status"), str) and r.get("status") in {"verified", "estimate"})
 
 
 def normalize(row, names, bundle, *, as_of=None):

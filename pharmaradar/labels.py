@@ -1,6 +1,7 @@
 """Independent US SPL channel. An indication is not a guideline or an approval decision."""
 
 from urllib.parse import urlencode
+from datetime import date
 import re
 from lxml import etree
 from radar import therapy_discovery as us
@@ -158,8 +159,12 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
         if not isinstance(row, dict):
             return False
         fields = row.get("openfda") or {}
+        if not isinstance(fields, dict):
+            return False
         def names(field):
             raw = fields.get(field) or []
+            if not isinstance(raw, list):
+                return []
             return sorted({str(n).strip() for n in raw if isinstance(n, str) and n.strip()})
         active = names("substance_name")
         generic = names("generic_name")
@@ -169,17 +174,22 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
         sid = row.get("set_id")
         if not isinstance(sid, str) or not UUID.fullmatch(sid):
             return False
-        edition = (sid.lower(), row.get("id"), row.get("version"), row.get("effective_time"))
+        edition = (sid.lower(), *(str(row.get(k) or "") for k in ("id", "version", "effective_time")))
         if edition in seen:
             return False
         section = row.get("indications_and_usage")
         if not isinstance(section, list) or not any(isinstance(t, str) and t.strip() for t in section):
             return False
         seen.add(edition)
-        raw_date = row.get("effective_time") or ""
+        raw_date = str(row.get("effective_time") or "")
         observed_date = raw_date if re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw_date) else (
             raw_date[:4] + "-" + raw_date[4:6] + "-" + raw_date[6:8]
             if re.fullmatch(r"\d{8}", raw_date) else None)
+        try:
+            if observed_date:
+                date.fromisoformat(observed_date)
+        except ValueError:
+            observed_date = None
         records.append(dict(
             set_id=sid, version=row.get("version"), source_date=observed_date,
             url="https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=" + sid,
@@ -239,8 +249,13 @@ def molecule_label_context(store, terms, net, *, search_remote=False):
     else:
         diagnostics.append(dict(source="DailyMed", status="remote_not_requested",
                                 reason="Registry dossier available; local labels checked separately"))
+    checked = any(d["status"] in {"local_checked", "checked_bounded", "partial"} for d in diagnostics)
+    errors = any(d["status"] in {"source_unavailable", "partial"} for d in diagnostics)
+    status = ("found" if records else "partial_no_exact_label" if checked and errors else
+              "no_exact_label_in_checked_sources" if checked else
+              "source_unavailable" if errors else "not_installed_or_not_searched")
     return dict(schema="pharmaradar.commercial.molecule_label_context.v1",
-                status="found" if records else "no_exact_label_in_checked_sources",
+                status=status, coverage="partial" if errors else "bounded",
                 records=records, sources=diagnostics, review_gates=dict(identity="pending", commercial="pending"),
                 usable_in_financial_model=False,
                 limitation="US label evidence only, not verified current FDA approval, Russian registration or trial evidence.")

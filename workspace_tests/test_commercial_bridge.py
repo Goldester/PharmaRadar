@@ -175,6 +175,16 @@ class RussianDossierTest(unittest.TestCase):
 
 
 class LabelFallbackTest(unittest.TestCase):
+    def test_label_source_outage_is_not_a_negative(self):
+        class Net:
+            def json(self, *args, **kwargs):
+                raise OSError("Synthetic outage")
+        with patch.object(labels.connections, "records", return_value=[]):
+            out = labels.molecule_label_context(None, ["new arbitrary drug"], Net(), search_remote=True)
+        self.assertEqual(out["status"], "source_unavailable")
+        self.assertEqual(out["coverage"], "partial")
+        self.assertEqual(out["records"], [])
+
     def test_old_or_unstudied_molecule_uses_label_without_fake_nct(self):
         single = dict(set_id="11111111-1111-1111-1111-111111111111", id="synthetic",
                       effective_time="20260101", version="1",

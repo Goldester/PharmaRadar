@@ -436,6 +436,7 @@ def run(store, op, job):
             offline=client.offline,
             indication=op.indication,
             nct=op.nct,
+            max_indications=getattr(op, "max_indications", 3),
         )
         global_task.result()
         result["library"] = related.result()

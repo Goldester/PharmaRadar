@@ -32,3 +32,5 @@ Foreign comparator price references use `kind: foreign_price_reference`, the sam
 ## No NCT is not no drug
 
 The workspace searches independently imported US product labels by exact active ingredient. When no indication dossier is found in the registry, it additionally attempts bounded DailyMed name/SPL lookups via the existing source cache. Product-label indication text is a separate review candidate with source, setId, edition/date, exact ingredient or combination context and null NCT; it does not turn into approved Russian indications or a financial packet. For an exact Russian registration without confirmed international spelling, the workspace retains registration/price/access context without merging substances or inventing a clinical identity. `evidence_path` distinguishes registry, label-only and no-confirmed-indication states. Interface implementation remains the other stream's responsibility.
+
+The commercial API accepts `max_indications` (1–10, default 3) for deeper processing; the remaining bounded inventory remains available for targeted requests with indication/NCT. Label-source outages are distinct from a checked negative.
