@@ -234,7 +234,7 @@ MARKET_RESEARCH_TERMS = {
 
 
 def market_research(client, indication, molecule_terms, *, page_size=20):
-    """Bounded metadata-only research, not a numerical market estimate."""
+    """Bounded metadata and unit-bearing candidates, not a market estimate."""
     if not isinstance(indication, str) or not indication.strip() or len(indication) > 400:
         raise ValueError("Expected explicit indication")
     if not 1 <= page_size <= 50 or isinstance(molecule_terms, (str, bytes)):
@@ -246,6 +246,7 @@ def market_research(client, indication, molecule_terms, *, page_size=20):
     def field(terms):
         return "(" + " OR ".join("TITLE_ABS:" + phrase(x) for x in terms) + ")"
     geography = field(("Russia", "Russian Federation", "Russian", "Россия", "России", "РФ"))
+    from .numeric_evidence import extract_numbers
     records, searches = {}, []
     for metric, terms in MARKET_RESEARCH_TERMS.items():
         scope = "GLOBAL_REGIMEN_CONTEXT" if metric == "regimen_and_exposure" else "RU_SEARCH"
@@ -280,9 +281,14 @@ def market_research(client, indication, molecule_terms, *, page_size=20):
                     publication_year=article.get("pubYear"), license=article.get("license"),
                     status="source_candidate", observation_period=None, value=None, unit=None,
                     clinical_scope_confirmed=False, geography_confirmed=False,
-                    usable_in_financial_model=False, matches=[]))
+                    usable_in_financial_model=False, matches=[], numeric_candidates=[]))
                 row["matches"].append(dict(metric=metric, scope=scope, query=query,
                                             source=snapshot.reference()))
+                abstract = article.get("abstractText")
+                if isinstance(abstract, str) and abstract:
+                    numbers = extract_numbers(plain(abstract), row, task, snapshot.reference())
+                    known = {n["id"] for n in row["numeric_candidates"]}
+                    row["numeric_candidates"].extend(n for n in numbers if n["id"] not in known)
                 matched += 1
             count = snapshot.payload.get("hitCount")
             truncated = bool(snapshot.payload.get("nextCursorMark")) or (
@@ -298,4 +304,5 @@ def market_research(client, indication, molecule_terms, *, page_size=20):
                 status="source_unavailable" if unavailable == len(searches) else
                        "partial" if unavailable else "checked_bounded",
                 searches=searches, publications=list(records.values()), usable_in_financial_model=False,
-                limitation="Metadata candidates, not measured Russian market inputs; full source and clinical review required.")
+                numeric_candidate_count=sum(len(r["numeric_candidates"]) for r in records.values()),
+                limitation="Lexical numerical candidates, not measured Russian market inputs; source and clinical review required.")

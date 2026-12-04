@@ -410,6 +410,25 @@ def run(store, op, job):
         result = dossier.search_alternatives(*a, grls_loader=grls, **kw)
         return augment_alternatives(result, maps(store, a[2]), grls, a[3])
 
+    if is_review and op.operation == "market-evidence-review":
+        from radar.commercial.discovery import market_research
+        from radar.commercial.numeric_evidence import prepare_import
+        packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
+        try:
+            if not op.indication or not op.query.strip():
+                raise ValueError("Explicit molecule and indication required")
+            hit = resolve(client, op.query.strip())
+            terms = hit["clinical_search_terms"]
+            if not terms:
+                raise ValueError("Molecule identity unresolved")
+            target = hit.get("russian_inn_candidate") or terms[0]
+            names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
+            job.progress("Повторная сверка численного доказательства из локального кеша")
+            research = market_research(client, op.indication, names)
+            return prepare_import(research, packet)
+        except (ValueError, KeyError, TypeError, SourceError) as exc:
+            raise Problem("Численное доказательство не подготовлено: " + str(exc)) from None
+
     if is_review:
         packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
 
