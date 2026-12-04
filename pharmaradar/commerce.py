@@ -481,9 +481,17 @@ def run(store, op, job):
             source["library_receipt"] = entry["receipt"]
         return found
 
+    source_query = target
+    source_identity_basis = hit.get("russian_inn_basis")
+    literal_name = op.query.strip()
+    if not hit.get("russian_inn_candidate") and safe(literal_name) and re.search(r"[а-яё]", literal_name, re.I):
+        # Exact local lists can still be searched when ChEMBL or GRLS has not
+        # confirmed the name. Keep this separate from the clinical search hint.
+        source_query = literal_name
+        source_identity_basis = "literal_russian_query"
     result["ru_source_bundle"] = ru_sources.collect(
-        target, grls_lookup=grls, access_lookup=lookup_access if access else None,
-        normalize=links.key, identity_basis=hit.get("russian_inn_basis"),
+        source_query, grls_lookup=grls, access_lookup=lookup_access if access else None,
+        normalize=links.key, identity_basis=source_identity_basis,
     )
     result["access"] = result["ru_source_bundle"]["access_programs"][0]
     cohort_sources = bundle(store, root)

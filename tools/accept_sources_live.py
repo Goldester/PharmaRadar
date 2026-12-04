@@ -10,11 +10,11 @@ from fastapi.testclient import TestClient
 from pharmaradar.api import create_app
 
 
-def run(client, **operation):
+def run(client, *, timeout=150, **operation):
     submit = client.post("/api/v1/jobs", json=operation, headers={"X-PharmaRadar": "1"})
     submit.raise_for_status()
     url = "/api/v1/jobs/" + submit.json()["id"]
-    deadline = monotonic() + 100
+    deadline = monotonic() + timeout
     while monotonic() < deadline:
         job = client.get(url).json()
         if job["status"] == "done":
@@ -38,9 +38,12 @@ def therapy_summary(result):
     return dict(
         job=result.get("job_status", "done"), error=result.get("error"), resolution=resolution.get("status"),
         selected=(resolution.get("selected") or {}).get("code"),
+        candidates=[r["code"] for r in resolution.get("candidates", [])],
         classifiers=source_states(resolution.get("classification", {}).get("sources", {}).values()),
         countries=[dict(country=p["country"], status=p["status"], documents=len(p["documents"]),
                         recommendations=len(p["recommendations"]),
+                        label_evidence=len(p.get("therapy_evidence", [])),
+                        guideline_evidence=len(p.get("guideline_evidence", [])),
                         sources=source_states(p.get("discovery", {}).get("sources", [])))
                    for p in result.get("countries", [])],
         cohort_documents=len(literature.get("documents", [])),
@@ -51,11 +54,13 @@ def therapy_summary(result):
 
 
 def commerce_summary(result):
+    access = result.get("access") or {}
     return dict(
         job=result.get("job_status", "done"), error=result.get("error"), result=result.get("status"),
         identity=(result.get("identity_resolution") or {}).get("status"),
         registration=result.get("ru_source_bundle", {}).get("registration", {}).get("status"),
-        access=(result.get("access") or {}).get("status"),
+        access=access.get("status"), access_counts=(access.get("source") or {}).get("counts"),
+        access_matches=[r["locator"] for r in access.get("records", [])],
         literature=result.get("global_literature", {}).get("status"),
         indications=[dict(nct=row.get("anchor_nct"), indication=row.get("indication"),
                           error=bool(row.get("error")),
@@ -74,12 +79,21 @@ def main():
         assert all(not (Path(profile) / (name + ".json")).exists()
                    for name in ("therapy_map_index", "ru_access_index", "cohort_publications"))
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
-            for query in ("N18", "Хроническая болезнь почек", "G40", "Эпилепсия"):
-                report(query, therapy_summary(run(client, kind="therapy", query=query, live=True, icd_consent=True)))
+            for query, code in (("N18", "N18"), ("Хроническая болезнь почек", "N18"),
+                                ("G40", "G40"), ("Эпилепсия", "G40")):
+                operation = dict(kind="therapy", query=query, live=True, icd_consent=True)
+                summary = therapy_summary(run(client, **operation))
+                report(query, summary)
+                if summary["resolution"] == "ambiguous" and code in summary["candidates"]:
+                    report(f"{query} · selection {code}", therapy_summary(run(client, selection=code, **operation)))
             access = run(client, kind="source", source="krug_dobra", operation="sync", consent=True)
             report("Круг добра", {k: access[k] for k in ("job_status", "error", "records", "receipt") if k in access})
-            for query in ("мацитентан", "канакинумаб", "ралинепаг"):
-                report(query, commerce_summary(run(client, kind="commercial", query=query, live=True)))
+            for query, english in (("мацитентан", "macitentan"), ("канакинумаб", "canakinumab"),
+                                   ("ралинепаг", "ralinepag")):
+                summary = commerce_summary(run(client, kind="commercial", query=query, live=True))
+                report(query, summary)
+                if not summary["indications"]:
+                    report(english, commerce_summary(run(client, kind="commercial", query=english, live=True)))
 
 
 if __name__ == "__main__":
