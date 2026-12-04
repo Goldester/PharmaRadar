@@ -39,7 +39,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Data-free export, README launch, B acceptance
         run: |
-          python tools/b_acceptance_zip.py "$RUNNER_TEMP/integrated" --tracked
+          python tools/b_acceptance_zip.py "$RUNNER_TEMP/integrated"
       - name: Run full workspace and source regression suites on supported runtime
         run: |
           cd "$RUNNER_TEMP/integrated/unpacked"
@@ -49,10 +49,70 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: integrated-tracked-zip
+          name: integrated-candidate
           path: |
             ${{ runner.temp }}/integrated/PharmaRadar-B.zip
             ${{ runner.temp }}/integrated/receipt.json
             ${{ runner.temp }}/integrated/launch.log
           if-no-files-found: warn
           retention-days: 3
+
+  publish-static:
+    needs: integrate
+    if: github.event.pull_request.number == 4 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'codex/b-integrated-rc3'
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GIT_LFS_SKIP_SMUDGE: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 1
+          persist-credentials: true
+          lfs: false
+          submodules: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: integrated-candidate
+          path: ${{ runner.temp }}/verified
+      - name: Copy only accepted static assets, verify checksums and branch lease
+        env:
+          START: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          branch=refs/heads/codex/b-integrated-rc3
+          test "$(git rev-parse HEAD)" = "$START"
+          test "$(git ls-remote origin "$branch" | cut -f1)" = "$START"
+          python - <<'PY'
+          from pathlib import Path
+          import hashlib,json,os,re,shutil,zipfile
+          root=Path(os.environ["RUNNER_TEMP"])/"verified"
+          receipt=json.loads((root/"receipt.json").read_text())
+          archive=root/"PharmaRadar-B.zip"
+          assert hashlib.sha256(archive.read_bytes()).hexdigest()==receipt["zip_sha256"]
+          assert all(receipt[k]=="passed" for k in ("readme_launch","python_tests","browser"))
+          dest=Path("pharmaradar/static")
+          shutil.rmtree(dest)
+          dest.mkdir()
+          with zipfile.ZipFile(archive) as z:
+              for name,digest in receipt["assets"].items():
+                  assert re.fullmatch(r"index\.html|THIRD_PARTY_NOTICES\.txt|assets/[\w-]+\.(?:css|js)",name),name
+                  data=z.read("pharmaradar/static/"+name)
+                  assert hashlib.sha256(data).hexdigest()==digest
+                  p=dest/name
+                  p.parent.mkdir(parents=True,exist_ok=True)
+                  p.write_bytes(data)
+          PY
+          git add -A pharmaradar/static
+          if git diff --cached --quiet; then exit 0; fi
+          git diff --cached --name-only | awk '!/^pharmaradar\/static\//{exit 1}'
+          git config user.email 'integration@users.noreply.github.com'
+          git config user.name 'RC3 verified static'
+          git commit -m 'Synchronize accepted diagnostic and evidence frontend'
+          test "$(git ls-remote origin "$branch" | cut -f1)" = "$START"
+          git push origin "HEAD:$branch"
+          echo "PUBLISHED_STATIC_SHA $(git rev-parse HEAD)"
