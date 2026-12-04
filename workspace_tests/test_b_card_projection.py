@@ -25,8 +25,15 @@ class CardProjectionTests(unittest.TestCase):
                                       'source': 'https://example.invalid/synthetic'}]}
         projection = project(dossier)
         rows = [r for r in projection['cards'][0]['rows'] if r['group'] == 'Экспертный разбор когорты']
-        self.assertEqual([r['value'] for r in rows], ['Confirm target definition', None, 'Regional sample'])
-        self.assertEqual(rows[2]['links'], 'https://example.invalid/synthetic')
+        self.assertEqual(rows[0]['value'], 'Confirm target definition')
+        self.assertIsNone(rows[1]['value'])
+        draft = json.loads(rows[2]['value'])
+        self.assertEqual(draft['schema'], 'pharmaradar.commercial.target_definition_review.v1')
+        self.assertEqual(draft['territory'], 'RU')
+        self.assertTrue(all(value is None for value in draft['criteria'].values()))
+        self.assertFalse(any(draft['checks'].values()))
+        self.assertEqual(rows[3]['value'], 'Regional sample')
+        self.assertEqual(rows[3]['links'], 'https://example.invalid/synthetic')
         sheet = load_workbook(BytesIO(workbook(projection))).active
         exported = [dict(zip(COLS, cells)) for cells in sheet.values]
         self.assertEqual([(r['path'], r['value'], r['status']) for r in rows],

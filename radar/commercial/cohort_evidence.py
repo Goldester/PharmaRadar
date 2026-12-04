@@ -7,6 +7,8 @@ from datetime import date
 from hashlib import sha256
 import json
 from pathlib import Path
+import re
+from urllib.parse import urlsplit
 from .market_reference import concept, key
 
 SCHEMA = "pharmaradar.commercial.normalized_cohort_evidence.v1"
@@ -114,6 +116,119 @@ def dated_record(record, as_of):
         return date.fromisoformat(stamp) <= as_of
     except ValueError:
         return False
+
+
+
+DEFINITION_REVIEW_SCHEMA = "pharmaradar.commercial.target_definition_review.v1"
+DEFINITION_CHECKS = (
+    "source_checked", "identity_confirmed", "indication_match_confirmed",
+    "national_ru_scope_confirmed", "clinical_scope_confirmed", "criteria_source_defined",
+)
+
+
+def _review_text(record, name, *, maximum=4000):
+    value = record.get(name)
+    if not isinstance(value, str) or not value.strip() or len(value) > maximum:
+        raise ValueError("Required nonempty reviewed field: " + name)
+    return value.strip()
+
+
+def _review_date(value, name, today, *, allow_year=False):
+    if allow_year and re.fullmatch(r"\d{4}", value):
+        parsed = date(int(value), 1, 1)
+    else:
+        try:
+            parsed = date.fromisoformat(value)
+        except ValueError as exc:
+            raise ValueError(name + " must be YYYY-MM-DD" + (" or YYYY" if allow_year else "")) from exc
+        if parsed.isoformat() != value:
+            raise ValueError(name + " must be an ISO date")
+    if parsed > today:
+        raise ValueError(name + " cannot be in the future")
+    return value
+
+
+def prepare_definition_import(decision, *, resolved_names, indication, today=None):
+    """Prepare a human-attested target definition for the existing local cohort import.
+
+    This validates scope, provenance and explicit review decisions. It does not
+    fetch or independently certify the source document, establish RU registration,
+    or approve financial assumptions.
+    """
+    today = today or date.today()
+    if not isinstance(decision, dict) or decision.get("schema") != DEFINITION_REVIEW_SCHEMA:
+        raise ValueError("Expected a target-definition review packet")
+    if decision.get("test_fixture") is True:
+        raise ValueError("Synthetic fixtures cannot be imported")
+    inn = _review_text(decision, "inn", maximum=200)
+    allowed = {key(name) for name in resolved_names if isinstance(name, str) and key(name)}
+    if key(inn) not in allowed:
+        raise ValueError("Reviewed molecule must match the resolved identity terms")
+    selected_indication = _review_text(decision, "indication", maximum=400)
+    if concept(selected_indication) != concept(indication):
+        raise ValueError("Reviewed indication must match the selected dossier indication")
+    if decision.get("territory") != "RU":
+        raise ValueError("Target definition must explicitly cover RU")
+    period = _review_text(decision, "period", maximum=4)
+    if not re.fullmatch(r"\d{4}", period) or period != str(today.year):
+        raise ValueError("Target definition period must match the current calculation year")
+    population_id = _review_text(decision, "population_id", maximum=200)
+    metric = _review_text(decision, "metric", maximum=80)
+    unit = _review_text(decision, "unit", maximum=80)
+    if metric not in MEASURES or MEASURES[metric] != unit:
+        raise ValueError("Target demand metric and unit do not match")
+    if decision.get("clinical_scope") != "drug_specific_market_eligibility":
+        raise ValueError("Target definition must describe drug-specific clinical eligibility")
+    criteria = decision.get("criteria")
+    if not isinstance(criteria, dict) or set(criteria) != set(CRITERIA):
+        raise ValueError("All five drug-specific clinical criteria are required")
+    criteria = {name: _review_text(criteria, name) for name in CRITERIA}
+    for name, value in criteria.items():
+        if value.casefold() in {"unknown", "unresolved", "not known"}:
+            raise ValueError("Clinical criterion is unresolved: " + name)
+    source = decision.get("source")
+    if not isinstance(source, dict):
+        raise ValueError("Reviewed source URL and locator are required")
+    source_url = _review_text(source, "url", maximum=2000)
+    parsed = urlsplit(source_url)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
+        raise ValueError("Reviewed source must use an HTTPS URL without credentials")
+    source_locator = _review_text(source, "locator", maximum=1000)
+    source_date = _review_date(_review_text(decision, "source_date", maximum=10),
+                               "source_date", today, allow_year=True)
+    source_sha = source.get("sha256")
+    if source_sha not in (None, ""):
+        source_sha = str(source_sha).lower()
+        if not re.fullmatch(r"[a-f0-9]{64}", source_sha):
+            raise ValueError("Optional source SHA-256 must contain 64 hexadecimal characters")
+    method = _review_text(decision, "method")
+    reviewer = _review_text(decision, "reviewer", maximum=200)
+    reviewed_at = _review_date(_review_text(decision, "reviewed_at", maximum=10),
+                               "reviewed_at", today)
+    rationale = _review_text(decision, "rationale")
+    checks = decision.get("checks")
+    if not isinstance(checks, dict) or any(checks.get(name) is not True for name in DEFINITION_CHECKS):
+        raise ValueError("All source, identity, indication, RU and clinical-scope checks must be confirmed")
+    source_record = {"url": source_url, "locator": source_locator, "source_date": source_date}
+    if source_sha:
+        source_record["sha256"] = source_sha
+    record = dict(
+        kind="target_definition", inn=inn, indication=selected_indication,
+        territory="RU", period=period, population_id=population_id,
+        metric=metric, unit=unit, criteria=criteria,
+        clinical_scope="drug_specific_market_eligibility",
+        status="verified", source_date=source_date, method=method,
+        source=source_record,
+        review={"reviewer": reviewer, "reviewed_at": reviewed_at,
+                "rationale": rationale, "checks": {name: True for name in DEFINITION_CHECKS}},
+        usable_in_financial_model=False,
+    )
+    return dict(
+        schema=SCHEMA, records=[record], review_status="prepared_for_local_import",
+        target_definition_required=False, usable_in_financial_model=False,
+        warning=("Human-attested preliminary target definition. The source content is not independently "
+                 "certified; RU registration, numeric cohort counts and both financial approvals remain separate."),
+    )
 
 
 def assemble_chains(target, definition, records):

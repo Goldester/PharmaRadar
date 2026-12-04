@@ -498,6 +498,23 @@ def run(store, op, job):
         except (ValueError, KeyError, TypeError, OSError, SourceError) as exc:
             raise Problem("Схема терапии не подготовлена: " + str(exc)) from None
 
+    if is_review and op.operation == "cohort-definition-review":
+        from radar.commercial.cohort_evidence import prepare_definition_import
+        try:
+            packet = json.loads(op.payload) if isinstance(op.payload, str) else op.payload
+            if not op.indication or not op.query.strip():
+                raise ValueError("Explicit molecule and indication required")
+            hit = resolve(client, op.query.strip())
+            terms = hit.get("clinical_search_terms") or []
+            target = hit.get("russian_inn_candidate") or (terms[0] if terms else None)
+            if not target:
+                raise ValueError("Molecule identity unresolved; resolve the molecule before defining its cohort")
+            names = list(dict.fromkeys([*terms, target]))
+            job.progress("Проверка экспертного определения целевой популяции")
+            return prepare_definition_import(packet, resolved_names=names, indication=op.indication)
+        except (ValueError, KeyError, TypeError, OSError, SourceError) as exc:
+            raise Problem("Определение целевой когорты не подготовлено: " + str(exc)) from None
+
     if is_review and op.operation == "market-evidence-review":
         from radar.commercial.discovery import market_research
         from radar.commercial.numeric_evidence import prepare_import

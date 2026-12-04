@@ -61,11 +61,13 @@ function Draft({
   id,
   disabled,
   prepare,
+  prepareDefinition,
 }: {
   r: Obj
   id: string
   disabled: boolean
   prepare: (id: string, indication: string, nct: string) => void
+  prepareDefinition: (query: string, indication: string, payload: Obj) => void
 }) {
   const rows = array(r.indication_dossiers).map(object)
   const [index, set] = useState(0)
@@ -123,7 +125,7 @@ function Draft({
           В проверенных записях нет протокола, подходящего для досье. Проверь охват поиска и ошибки источников.
         </p>
       )}
-      {!row && <PreliminaryCard id={id} index={0} />}
+      {!row && <PreliminaryCard id={id} index={0} prepareDefinition={prepareDefinition} disabled={disabled} />}
       {row && (
         <div className="my-4">
           <label className="choose">
@@ -176,7 +178,7 @@ function Draft({
                   </p>
                   <Tree value={row.preliminary_potential} />
                 </Fold>
-                <PreliminaryCard id={id} index={index} />
+                <PreliminaryCard id={id} index={index} prepareDefinition={prepareDefinition} disabled={disabled} />
               </>
             )}
             <Evidence label="Все сведения по показанию" value={row} />
@@ -289,7 +291,9 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   const tab = Number(params().tab) || 0
   const draft = useJob("draft"),
     review = useJob("review"),
-    finance = useJob("finance")
+    finance = useJob("finance"),
+    cohortDefinitionReview = useJob("cohort-definition-review"),
+    cohortDefinitionImport = useJob("source:europe_pmc:cohort-definition-import")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [hashes, setHashes] = useState<Obj>()
@@ -316,6 +320,11 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     void run(async () => {
       const payload = await original(id)
       review.submit(indication + " · " + nct, { kind: "review", query: "", indication, nct, payload })
+    })
+  }
+  function prepareDefinition(query: string, indication: string, payload: Obj) {
+    cohortDefinitionReview.submit("Определение когорты · " + indication, {
+      kind: "review", query, indication, operation: "cohort-definition-review", payload,
     })
   }
   const open = (id: string) =>
@@ -439,12 +448,38 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
           </form>
           <Progress state={draft}>
             {(r, id) => <>
-              <Draft key={id} r={r} id={id} disabled={busy || review.busy} prepare={prepare}/>
+              <Draft key={id} r={r} id={id} disabled={busy || review.busy || cohortDefinitionReview.busy || cohortDefinitionImport.busy} prepare={prepare} prepareDefinition={prepareDefinition}/>
               {array(r.sources).some(x=>!!object(x).error) && <button className="btn my-3" disabled={busy} type="button"
                 onClick={()=>draft.submit(str(r.molecule), {kind:"commercial",query:object(r.identity_resolution).query,
                     indication:r.requested_indication,nct:r.requested_nct,live:true,operation:"retry-missing"})}>
                 Повторить неудавшиеся сетевые запросы</button>}
             </>}
+          </Progress>
+          <Progress state={cohortDefinitionReview}>
+            {(result, id) => (
+              <div className="actions my-3">
+                <button className="btn" onClick={() => open(id)} disabled={busy}>
+                  Открыть подготовленный JSON
+                </button>
+                <button className="btn primary" disabled={busy || cohortDefinitionImport.busy}
+                  onClick={() => cohortDefinitionImport.start(
+                    "Импорт определения целевой популяции",
+                    "source-import?source=europe_pmc&consent=true",
+                    new File([JSON.stringify(result)], "cohort-definition.json", {type:"application/json"}),
+                  )}>
+                  Импортировать в локальную библиотеку
+                </button>
+              </div>
+            )}
+          </Progress>
+          <Progress state={cohortDefinitionImport}>
+            {(result) => (
+              <div className="notice my-3">
+                <strong>Определение сохранено в локальную библиотеку.</strong>
+                <Evidence label="Квитанция локального импорта" value={result}/>
+                <p className="caption">Пересоберите досье, чтобы применить определение. Оно не подтверждает регистрацию показания и не является финансовым одобрением.</p>
+              </div>
+            )}
           </Progress>
           <Progress state={review}>
             {(_, id) => (

@@ -11,7 +11,8 @@ from pharmaradar import commerce, ingest
 from pharmaradar.jobs import Job
 from pharmaradar.packages import Store
 from pharmaradar.card_projection import project, workbook, DOSSIER
-from radar.commercial.cohort_evidence import CRITERIA, SCHEMA, normalize
+from radar.commercial.cohort_evidence import (CRITERIA, SCHEMA, normalize, DEFINITION_CHECKS,
+                                                DEFINITION_REVIEW_SCHEMA, prepare_definition_import)
 from radar.commercial.cohort_estimate import select_estimate
 from radar.commercial.numeric_evidence import extract_numbers, prepare_import
 from radar.commercial.preliminary_potential import build_potential
@@ -142,5 +143,71 @@ class CohortAssemblyTests(unittest.TestCase):
             prepare("Russia reported 40%.",field="clinical_filter",population_id="severity-subgroup",
                     denominator_population_id="disease-stock",numerator_population_id="severity-subgroup",
                     conditional_clinical_eligibility_confirmed=True,not_access_or_prescribing=False)
+
+
+    def test_expert_target_definition_review_imports_into_the_real_cohort_path(self):
+        row, records = fixture()
+        packet = dict(
+            schema=DEFINITION_REVIEW_SCHEMA, inn=records[0]["inn"], indication=row["indication"],
+            territory="RU", period=YEAR, population_id="eligible",
+            metric="eligible_prevalent_patients", unit="patients",
+            clinical_scope="drug_specific_market_eligibility", criteria=CRIT,
+            source={"url":"https://example.invalid/synthetic","locator":"Section 2, Table 1","sha256":"a"*64},
+            source_date=YEAR, method="Synthetic expert transcription",
+            reviewer="Synthetic reviewer", reviewed_at=TODAY.isoformat(),
+            rationale="Synthetic only; exact criteria checked against the cited source.",
+            checks={name:True for name in DEFINITION_CHECKS})
+        prepared = prepare_definition_import(packet, resolved_names=[records[0]["inn"]],
+                                             indication=row["indication"], today=TODAY)
+        definition = prepared["records"][0]
+        self.assertEqual(definition["kind"], "target_definition")
+        self.assertEqual(definition["status"], "verified")
+        self.assertEqual(definition["review"]["reviewer"], "Synthetic reviewer")
+        self.assertFalse(prepared["usable_in_financial_model"])
+        self.assertFalse(prepared["target_definition_required"])
+        with TemporaryDirectory() as tmp:
+            store = Store(Path(tmp))
+            for i, record in enumerate([definition, *records[1:]]):
+                path = Path(tmp)/f"reviewed-{i}.json"
+                path.write_text(json.dumps({"schema":SCHEMA,"records":[record]}), encoding="utf8")
+                ingest.upload(store, "europe_pmc", path, Job())
+            bundle = commerce.bundle(store, store.home/"cache")
+            self.assertEqual(len(bundle["import_receipts"]), 4)
+            value, audit = estimate(row, bundle["records"])
+            self.assertEqual(value["value"], 100)
+            self.assertTrue(any(x.get("kind")=="target_definition" and x.get("decision")=="accepted" for x in audit))
+
+    def test_target_definition_review_fails_closed_on_scope_or_provenance_gaps(self):
+        row, records = fixture()
+        base = dict(
+            schema=DEFINITION_REVIEW_SCHEMA, inn=records[0]["inn"], indication=row["indication"],
+            territory="RU", period=YEAR, population_id="eligible",
+            metric="eligible_prevalent_patients", unit="patients",
+            clinical_scope="drug_specific_market_eligibility", criteria=CRIT,
+            source={"url":"https://example.invalid/synthetic","locator":"Section 2"},
+            source_date=YEAR, method="Synthetic expert transcription",
+            reviewer="Synthetic reviewer", reviewed_at=TODAY.isoformat(),
+            rationale="Synthetic only", checks={name:True for name in DEFINITION_CHECKS})
+        mutations = (
+            lambda p: p["checks"].update(source_checked=False),
+            lambda p: p["criteria"].update(age="unknown"),
+            lambda p: p["source"].update(url="http://example.invalid/source"),
+            lambda p: p.update(indication="Different indication"),
+            lambda p: p.update(territory="US"),
+            lambda p: p.update(period=str(TODAY.year-1)),
+            lambda p: p.update(unit="patients_per_year"),
+            lambda p: p.update(source_date=str(TODAY.year+1)),
+            lambda p: p.update(reviewed_at=str(TODAY.year+1)+"-01-01"),
+            lambda p: p.update(inn="Different molecule"),
+            lambda p: p["source"].update(sha256="not-a-sha"),
+            lambda p: p.update(test_fixture=True),
+        )
+        for mutate in mutations:
+            with self.subTest(mutation=mutate):
+                packet = deepcopy(base)
+                mutate(packet)
+                with self.assertRaises(ValueError):
+                    prepare_definition_import(packet, resolved_names=[records[0]["inn"]],
+                                              indication=row["indication"], today=TODAY)
 
 if __name__=="__main__":unittest.main()

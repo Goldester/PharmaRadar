@@ -1,8 +1,10 @@
 """Read-only preliminary card projection; the same rows drive JSON and XLSX."""
+from datetime import date
 from io import BytesIO
 import json
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
+from radar.commercial.cohort_evidence import CRITERIA
 from radar.commercial.market_reference import concept
 
 SCHEMA = 'pharmaradar.commercial.indication_funnel.v1'
@@ -205,6 +207,25 @@ def project(dossier, ranking_context=None):
                      'reason': None if source else
                         'Укажите источник и место в документе для возраста, подтипа, тяжести, линии лечения и противопоказаний.'},
                     cp+'/criteria', {'scope': scope, 'source': source})
+                if not source:
+                    checks = (
+                        'source_checked', 'identity_confirmed', 'indication_match_confirmed',
+                        'national_ru_scope_confirmed', 'clinical_scope_confirmed', 'criteria_source_defined')
+                    draft = dict(
+                        schema='pharmaradar.commercial.target_definition_review.v1',
+                        inn=molecule, indication=indication, territory='RU',
+                        period=str(date.today().year),
+                        population_id=None, metric='eligible_prevalent_patients', unit='patients',
+                        clinical_scope='drug_specific_market_eligibility',
+                        criteria={name: None for name in CRITERIA},
+                        source={'url': None, 'locator': None},
+                        source_date=None, method=None, reviewer=None,
+                        reviewed_at=None, rationale=None,
+                        checks={name: False for name in checks})
+                    add(review_group, 'Черновик определения целевой популяции',
+                        {'value': draft, 'status': 'needs_manual_review',
+                         'reason': 'Заполните источник, пять клинических критериев и все экспертные подтверждения; система не выводит их из протокола.'},
+                        cp+'/target_definition_draft', {'scope': scope})
                 for index, assessment in enumerate(arr(cohort.get('candidate_assessment'))):
                     assessment = obj(assessment)
                     if assessment.get('decision') == 'rejected':
