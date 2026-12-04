@@ -192,6 +192,25 @@ def project(dossier, ranking_context=None):
             # Display independently reviewed population paths as their own
             # evidence table; they remain preliminary and never finance inputs.
             cp=fp+'/cohort_estimate'
+            if cohort.get('first_missing'):
+                review_group = 'Экспертный разбор когорты'
+                scope = obj(cohort.get('scope'))
+                add(review_group, 'Что требуется для расчёта',
+                    {'value': cohort['first_missing'], 'status': 'needs_manual_review'},
+                    cp+'/first_missing', scope)
+                source = cohort.get('criteria_source')
+                add(review_group, 'Критерии целевой популяции',
+                    {'value': cohort.get('criteria') if source else None,
+                     'status': 'reviewed_preliminary' if source else 'missing_in_source',
+                     'reason': None if source else
+                        'Укажите источник и место в документе для возраста, подтипа, тяжести, линии лечения и противопоказаний.'},
+                    cp+'/criteria', {'scope': scope, 'source': source})
+                for index, assessment in enumerate(arr(cohort.get('candidate_assessment'))):
+                    assessment = obj(assessment)
+                    if assessment.get('decision') == 'rejected':
+                        add(review_group, 'Причина отклонения наблюдения',
+                            {'value': assessment.get('reason'), 'status': 'rejected'},
+                            cp+'/candidate_assessment/'+str(index), assessment)
             assembled=[a for a in arr(cohort.get('candidate_assessment')) if obj(a).get('kind')=='assembled_chain']
             if assembled:
                 for j,audit in enumerate(arr(cohort.get('candidate_assessment'))):
