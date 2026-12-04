@@ -57,7 +57,7 @@ def diagnostic_card(dossier, ranking_context=None):
         meta=context or {}
         dates,links=metadata(meta)
         out.append(dict(zip(COLS,(None,None,group,field,compact(value),None,status,dates,links,
-                                  reason or ('Значение не установлено' if value is None else ''),path,compact(meta)))))
+                                  compact(reason or ('Значение не установлено' if value is None else '')),path,compact(meta)))))
     add('Диагностика','Исходный запрос',identity.get('query') or molecule,identity.get('status') or 'unknown','/identity_resolution/query')
     add('Диагностика','Первый блокер','identity' if unresolved else 'registry/indication','needs_review','/status',
         {'dossier_status':dossier.get('status')},'Уточнить идентичность' if unresolved else 'Не найден подходящий протокол в проверенном охвате. Это не означает отсутствие зарегистрированного показания.')
