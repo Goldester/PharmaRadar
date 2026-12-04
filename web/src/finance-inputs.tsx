@@ -57,7 +57,7 @@ function EvidenceField({label,value,change,scenarioOnly=false,min=0,max,step="an
   const edit=(key:string,v:unknown)=>change({...ev,status,value:ev.value??null,[key]:v})
   return <div className="line my-2" aria-label={label}>
     <strong>{label}</strong>
-    <Choice label={label+" · статус"} value={status} options={scenarioOnly?statuses.slice(0,2):statuses} change={v=>{
+    <Choice label={label+" · статус"} value={status} options={scenarioOnly?[statuses[1]]:statuses} change={v=>{
       if(!v)return
       // Preserve only provenance relevant to the new status. Never create a value.
       const next:Obj={...ev,status:v,value:v==="missing"?null:ev.value??null}
@@ -72,6 +72,33 @@ function EvidenceField({label,value,change,scenarioOnly=false,min=0,max,step="an
           <TextField label={label+" · метод"} value={ev.method} change={v=>edit("method",v)}/>
           <TextField label={label+" · дата источника"} value={ev.source_date} change={v=>edit("source_date",v)}/></>}</>}
   </div>
+}
+const literatureParameter:Record<string,string>={existing_eligible:"prevalence",new_eligible_annual:"annual_incidence",access_fraction:"treatment_access",duration_months:"treatment_duration"}
+const reviewText:Option[]=[["reviewer","Эксперт источника"],["reviewed_at","Дата проверки"],["population","Популяция"],["geography","География (ISO alpha-2 / WORLD)"],["period","Период"],["denominator","Знаменатель"],["unit","Единица источника"],["method","Метод оценки"],["source_locator","Локатор в источнике"],["metric_definition","Определение показателя"],["cohort_evidence","Подтверждение когорты"],["geography_evidence","Подтверждение географии"],["denominator_evidence","Подтверждение знаменателя"],["period_evidence","Подтверждение периода"]]
+function SourceReview({field,label,value,candidates,change}:{field:string;label:string;value:unknown;candidates:Obj[];change:(v:Obj)=>void}){
+  const r=record(value), matching=candidates.filter(x=>x.parameter===literatureParameter[field]&&x.status==="candidate"&&x.usable_in_model===false&&string(x.id))
+  const selected=matching.find(x=>x.id===r.candidate_id)
+  const checks:Option[]=[["source_checked","Источник проверен"],["cohort_match","Соответствие целевой когорте подтверждено"],...(["existing_eligible","new_eligible_annual"].includes(field)?[["direct_eligible_count","Прямое число подходящих пациентов"] as Option]:[]),...(field==="new_eligible_annual"?[["annual_period","Годовой поток подтверждён"] as Option]:[])]
+  const edit=(key:string,v:unknown)=>change({...r,[key]:v})
+  return <details open><summary>{label} · проверка публикации</summary>
+    <Choice label={label+" · кандидат источника"} value={r.candidate_id} options={matching.map(x=>[string(x.id),string(x.raw_value)+" · "+string(x.id)])} change={v=>edit("candidate_id",v)}/>
+    {selected&&<div className="notice"><div>{string(selected.raw_value)}</div><p>{string(selected.quote)}</p><p>{string(selected.url)}</p></div>}
+    <p className="caption">Число из публикации определяет сервер после проверки всех признаков; ручное числовое значение здесь не вводится.</p>
+    {reviewText.map(([key,title])=><TextField key={key} label={label+" · "+title} value={r[key]} kind={key==="reviewed_at"?"date":"text"} change={v=>edit(key,v)}/>)}
+    {string(r.geography).toUpperCase()!=="RU"&&<TextField label={label+" · основание переноса на РФ"} value={r.transfer_rationale} change={v=>edit("transfer_rationale",v)}/>}
+    {checks.map(([key,title])=><label key={key} className="row my-2"><input type="checkbox" checked={r[key]===true} onChange={e=>edit(key,e.target.checked)}/>{title}</label>)}
+  </details>
+}
+function validateReview(field:string,value:unknown){
+  const r=record(value)
+  if(!string(r.candidate_id)||reviewText.some(([key])=>!string(r[key]).trim())||r.source_checked!==true||r.cohort_match!==true)throw Error(field+": завершите проверку публикации или удалите решение.")
+  const geo=string(r.geography).toUpperCase()
+  if(!/^(?:[A-Z]{2}|WORLD)$/.test(geo)||! /^\d{4}-\d{2}-\d{2}$/.test(string(r.reviewed_at)))throw Error(field+": проверьте географию и дату.")
+  if(geo!=="RU"&&!string(r.transfer_rationale).trim())throw Error(field+": требуется основание переноса.")
+  const units:Record<string,string>={existing_eligible:"persons",new_eligible_annual:"persons/year",access_fraction:"fraction",duration_months:"months"}
+  if(r.unit!==units[field])throw Error(field+": требуется единица "+units[field])
+  if(["existing_eligible","new_eligible_annual"].includes(field)&&(geo!=="RU"||r.direct_eligible_count!==true))throw Error(field+": требуется прямой российский счёт подходящей когорты.")
+  if(field==="new_eligible_annual"&&r.annual_period!==true)throw Error(field+": не подтверждён годовой поток.")
 }
 function validateEvidence(value:unknown,label:string){
   const e=record(value)
@@ -109,7 +136,9 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
   const ev=(path:Path,label:string,max?:number,min=0,step="any")=><EvidenceField label={label} value={at(path)} change={v=>change(path,v)} max={max} min={min} step={step}/>
   const kind=string(at([...d,"kind"])), model=record(at(m)), inputs=record(at(p)), reviews=record(at([...d,"reviews"])), assumptions=record(at([...d,"assumptions"]))
   const events=list(model.events).map(record), flows=list(model.cash_flows).map(record)
+  // RC3 build_dossier currently requires every supplied input to be an evidence-object, not a profile array.
   const profiles=["access_fraction_by_year","share_fraction_by_year"]
+  const candidates=list(get(draft,["candidate","discovery","evidence_candidates"])).map(record)
   const special:Option[]=kind==="acute"?[["eligible_episodes_annual","Подходящие эпизоды в год"]]:kind==="prevention"?[["eligible_due_annual","Подходящие курсы в год"]]:population
   const fields:Option[]=[["base_year","Первый полный год лечения"],["horizon_years","Горизонт прогноза, лет"],...special,...common,...(["chronic","staged"].includes(kind)?longitudinal:[])]
   const eventOptions=events.filter(x=>string(x.id)).map(x=>[string(x.id),string(x.id)] as Option)
@@ -119,11 +148,16 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
       // Validate edited evidence records only. The authoritative finance engine
       // checks the complete contract including all source reviews and both gates.
       for(const [key,value] of Object.entries(inputs)){
-        if(profiles.includes(key)){for(const [n,item] of list(value).entries())validateEvidence(item,key+"["+n+"]")}
-        else validateEvidence(value,key)
+        if(profiles.includes(key))throw Error(key+": профиль пока не поддерживается входным контрактом RC3; удали его или используй исходный JSON после согласования бэкенда.")
+        validateEvidence(value,key)
+        const e=record(value);if(e.status!=="missing"){
+          const n=e.value as number
+          if(n<0||key.includes("fraction")&&n>1||key==="base_year"&&(!Number.isInteger(n)||n<1900||n>2200)||key==="horizon_years"&&(!Number.isInteger(n)||n<1||n>30)||key==="duration_months"&&(!Number.isInteger(n)||n<1)||key==="units_per_month"&&n<=0)throw Error(key+": значение вне допустимого диапазона.")
+        }
         if(key in reviews||key in assumptions)throw Error(key+": значение дублирует решение по источнику или сценарий.")
       }
-      for(const [key,value] of Object.entries(assumptions))validateEvidence(value,key)
+      for(const [key,value] of Object.entries(assumptions)){validateEvidence(value,key);if(record(value).status!=="scenario")throw Error(key+": допущение должно иметь статус scenario.")}
+      for(const [key,value] of Object.entries(reviews))validateReview(key,value)
       for(const owner of owners.map(([x])=>x))validateEvidence(at([...m,"discount_rate",owner]),"Дисконтирование "+owner)
       for(const [n,row] of events.entries())validateEvidence(row.conditional_probability,"Событие "+(n+1))
       for(const [n,row] of flows.entries())validateEvidence(row.amount,"Денежный поток "+(n+1))
@@ -147,17 +181,13 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
           const max=fraction?1:key==="base_year"?2200:key==="horizon_years"?30:undefined
           const min=key==="base_year"?1900:["horizon_years","duration_months"].includes(key)?1:0
           const step=["base_year","horizon_years","duration_months"].includes(key)?"1":"any"
-          if(key in reviews)return <div key={key} className="line"><strong>{label}</strong><p>Выбран источник: {string(record(reviews[key]).candidate_id)}. Сохранённое решение не изменяется автоматически.</p><button type="button" className="btn" onClick={()=>{if(confirm("Удалить решение по источнику?"))change([...d,"reviews",key],undefined)}}>Удалить решение по источнику</button></div>
+          if(key in reviews)return <div key={key} className="line"><SourceReview field={key} label={label} value={reviews[key]} candidates={candidates} change={v=>change([...d,"reviews",key],v)}/><button type="button" className="btn" onClick={()=>{if(confirm("Удалить решение по источнику?"))change([...d,"reviews",key],undefined)}}>Удалить решение по источнику</button></div>
           if(key in assumptions)return <div key={key}><EvidenceField label={label+" · допущение"} value={assumptions[key]} scenarioOnly max={max} min={min} step={step} change={v=>change([...d,"assumptions",key],v)}/><button type="button" className="btn" onClick={()=>change([...d,"assumptions",key],undefined)}>Удалить допущение {label}</button></div>
-          return <div key={key}>{ev(path,label,max,min,step)}{key in inputs&&<button type="button" className="btn" onClick={()=>change(path,undefined)}>Убрать вход {label}</button>}</div>
+          return <div key={key}>{ev(path,label,max,min,step)}{!(key in inputs)&&literatureParameter[key]&&candidates.some(x=>x.parameter===literatureParameter[key]&&x.status==="candidate"&&x.usable_in_model===false)&&<button type="button" className="btn" onClick={()=>change([...d,"reviews",key],{})}>Проверить публикацию · {label}</button>}{key in inputs&&<button type="button" className="btn" onClick={()=>change(path,undefined)}>Убрать вход {label}</button>}</div>
         })}
         {Object.keys(inputs).filter(k=>!fields.some(([x])=>x===k)&&!profiles.includes(k)).map(k=><p key={k} className="notice warn">В пакете есть вход другого типа: {k}. <button type="button" className="btn" onClick={()=>change([...p,k],undefined)}>Удалить</button></p>)}
-        {profiles.map(key=><details key={key}><summary>{key==="access_fraction_by_year"?"Доступ по годам":"Доля назначений по годам"}</summary>
-          <p className="caption">Индексы 0…горизонт. Профиль заменяет скаляр в расчёте; проверь длину.</p>
-          {list(inputs[key]).map((item,n)=><EvidenceField key={n} label={key+" · год "+n} value={item} max={1} change={v=>change([...p,key,n],v)}/>)}
-          <button type="button" className="btn" disabled={list(inputs[key]).length>=31} onClick={()=>change([...p,key],[...list(inputs[key]),{...pending}])}>Добавить год {key}</button>
-          {key in inputs&&<button type="button" className="btn" onClick={()=>change([...p,key],undefined)}>Удалить профиль {key}</button>}
-        </details>)}
+        <p className="caption">Профили доступа и доли по годам пока не принимаются входным контрактом RC3. Используй скалярные доли.</p>
+        {profiles.filter(key=>key in inputs).map(key=><p className="notice warn" key={key}>В пакете есть неподдерживаемый профиль {key}. <button type="button" className="btn" onClick={()=>change([...p,key],undefined)}>Удалить профиль {key}</button></p>)}
       </details>
       <details><summary>Единицы, валюта и горизонт денежных потоков</summary>
         {txt([...i,"currency"],"Валюта прогноза (ISO, например RUB)")}
