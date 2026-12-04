@@ -327,7 +327,9 @@ def clinical_role(section,statement):
         if re.search(pattern,s,re.I): roles.append(role)
     return dict(explicit_role_mentions=roles,role_verified=False)
 
-def extract_pages(pages,doc,lex,receipt):
+def extract_pages(pages,doc,lex,receipt,*,name_index=None):
+    if name_index is not None:
+        receipt["directive_name_reference"]=name_index.receipt
     blocks=treatment_pages(pages)
     text_parts=[]; offsets=[]; locations=[]; pos=0
     for n,lines in blocks:
@@ -408,13 +410,13 @@ def extract_pages(pages,doc,lex,receipt):
                          timing=dict(status="needs_manual_review" if candidate else "already_recommended_in_edition",edition=doc["edition"],exact_date=None,precision=None,interval=None,evidence_doc_ids=[doc["id"]]),
                          registration=None,actual_use=None,grls_name_reference=receipt["grls"]))
         if grade_section==section and p2-p1<=2:
-            rows[-1]["directive_scope"]=assess_scope(statement,section,doc,receipt,rows[-1]["locator"])
+            rows[-1]["directive_scope"]=assess_scope(statement,section,doc,receipt,rows[-1]["locator"],name_index=name_index)
     from radar.ru_class_directives import extract_rows as class_rows
     # Reuse the same validated chapter and source locator, even with empty GRLS.
     def block_key(r):
         return (r["locator"]["statement_sha256"],r["section"],r["locator"]["pdf_page"])
     by_hash={block_key(r):i for i,r in enumerate(rows)}
-    classes=class_rows(blocks,doc,receipt,cohort_fields)
+    classes=class_rows(blocks,doc,receipt,cohort_fields,name_index=name_index)
     stats["class_blocks"]=len(classes)
     stats["class_directives"]=sum(r["evidence_status"]=="machine_extracted_class" for r in classes)
     for r in classes:
