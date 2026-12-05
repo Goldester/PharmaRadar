@@ -207,6 +207,10 @@ def _label_token(value):
 
 
 def _display_text(value):
+    value = value.replace(
+        "manufacturing_partner cash-flow schedule",
+        "график денежных потоков производителя / партнёра",
+    ).replace("cash-flow schedule", "график денежных потоков")
     if value in TOKEN_LABELS or value.startswith("pharmaradar.") or re.fullmatch(r"[a-z][a-z0-9_]*", value):
         return _label_token(value)
     if (re.search(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", value) or
