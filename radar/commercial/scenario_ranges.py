@@ -194,14 +194,34 @@ def _compatible(record, target, tier, field):
         if territory and _key(territory) not in {"ru", "russia", "россия"}:
             if not record.get("normalized_to_target_territory"):
                 return False
-        if field == "manufacturer_net_rub_per_pack" and not record.get("same_presentation"):
+        if field == "manufacturer_net_rub_per_pack" and not record.get("normalized_to_target_unit"):
+            return False
+        if field == "eligible_patients" and marker != "same_population":
             return False
         if field == "share_fraction" and marker not in ("same_class", "same_population", "comparable"):
             return False
+        if "." in field:
+            route = field.split(".", 1)[0]
+            analogue_route = candidate_scope.get("route") or record.get("route")
+            if analogue_route != route:
+                return False
+            currency = candidate_scope.get("currency") or record.get("currency")
+            if currency and currency != "RUB" and not record.get("normalized_to_target_currency"):
+                return False
         return True
 
     if tier == "benchmark":
-        return marker in ("broad", "industry", "wide_industry") and field in BROAD_BENCHMARK_FIELDS
+        if marker not in ("broad", "industry", "wide_industry") or field not in BROAD_BENCHMARK_FIELDS:
+            return False
+        if "." in field:
+            route = field.split(".", 1)[0]
+            candidate_scope = _mapping(record.get("scope"))
+            if (candidate_scope.get("route") or record.get("route")) != route:
+                return False
+            currency = candidate_scope.get("currency") or record.get("currency")
+            if currency and currency != "RUB" and not record.get("normalized_to_target_currency"):
+                return False
+        return True
     if tier == "stress":
         return True
     return False
@@ -336,7 +356,7 @@ def _missing(field, reason):
 def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stress_inputs):
     unit = FIELD_UNITS[field]
     if field in COHORT_FIELDS and not _protocol_verified(target):
-        return _missing(field, "Do not create eligible Russian patients until the selected trial criteria and target cohort are verified.")
+        return _missing(field, "Selected trial protocol applicability and target cohort are not verified; do not create eligible Russian patients.")
 
     tiers = (
         ("direct", direct_inputs.get(field)),
