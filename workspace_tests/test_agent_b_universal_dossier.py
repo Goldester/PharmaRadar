@@ -1,0 +1,257 @@
+import tempfile
+import unittest
+from datetime import date
+from pathlib import Path
+from types import SimpleNamespace
+
+from pharmaradar.therapy import (
+    _guideline_mention_fact,
+    _market_availability_fact,
+    _registration_fact,
+)
+from radar.commercial.cohort_evidence import (
+    _load_cache_bundle,
+    assess_protocol_applicability,
+    import_demo_profile,
+)
+from radar.commercial.cohort_estimate import build_cohort_estimate
+from radar.commercial.identity_resolution import resolve_molecule, resolve_trial_identifier
+from radar.commercial.preliminary_potential import build_revenue_contract
+from radar.therapy_map import resolve as resolve_disease, timing as therapy_timing
+
+
+def _source(locator):
+    return {"url": "https://example.org/evidence", "locator": locator,
+            "source_date": "2026-01-01", "sha256": "synthetic-test-receipt"}
+
+
+def _cohort(value=800):
+    scope = {
+        "indication": "atopic dermatitis", "anchor_nct": "NCT01859988",
+        "territory": "RU", "period": "2026", "as_of": "2026-12-05",
+        "population_id": "dupilumab_ad_eligible", "inn_terms": ["dupilumab"],
+    }
+    estimate = {
+        "value": value, "low": value, "high": value, "unit": "patients",
+        "status": "estimate", "method": "denominator_times_conditional_fractions",
+        "formula": "10,000 × 0.8 × 0.4 × 0.25",
+        "steps": [{"source": _source("denominator"), "source_date": "2026-01-01"}],
+    }
+    return {"scope": scope, "eligible_estimate": estimate,
+            "eligible_patients": {"value": value, "status": "estimate"}, "first_missing": None}
+
+
+def _funnel():
+    reference_scope = {
+        "inn": "dupilumab", "indication": "atopic dermatitis", "territory": "RU",
+        "related_dossier_anchor_nct": "NCT01859988",
+        "presentation": "300 mg/2 syringes", "price_registry_id": "RU-123",
+    }
+    pack = {"value": 13, "status": "estimate", "source": _source("regimen"),
+            "method": "52-week dosage units divided by pack size.",
+            "assumption": "Reference maintenance only; no loading, interruptions, wastage or population assignment.",
+            "applicability": "reference_regimen_only", "reference_scope": reference_scope}
+    return {"actual": {"inputs": {"packs_per_treated_patient_year": pack},
+                       "reference_scope": reference_scope},
+            "scoped_market_funnel": {"basis": "52_week_equivalents", "inputs": {}}}
+
+
+def _anchor():
+    return {"inn": "dupilumab", "role": "target", "presentation": "300 mg/2 syringes",
+            "registry_id": "RU-123", "value_rub": "10000", "source": _source("registered ceiling"),
+            "source_date": "2026-01-01", "method": "Exact target presentation ceiling, ex VAT."}
+
+
+def _trial_client(nct, intervention, conditions, eligibility):
+    protocol = {
+        "identificationModule": {"nctId": nct, "briefTitle": nct + " control"},
+        "statusModule": {"overallStatus": "RECRUITING"},
+        "designModule": {"studyType": "INTERVENTIONAL"},
+        "armsInterventionsModule": {"interventions": [
+            {"type": "DRUG", "name": intervention},
+            {"type": "DRUG", "name": "Placebo"},
+        ]},
+        "conditionsModule": {"conditions": conditions},
+        "eligibilityModule": {"eligibilityCriteria": eligibility, "minimumAge": "18 Years",
+                              "maximumAge": None, "sex": "ALL"},
+    }
+
+    class Client:
+        def get(self, url):
+            return SimpleNamespace(
+                payload={"protocolSection": protocol},
+                reference=lambda: {"url": "https://clinicaltrials.gov/study/" + nct,
+                                   "source_date": "2026-06-03"},
+            )
+    return Client()
+
+
+class AgentBUniversalDossierTests(unittest.TestCase):
+    def test_direct_nct_controls_retain_drug_and_indication(self):
+        cases = [
+            ("NCT05929066", "Retatrutide", ["Obesity"], "TRIUMPH-1"),
+            ("NCT01859988", "Dupilumab", ["Atopic dermatitis"], "atopic dermatitis"),
+            ("NCT04349072", "Mavacamten", ["Obstructive hypertrophic cardiomyopathy"], "HCM"),
+        ]
+        for nct, drug, conditions, label in cases:
+            with self.subTest(nct=nct):
+                result = resolve_trial_identifier(
+                    _trial_client(nct, drug, conditions, "Adults meeting protocol eligibility. Exclusion Criteria: protocol exclusions."),
+                    nct,
+                )
+                self.assertEqual(result["status"], "unique_source_candidate")
+                self.assertEqual(result["clinical_search_terms"], [drug])
+                self.assertEqual(result["registry"]["nct"], nct)
+                self.assertEqual(result["registry"]["conditions"], conditions)
+
+    def test_trial_intervention_ambiguity_is_not_collapsed(self):
+        protocol = {
+            "identificationModule": {"nctId": "NCT00000001", "briefTitle": "Ambiguous"},
+            "statusModule": {"overallStatus": "RECRUITING"},
+            "designModule": {"studyType": "INTERVENTIONAL"},
+            "armsInterventionsModule": {"interventions": [
+                {"type": "DRUG", "name": "Drug A"}, {"type": "DRUG", "name": "Drug B"}]},
+            "conditionsModule": {"conditions": ["Disease X"]},
+            "eligibilityModule": {"eligibilityCriteria": "Adults", "minimumAge": "18 Years",
+                                  "maximumAge": None, "sex": "ALL"},
+        }
+        client = SimpleNamespace(get=lambda url: SimpleNamespace(
+            payload={"protocolSection": protocol}, reference=lambda: {"url": "https://clinicaltrials.gov/study/NCT00000001"}))
+        result = resolve_trial_identifier(client, "NCT00000001")
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(len(result["identity_choices"]), 2)
+        self.assertEqual(result["clinical_search_terms"], [])
+
+    def test_unmapped_research_code_is_preserved_for_registry_search(self):
+        class EmptyRegistrySearch:
+            def get(self, url):
+                return SimpleNamespace(payload={"molecules": [], "page_meta": {"total_count": 0}},
+                                       reference=lambda: {"url": url})
+        result = resolve_molecule(
+            EmptyRegistrySearch(), "LY3437943",
+            grls_loader=lambda query, identity_lookup=False: {"products": []},
+            crosswalk_path=None,
+        )
+        self.assertEqual(result["status"], "literal_registry_search_only")
+        self.assertEqual(result["clinical_search_terms"], ["LY3437943"])
+
+    def test_protocol_applicability_verified_and_partial(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Atopic dermatitis",
+            "severity": "Moderate-to-severe disease",
+            "treatment_line": "Inadequate response to topical therapy",
+            "contraindications": "No relevant contraindication to the illustrative regimen",
+        }
+        verified = assess_protocol_applicability(
+            {"cohort_criteria": criteria, "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"}},
+            {"criteria": criteria}, "atopic dermatitis",
+        )
+        self.assertEqual(verified["status"], "verified")
+        partial = assess_protocol_applicability(
+            {"age_min": "18 Years", "conditions": ["Atopic dermatitis"],
+             "eligibility": "Adults with atopic dermatitis. Exclusion Criteria: protocol exclusions."},
+            {"criteria": criteria}, "atopic dermatitis",
+        )
+        self.assertEqual(partial["status"], "partial")
+        self.assertIn("severity", partial["missing_criteria"])
+
+    def test_demo_records_are_isolated_and_protocol_partial_blocks_cohort(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            demo_home, live_home = root / "pharmaradar-demo", root / "pharmaradar-live"
+            import_demo_profile(demo_home, live_home=live_home)
+            visible = _load_cache_bundle(demo_home / "cache", allow_demo_records=True)
+            production = _load_cache_bundle(demo_home / "cache")
+            self.assertGreater(len(visible["records"]), 0)
+            self.assertEqual(production["records"], [])
+            row = {
+                "indication": "atopic dermatitis", "anchor_nct": "NCT01859988",
+                "discovery": {"cohort": {
+                    "age_min": "18 Years", "conditions": ["Atopic dermatitis"],
+                    "eligibility": "Adults with atopic dermatitis. Exclusion Criteria: protocol exclusions.",
+                    "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
+                }},
+            }
+            result = build_cohort_estimate(
+                {"indication": "atopic dermatitis", "territory": "RU", "period": "2026"},
+                ["dupilumab"], [], [], {"published_scenarios": []},
+                {"actual": {"inputs": {"packs_per_treated_patient_year": {}}}},
+                row=row, bundle={"records": visible["records"]}, as_of=date(2026, 12, 5),
+            )
+            self.assertEqual(result["status"], "protocol_applicability_unverified")
+            self.assertIsNone(result["eligible_estimate"])
+            self.assertEqual(result["protocol_unverified_candidate"]["value"], 800)
+            with self.assertRaises(ValueError):
+                import_demo_profile(live_home, live_home=live_home)
+
+    def test_protocol_applicability_is_first_missing_link_and_blocks_revenue(self):
+        co = _cohort()
+        co["protocol_applicability"] = {
+            "status": "partial", "matched_criteria": ["age", "subtype"],
+            "missing_criteria": ["severity", "treatment_line", "contraindications"],
+            "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
+            "method": "Conservative protocol criteria comparison.",
+            "reason": "Protocol criteria are only partially mapped.",
+        }
+        co["protocol_unverified_candidate"] = {
+            "value": 800, "unit": "patients", "status": "benchmark",
+            "source": [_source("cohort")], "method": "Candidate count only.",
+        }
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["value"], 800)
+        self.assertTrue(all(x["manufacturer_revenue"]["value"] is None for x in result["revenue_scenarios"]))
+
+    def test_therapy_timing_and_icd_codes_are_separate(self):
+        row = {"doc_id": "ru-ad-2024", "polarity": "positive", "inns": ["dupilumab"],
+               "explicit_inclusion": {"date": "2021-08", "precision": "month",
+                                      "source_url": "https://example.org/history", "section": "2.3"}}
+        doc = {"id": "ru-ad-2024", "edition": "2024", "country": "RU",
+               "disease": "atopic dermatitis", "series": "ad-guideline"}
+        result = therapy_timing(row, {doc["id"]: doc}, [row])
+        self.assertEqual(result["edition_date"], "2024")
+        self.assertEqual(result["first_documented_inclusion_date"], "2021-08")
+        self.assertEqual(result["first_documented_inclusion_precision"], "month")
+        index = {"diseases": [
+            {"id": "ad", "name_en": "Atopic dermatitis", "name_ru": "Атопический дерматит", "codes": ["L20"], "aliases": []},
+            {"id": "epilepsy", "name_en": "Epilepsy", "name_ru": "Эпилепсия", "codes": ["G40"], "aliases": []},
+        ], "ambiguities": {}}
+        self.assertEqual(resolve_disease("L20", index)["selected"]["id"], "ad")
+        self.assertEqual(resolve_disease("G40", index)["selected"]["id"], "epilepsy")
+
+    def test_guideline_registration_and_market_availability_are_distinct(self):
+        page = {"country": "RU", "documents": [{"id": "guideline", "url": "https://example.org/guideline",
+                                                 "edition": "2024"}]}
+        mention = _guideline_mention_fact("recommendations", {
+            "doc_id": "guideline", "polarity": "positive", "review_status": "reviewed",
+            "source_url": "https://example.org/guideline",
+        }, page)
+        label_only = _guideline_mention_fact("therapy_evidence", {
+            "doc_id": "label", "polarity": "positive", "kind": "regulatory_label_indication",
+        }, page)
+        self.assertEqual(mention["status"], "verified")
+        self.assertEqual(label_only["status"], "missing")
+        snapshot = {
+            "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
+            "receipt": "receipt-1", "sha256": "abc", "as_of": "2026-01-01",
+            "products": [{"registration": "LP-001", "product": "Example", "status": "Active"}],
+            "status_products": [],
+        }
+        registration = _registration_fact(None, "RU", "dupilumab", page,
+                                          grls_lookup=lambda name: snapshot)
+        self.assertEqual(registration["status"], "verified")
+        self.assertEqual(registration["value"], "registered_active")
+        availability, signals = _market_availability_fact("RU", "dupilumab", [{
+            "url": "https://example.org/price", "receipt": "price-1",
+            "details": {"inn": "dupilumab", "ceiling_rub_ex_vat": 12000,
+                        "effective_raw": "2026-01-01"},
+        }])
+        self.assertEqual(availability["status"], "missing")
+        self.assertEqual(signals[0]["status"], "benchmark")
+        self.assertEqual(signals[0]["value"], 12000)
+
+
+if __name__ == "__main__":
+    unittest.main()
