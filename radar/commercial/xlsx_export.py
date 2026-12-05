@@ -12,6 +12,7 @@ from openpyxl.utils import get_column_letter
 SCENARIO_SCHEMA = "pharmaradar.commercial.scenarios.v1"
 ROUTE_SCHEMA = "pharmaradar.commercial.route_comparison.v1"
 MAX_ROWS = 20000
+ALT_ROW_FILL = PatternFill("solid", fgColor="F2F8FC")
 ROUTE_NAMES = {
     "development": "Разработка",
     "licensing": "Лицензирование",
@@ -349,6 +350,15 @@ def _fit_columns(ws, min_col=1, max_col=None, min_row=1, max_row=None):
         ws.column_dimensions[get_column_letter(column)].width = width
 
 
+def _stripe_rows(ws, start_row=2, end_row=None, min_col=1, max_col=None):
+    """Apply a very light blue fill to every other data row, never to headers."""
+    end_row = ws.max_row if end_row is None else end_row
+    max_col = ws.max_column if max_col is None else max_col
+    for row_index in range(start_row, end_row + 1, 2):
+        for column in range(min_col, max_col + 1):
+            ws.cell(row_index, column).fill = ALT_ROW_FILL
+
+
 def _sheet(book, title, headers, rows):
     ws = book.create_sheet(title)
     ws.append(headers)
@@ -364,6 +374,7 @@ def _sheet(book, title, headers, rows):
     for row in ws.iter_rows(min_row=2):
         for cell in row:
             cell.alignment = Alignment(vertical="top", wrap_text=True)
+    _stripe_rows(ws)
     return ws
 
 
@@ -1010,11 +1021,12 @@ def render(result):
             chart.add_data(Reference(summary, min_col=5, min_row=start + 1, max_row=numeric_end),
                            titles_from_data=True)
             chart.set_categories(Reference(summary, min_col=11, min_row=start + 2, max_row=numeric_end))
-            summary.add_chart(chart, "L2")
+            summary.add_chart(chart, "C2")
         # The revenue table is appended after _sheet() has sized the summary's
         # original two columns. Fit its own columns and attach AutoFilter to its
         # actual header row rather than the worksheet's first summary row.
         _fit_columns(summary, min_col=3, max_col=11, min_row=start + 1, max_row=summary.max_row)
+        _stripe_rows(summary, start_row=start + 2, end_row=summary.max_row, min_col=1, max_col=11)
         summary.auto_filter.ref = f"A{start + 1}:K{summary.max_row}"
     if result.get("schema") == ROUTE_SCHEMA:
         currency = (result.get("basis") or {}).get("currency")
