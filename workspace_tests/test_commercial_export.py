@@ -168,10 +168,54 @@ class CommercialExportTest(unittest.TestCase):
         self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Оптимистичный · не NPV") and row[1] == 300.0
                             for row in summary))
         self.assertEqual(len(book["Итог"]._charts), 1)
+        chart_anchor = book["Итог"]._charts[0].anchor._from
+        self.assertEqual((chart_anchor.col, chart_anchor.row), (2, 1))  # C2
         revenue_header = next(i for i, row in enumerate(summary, 1)
                               if len(row) > 4 and row[4] == "Выручка")
         self.assertEqual(book["Итог"].cell(revenue_header + 1, 5).data_type, "n")
 
+
+    def test_summary_revenue_table_columns_are_fitted_and_filter_targets_header(self):
+        fixture = preliminary_with_revenue_contract()
+
+        class Queue:
+            def __init__(self):
+                self.job = Job()
+                self.job.state.update(status="done", result=fixture)
+
+            def get(self, ident):
+                return self.job
+
+            def close(self):
+                return None
+
+        with patch("pharmaradar.api.jobs.Queue", Queue), tempfile.TemporaryDirectory() as home:
+            app = create_app(home)
+            with TestClient(app, base_url="http://127.0.0.1") as client:
+                response = client.get("/api/v1/jobs/example/result.xlsx")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("spreadsheetml.sheet", response.headers["content-type"])
+                workbook = load_workbook(BytesIO(response.content), data_only=False)
+
+        summary = workbook["Итог"]
+        header_row = next(
+            row for row in range(1, summary.max_row + 1)
+            if summary.cell(row, 1).value == "Показание"
+            and summary.cell(row, 5).value == "Выручка"
+        )
+        self.assertEqual(summary.auto_filter.ref, f"A{header_row}:K{summary.max_row}")
+        for column, header in (("C", "Группа / режим"), ("H", "Метод / допущение"),
+                               ("J", "Причина пропуска")):
+            self.assertGreaterEqual(
+                summary.column_dimensions[column].width,
+                len(header) + 2,
+                msg=f"Итог!{column}:{column} must be sized for the appended revenue table",
+            )
+        revenue_rows = list(summary.iter_rows(
+            min_row=header_row + 1, max_row=summary.max_row, min_col=1, max_col=11, values_only=True
+        ))
+        self.assertEqual([row[4] for row in revenue_rows], [100000, 200000, 300000])
+        self.assertEqual([row[6] for row in revenue_rows], ["Сценарное допущение"] * 3)
 
     def test_xlsx_reads_universal_revenue_contract_not_only_legacy_reference_groups(self):
         result = preliminary_with_revenue_contract()
@@ -378,6 +422,31 @@ class CommercialExportTest(unittest.TestCase):
         self.assertEqual(revenue_header[9], "Причина пропуска")
         pessimistic = next(row for row in summary if len(row) > 9 and row[3] == "Пессимистичный")
         self.assertEqual(pessimistic[9], "Blocked by protocol applicability.")
+
+    def test_xlsx_alternates_very_light_blue_data_rows_and_keeps_table_headers(self):
+        workbook = load_workbook(BytesIO(render(preliminary_with_revenue_contract())), data_only=False)
+
+        def fill_hex(cell):
+            if cell.fill.fill_type != "solid":
+                return None
+            return cell.fill.fgColor.rgb[-6:]
+
+        summary = workbook["Итог"]
+        self.assertEqual(fill_hex(summary["A2"]), "F2F8FC")
+        self.assertIsNone(fill_hex(summary["A3"]))
+        revenue_header = next(
+            row for row in range(1, summary.max_row + 1)
+            if summary.cell(row, 1).value == "Показание"
+            and summary.cell(row, 5).value == "Выручка"
+        )
+        self.assertEqual(fill_hex(summary.cell(revenue_header, 1)), "24445C")
+        self.assertEqual(fill_hex(summary.cell(revenue_header + 1, 1)), "F2F8FC")
+        self.assertIsNone(fill_hex(summary.cell(revenue_header + 2, 1)))
+
+        funnel = workbook["Воронка"]
+        self.assertEqual(fill_hex(funnel["A1"]), "24445C")
+        self.assertEqual(fill_hex(funnel["A2"]), "F2F8FC")
+        self.assertIsNone(fill_hex(funnel["A3"]))
 
     def test_empty_revenue_contract_scenarios_remain_blank_without_chart_or_zero(self):
         result = preliminary_with_revenue_contract()

@@ -146,6 +146,7 @@ jobs:
           python -m pip install '.[test,explain]'
           python -m pip check
           python -m unittest discover -s workspace_tests
+          python workspace_tests/test_xlsx_visual_examples.py "$RUNNER_TEMP/xlsx-visual-review"
           export PHARMARADAR_HOME="$RUNNER_TEMP/empty-profile"
           python -m pharmaradar --port 8643 --no-browser &
           service=$!
@@ -193,6 +194,14 @@ jobs:
           cd "$GITHUB_WORKSPACE/web"
           PHARMARADAR_INSTALLED_DEMO=1 PHARMARADAR_URL=http://127.0.0.1:8644 \
             npx playwright test tests/installed-demo.spec.ts
+      - name: Upload XLSX visual QA examples
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pharmaradar-xlsx-visual-review-${{ github.sha }}
+          path: ${{ runner.temp }}/xlsx-visual-review/*
+          if-no-files-found: warn
+          retention-days: 7
       - name: Check held-out live source coverage after offline acceptance
         if: >-
           runner.os == 'Linux' &&
