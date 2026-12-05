@@ -450,12 +450,22 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             indication_codes.append(code.upper())
     official_rows = bundle.get("official_statistics_records", [])
     official_by_id = {}
-    for term in [indication, *indication_codes]:
+    code_queries = list(dict.fromkeys(code for raw in indication_codes
+        for code in (raw, raw.split(".")[0])))
+    for term in code_queries:
         for record in matching_statistics(official_rows, term, concept):
-            official_by_id[(record.get("id"), record.get("year"), record.get("unit"))] = record
+            key_id = (record.get("id"), record.get("year"), record.get("unit"))
+            official_by_id[key_id] = {**record, "indication_match_basis": "resolved_icd_code",
+                                      "matched_query": term}
+    for record in matching_statistics(official_rows, indication, concept):
+        key_id = (record.get("id"), record.get("year"), record.get("unit"))
+        official_by_id.setdefault(key_id, {**record, "indication_match_basis": "normalized_indication_alias",
+                                           "matched_query": indication})
     official_statistics = list(official_by_id.values())
     matched_icd_codes = sorted({code for record in official_statistics for code in record.get("codes", [])})
     target["icd_codes"] = indication_codes or matched_icd_codes
+    target["icd_code_match_basis"] = ("resolved_icd_code" if indication_codes else
+                                      "official_statistics_alias" if matched_icd_codes else "unresolved")
     # Historical publication is an independent, indexed example; not the general path.
     ad = indication == "atopic dermatitis" and any(key(x) in {"дупилумаб", "dupilumab"} for x in target_names)
     criteria = definition["criteria"] if definition else [
