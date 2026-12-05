@@ -365,14 +365,15 @@ def render(result):
         start = summary.max_row + 2
         summary.cell(start, 1, "Сценарная выручка из досье · не NPV")
         headers = ["Показание", "NCT", "Группа / режим", "Сценарий", "Выручка", "Единица",
-                   "Статус", "Метод / допущение", "Источник"]
+                   "Статус", "Метод / допущение", "Источник", "Метка графика"]
         for column, header in enumerate(headers, 1):
             cell = summary.cell(start + 1, column, header)
             cell.font = Font(bold=True, color="FFFFFF")
             cell.fill = PatternFill("solid", fgColor="24445C")
             cell.alignment = Alignment(wrap_text=True, vertical="top")
         for row_index, row in enumerate(revenue_rows, start + 2):
-            for column, value in enumerate(row, 1):
+            chart_label = " · ".join(str(part) for part in (row[0], row[2], row[3]) if part not in (None, ""))
+            for column, value in enumerate((*row, chart_label), 1):
                 summary.cell(row_index, column, _cell(value))
         numeric_end = start + 1 + len(revenue_rows)
         numeric_rows = [
@@ -390,8 +391,8 @@ def render(result):
             chart.width = 15
             chart.add_data(Reference(summary, min_col=5, min_row=start + 1, max_row=numeric_end),
                            titles_from_data=True)
-            chart.set_categories(Reference(summary, min_col=4, min_row=start + 2, max_row=numeric_end))
-            summary.add_chart(chart, "K2")
+            chart.set_categories(Reference(summary, min_col=10, min_row=start + 2, max_row=numeric_end))
+            summary.add_chart(chart, "L2")
         summary.auto_filter.ref = summary.dimensions
     if result.get("schema") == ROUTE_SCHEMA:
         route_headers = ["Маршрут", "Статус"]
