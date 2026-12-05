@@ -16,12 +16,12 @@ class TestUSGuidelineFacts(unittest.TestCase):
         assert by_section["Recommendation 1c"]["timing"]["precision"] == "day"
         assert by_section["Recommendation 1d"]["polarity"] == "negative"
         assert by_section["Recommendation 1d"]["timing"]["first_documented_inclusion_date"] is None
-    assert by_section["Recommendation 1d"]["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2021"]
+        assert by_section["Recommendation 1d"]["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2021"]
         assert by_section["Recommendation 2a"]["form"] == "immediate-release"
         assert by_section["Recommendation 2a"]["timing"]["first_documented_inclusion_date"] is None
         assert by_section["Recommendation 6b"]["strength"] == "Level C"
         assert by_section["Recommendation 6b"]["timing"]["first_documented_inclusion_date"] is None
-        for section in ("Recommendation 1b", "Recommendation 1c", "Recommendation 1d"):
+        for section in ("Recommendation 1b", "Recommendation 1c"):
             assert by_section[section]["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2002", "US:AAN:PD:2021"]
         for section in ("Recommendation 2a", "Recommendation 6b"):
             assert by_section[section]["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2021"]
