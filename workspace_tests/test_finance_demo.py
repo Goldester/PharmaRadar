@@ -155,7 +155,7 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertIsNone(
             result["routes"]["development"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"]
         )
-        self.assertIsNone(result["decision"]["first_route_to_study"])
+        self.assertEqual(result["decision"]["first_route_to_study"], "no_project")
         threshold = result["decision"]["break_even"]["development"]
         self.assertEqual(threshold["status"], "blocked")
         self.assertIsNone(threshold.get("break_even_net_price_per_unit"))
