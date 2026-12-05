@@ -439,7 +439,11 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     protocol_applicability = cohort.get("protocol_applicability") or scope.get("protocol_applicability") or {}
     protocol_candidate = cohort.get("protocol_unverified_candidate")
     if protocol_applicability and protocol_applicability.get("status") != "verified":
-        raw_candidate = protocol_candidate or cohort.get("eligible_estimate") or cohort.get("eligible_patients")
+        raw_candidate = protocol_candidate
+        if not isinstance(raw_candidate, dict) or raw_candidate.get("value") is None:
+            raw_candidate = cohort.get("eligible_estimate")
+        if not isinstance(raw_candidate, dict) or raw_candidate.get("value") is None:
+            raw_candidate = cohort.get("eligible_patients")
         if isinstance(raw_candidate, dict) and raw_candidate.get("value") is not None:
             protocol_candidate = {**raw_candidate, "status": "benchmark"}
         else:
