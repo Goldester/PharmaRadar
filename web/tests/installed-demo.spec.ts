@@ -123,6 +123,8 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   for (const route of ["Разработка", "Лицензирование", "Локализация", "Покупка прав"]) {
     await expect(page.getByText(route, { exact: true }).first()).toBeVisible()
   }
+  await expect(page.getByRole("heading", { name: "Какой маршрут изучать первым" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Цена и когорта безубыточности" })).toBeVisible()
   await expect(page.getByRole("link", { name: "Скачать XLSX" })).toBeVisible()
   const financeXlsx = page.getByRole("link", { name: "Скачать XLSX" }).last()
   await expect(financeXlsx).toBeVisible()
