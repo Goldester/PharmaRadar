@@ -170,6 +170,8 @@ class CommercialExportTest(unittest.TestCase):
                             for row in summary))
         self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300000
                             for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Revenue contract используется в NPV?")
+                            and row[1] is False for row in summary))
         self.assertEqual(len(workbook["Итог"]._charts), 1)
         funnel = list(workbook["Воронка"].values)
         self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.actual_estimate.eligible_patients") and row[1] == 120
