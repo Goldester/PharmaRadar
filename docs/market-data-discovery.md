@@ -12,7 +12,7 @@ The built-in national observations include the 2023 CNIIIOIZ/Ministry of Health 
 - Classification crosswalk: Form 12, row 5.2.4.
 - Report scope: population covered by the 2023 report; the report excludes the DPR, LPR, Zaporizhzhia and Kherson regions.
 
-These are `reference_only` registered disease totals, not a drug-eligible cohort, unique treated patients, point prevalence or new starts. The 2023 observation is the latest official national row identified in this checked source index; it is not represented as a 2026 count.
+These are `reference_only` registered disease totals, not a drug-eligible cohort, unique treated patients, point prevalence or new starts. The 2023 observation is a historical Ministry-report series, not a 2026 count. A parallel source adapter in PR #14 adds the Diaregistry snapshot dated 01.01.2026 (5,366,995 registered T2D patients; 3,569 per 100,000 across 89 regions). The two sources have different population coverage and remain separate source-specific denominators; they must not be summed or treated as a continuous trend without harmonization.
 
 For every indication, the dossier exposes:
 - resolved ICD codes and their resolution status/source;
