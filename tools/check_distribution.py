@@ -96,7 +96,7 @@ def check(source, wheel):
             or (file.suffix == ".json" and name not in JSON and name not in release and name not in demo_files)
             or (file.suffix == ".html" and name not in {"web/index.html", "pharmaradar/static/index.html"})
         ):
-            raise ValueError("Unexpected data or file in source")
+            raise ValueError("Unexpected data or file in source: " + name)
         if rel.parts[0] in BACKEND:
             expected.add(name)
         files += 1
