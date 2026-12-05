@@ -10,7 +10,7 @@ population. The observations are rates, not absolute patient counts. The
 source does not provide the exact adult denominator in persons in Figure 23;
 the application must not back-calculate counts from the rounded rate.
 
-Source: https://vestnikdv.ru/jour/issue/download/110/72#page=19
+Source: https://vestnikdv.ru/jour/article/view/16795/ru_RU
 DOI: https://doi.org/10.25208/vdv16795
 Locator: Figure 23, printed page 23, row "Российская Федерация".
 
@@ -67,9 +67,12 @@ and Kherson regions.
 ## Contract and limitations
 
 - Exact asserted indication code: L20. No inheritance to L20 subcodes.
-- Adult and child populations are separate scopes.
-- Adult prevalence is a rate only; no raw count is asserted.
-- Child values are first diagnoses, not prevalent stock.
+- Adult 18+, child 0–17, child 0–14 and adolescent 15–17 are separate
+  population scopes; 0–17 overlaps 0–14 and 15–17 and must not be aggregated.
+- Adult and pediatric prevalence observations are rates only; no absolute
+  prevalent-patient count is asserted.
+- The 0–14 table 5.82 absolute counts and rates are first diagnoses, not
+  prevalent stock.
 - All records are reference-only. eligible_population remains null and the
   records are not financial-model inputs.
 - No severity, age-within-adult, prior systemic therapy, contraindication or
