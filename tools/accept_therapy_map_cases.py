@@ -36,12 +36,17 @@ THERAPY_CASES = (
     ("I27.0", "control"),
     ("G20", "new_therapeutic_area"),
     ("K50", "new_therapeutic_area"),
+    ("N18", "new_therapeutic_area"),
+    ("G40", "new_therapeutic_area"),
 )
 TEXT_CASES = (
     ("Parkinson's disease", "G20"),
     ("Crohn's disease", "K50"),
+    ("Chronic kidney disease", "N18"),
+    ("Epilepsy", "G40"),
 )
 AMBIGUOUS_QUERY = "malignant neoplasm"
+FULL_TEXT_CASES = {"N18"}
 MOLECULE_CASES = ("levodopa", "macitentan")
 
 
@@ -69,8 +74,10 @@ def therapy_detail(result):
             documents=[
                 compact(row, (
                     "id", "title", "edition", "publication_date", "source_date", "checked_on",
-                    "url", "status", "access", "document_type", "coverage", "scope",
+                    "url", "status", "access", "document_type", "coverage", "scope", "pmid", "pmcid",
                     "source_status", "rights_status", "license_url", "match_scope",
+                    "full_text_status", "full_text_url", "full_text_sha256",
+                    "full_text_license", "full_text_rights_status", "full_text_error",
                 ))
                 for row in page.get("documents", [])[:30]
             ],
@@ -87,7 +94,9 @@ def therapy_detail(result):
                 compact(row, (
                     "doc_id", "original", "inns", "section", "statement", "polarity",
                     "strength", "line", "cohort", "review_status", "source_url", "timing",
-                    "evidence_status", "consumer_drug_projection_allowed",
+                    "evidence_status", "consumer_drug_projection_allowed", "cohort", "limitations",
+                    "line_status", "place_in_therapy", "locator", "source_status",
+                    "complete_regimen_verified",
                 ))
                 for row in page.get("guideline_evidence", [])[:30]
             ],
@@ -95,6 +104,8 @@ def therapy_detail(result):
                 compact(row, (
                     "doc_id", "original", "inns", "section", "statement", "polarity",
                     "review_status", "source_url", "timing", "consumer_drug_projection_allowed",
+                    "cohort", "line", "line_status", "locator", "regimen_mentions",
+                    "fragment_status", "source_status",
                 ))
                 for row in page.get("guideline_candidates", [])[:30]
             ],
@@ -153,7 +164,7 @@ def main():
                 for code, role in THERAPY_CASES:
                     result = run(
                         client, kind="therapy", query=code, live=True,
-                        icd_consent=True, timeout=150,
+                        icd_consent=True, full_text=code in FULL_TEXT_CASES, timeout=150,
                     )
                     summary = therapy_detail(result)
                     report(f"{code} · {role}", summary)
@@ -163,6 +174,30 @@ def main():
                         raise RuntimeError(
                             f"ICD resolver selected {summary['selected']!r}, expected {code!r}"
                         )
+                    if code == "N18":
+                        jp = next((p for p in summary["country_details"] if p["country"] == "JP"), {})
+                        source_doc = next((
+                            d for d in jp.get("documents", [])
+                            if d.get("pmid") == "38713253" or d.get("pmcid") == "PMC11116248"
+                        ), None)
+                        if not source_doc:
+                            raise RuntimeError("N18 Japan full-text source PMID 38713253 / PMC11116248 was not discovered")
+                        if (
+                            source_doc.get("full_text_status") != "found"
+                            or source_doc.get("full_text_license") != "https://creativecommons.org/licenses/by/4.0/"
+                            or not source_doc.get("full_text_sha256")
+                        ):
+                            raise RuntimeError(f"N18 Japan full-text identity/license/hash not verified: {source_doc}")
+                        n18_rows = [
+                            r for r in jp.get("guideline_evidence", [])
+                            if r.get("doc_id") == "JP:JSN:CKD:2023:2024-english-digest"
+                        ]
+                        if len(n18_rows) != 2 or any(
+                            r.get("review_status") != "source_checked_needs_clinical_review"
+                            or r.get("line_status") != "not_stated_in_source"
+                            for r in n18_rows
+                        ):
+                            raise RuntimeError(f"N18 CKD recommendation cohorts/line status not preserved: {n18_rows}")
                 for query, expected in TEXT_CASES:
                     result = run(
                         client, kind="therapy", query=query, live=True,
