@@ -62,6 +62,18 @@ class UniversalInnSearchTests(unittest.TestCase):
         self.assertIn("не подтверждение международной идентичности", result["identity_warning"])
         self.assertEqual(result["identity_resolution"], identity)
 
+    def test_unknown_russian_query_is_forwarded_to_ru_market_search_without_grls(self):
+        identity = self.resolve("ксенобромалин")
+        with patch(
+            "radar.commercial.molecule_dossier.collect_molecule",
+            return_value={"schema": "pharmaradar.commercial.molecule_dossier.v1",
+                          "status": "preliminary_not_approved", "indication_dossiers": []},
+        ) as collect:
+            auto_collect_molecule(
+                object(), "ксенобромалин", resolver=lambda *_: identity,
+            )
+        self.assertEqual(collect.call_args.kwargs["ru_inn"], "ксенобромалин")
+
     def test_unmapped_latin_inn_or_research_code_remains_searchable_and_unverified(self):
         result = self.resolve("NEW-INN-42")
         self.assertEqual(result["status"], "literal_registry_search_only")
