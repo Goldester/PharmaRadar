@@ -3,6 +3,7 @@
 import unittest
 
 from radar.commercial.market import calculate
+from radar.commercial.preliminary_potential import exposure
 
 
 def _entry(value, status="scenario", **extra):
@@ -110,6 +111,24 @@ class MarketModelPartialInputsTest(unittest.TestCase):
         self.assertEqual(result["starts_annual"], 0)
         self.assertEqual(result["units_annual"], 0)
         self.assertEqual(result["revenue_annual"], 0)
+
+    def test_preliminary_revenue_exposure_accepts_missing_markers_without_fabrication(self):
+        inputs = {
+            "eligible_patients": _entry(100, "verified"),
+            "access_fraction": _entry(None, "missing", missing_reason="Access not established."),
+            "share_fraction": _entry(0.25),
+            "packs_per_treated_patient_year": _entry(None, "missing", missing_reason="Regimen not established."),
+            "net_rub_per_pack": _entry(1200, "estimate"),
+        }
+        result = exposure(inputs)
+        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["eligible_patients"], 100)
+        self.assertIsNone(result["accessible_patients"])
+        self.assertIsNone(result["treated_patient_year_equivalents"])
+        self.assertIsNone(result["packs"])
+        self.assertIsNone(result["revenue_rub"])
+        self.assertEqual(result["missing"], ["access_fraction", "packs_per_treated_patient_year"])
+        self.assertEqual(exposure({})["status"], "partial")
 
     def test_unverified_numeric_values_are_still_rejected(self):
         inputs = {
