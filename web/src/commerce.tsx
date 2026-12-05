@@ -354,6 +354,14 @@ function missingParameters(r: Obj) {
   visit(object(r.cashflow_model).discount_rate, "cashflow_model.discount_rate")
   visit(object(r.cashflow_model).events, "cashflow_model.events")
   visit(object(r.cashflow_model).cash_flows, "cashflow_model.cash_flows")
+  Object.entries(object(object(r.cashflow).perspectives)).forEach(([owner, raw]) => {
+    array(object(raw).missing_inputs).forEach((path) => add(String(path), {
+      missing_reason: "This owner-side input is absent or not yet reviewed.",
+    }))
+  })
+  array(object(r.cashflow).missing_inputs).forEach((path) => add(String(path), {
+    missing_reason: "This financial-model input is absent or not yet reviewed.",
+  }))
   return rows
 }
 function FinanceCase({ r }: { r: Obj }) {
