@@ -132,9 +132,9 @@ class CommercialExportTest(unittest.TestCase):
         self.assertIn("Воронка", book.sheetnames)
         funnel = list(book["Воронка"].values)
         self.assertIn(("synthetic condition · NCT00000001 · actual.eligible", 120, "patients_RU",
-            "estimate", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None), funnel)
+            "estimate", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None, None, None), funnel)
         self.assertIn(("synthetic condition · NCT00000001 · actual.rights", "reviewed", "rights_status",
-            "verified", "2026-02-03", "synthetic contract", "clause 2", "review", None, None), funnel)
+            "verified", "2026-02-03", "synthetic contract", "clause 2", "review", None, None, None, None), funnel)
         self.assertTrue(any("reconsider_if" in str(row) or "verified eligible population" in str(row)
             for row in book["Итог"].values))
         approvals = list(book["Подтверждения"].values)
