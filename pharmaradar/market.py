@@ -25,6 +25,9 @@ def pack(text):
         # The number before "шт." is the total retail-pack count. A number in
         # parentheses after "блистеры" is units per blister, never a multiplier.
         total_match = re.search(r"(\d+(?:\.\d+)?)\s*шт\.?", p)
+        ambiguous_container = re.search(r"(?:банк\w*|флакон\w*)\s*\((\d+)\)", p)
+        if parsed.get("unit") in ("tablet", "capsule") and ambiguous_container and int(ambiguous_container.group(1)) != 1:
+            return None
         blister_match = re.search(r"(?:блистер\w*|упаковк\w* ячейков\w* контурн\w*|контурн\w* ячейков\w* упаковк\w*)\s*\((\d+)\)", p)
         if parsed.get("unit") in ("tablet", "capsule") and total_match and blister_match:
             total = Decimal(total_match.group(1))
@@ -112,6 +115,9 @@ def pack(text):
             "implant": r"имплант\w*",
         }[form]
     if unit is None:
+        return None
+    ambiguous_container = re.search(r"(?:банк\w*|флакон\w*)\s*\((\d+)\)", p)
+    if unit in ("tablet", "capsule") and ambiguous_container and int(ambiguous_container.group(1)) != 1:
         return None
 
     count_match = re.search(r"(\d+)\s*(?:" + unit_pattern + r")", p)
@@ -449,7 +455,10 @@ def _annotate_price_pack_matches(result):
 
     registry = result.get("price_registry") or {}
     source_status = registry.get("status")
-    if len(exact) == 1:
+    source_complete = bool(registry.get("complete"))
+    if exact and not source_complete:
+        summary_status = "partial_source_with_exact_options"
+    elif len(exact) == 1:
         summary_status = "single_exact_pack_option"
     elif len(exact) > 1:
         summary_status = "multiple_exact_pack_options"
@@ -457,7 +466,8 @@ def _annotate_price_pack_matches(result):
         summary_status = "needs_manual_review"
     elif inactive:
         summary_status = "inactive_price_candidates_only"
-    elif source_status in ("source_unavailable", "source_error", "error", "personal_only", "ru_inn_required", "partial_or_unknown_total"):
+    elif source_status in ("source_unavailable", "source_error", "error", "unavailable_or_blocked",
+                           "personal_only", "ru_inn_required", "partial_or_unknown_total") or not source_complete:
         summary_status = "source_unavailable_or_import_required"
     else:
         summary_status = "no_exact_registration_match"
@@ -473,9 +483,10 @@ def _annotate_price_pack_matches(result):
         options=options,
         manual_import_path="Sources → Import → prices (official Ministry price-registry HTML)",
         manual_import_endpoint="/api/source-import?source=prices&consent=true&date=YYYY-MM-DD",
-        source_complete=bool(registry.get("complete")),
+        source_complete=source_complete,
         reason=(registry.get("error") or registry.get("reason")
-                or ("Multiple package options retained; no row is selected arbitrarily." if len(exact) > 1
+                or ("Price source is incomplete; the returned exact package options are not an exhaustive registry search." if exact and not source_complete
+                    else "Multiple package options retained; no row is selected arbitrarily." if len(exact) > 1
                     else "One exact registration-linked package was parsed; price remains a registered ceiling benchmark, not net price." if len(exact) == 1
                     else "Registration candidates require manual review because form, strength or unit count is incomplete." if review
                     else "Only inactive price rows match the registration; no automatic price anchor is available." if inactive

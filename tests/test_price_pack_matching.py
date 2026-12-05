@@ -51,6 +51,7 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         self.assertEqual((blister_pack["units_per_pack"], blister_pack["units_per_blister"],
                           blister_pack["blisters_per_pack"]), (60, 15, 4))
         self.assertIsNone(pack("таблетки, покрытые пленочной оболочкой, 5 мг, 15.0 шт. — блистеры (4) — пачки картонные"))
+        self.assertIsNone(pack("таблетки, покрытые пленочной оболочкой, 5 мг, 30.0 шт. — банки (2) — пачки картонные"))
         capsule = pack("Капсулы, 50 мг, 30,0 шт. — блистеры (2) — пачки картонные")
         self.assertEqual((capsule["form"], capsule["strength"], capsule["strength_unit"],
                           capsule["units_per_pack"], capsule["unit"],
@@ -107,6 +108,17 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         self.assertEqual(report["price_pack_match_summary"]["manual_import_endpoint"],
                          "/api/source-import?source=prices&consent=true&date=YYYY-MM-DD")
 
+    def test_incomplete_registry_search_is_not_reported_as_exhaustive(self):
+        report = self.report([
+            {"price": self.price_row("Капсулы, 50 мг, 30 шт.", "REG-1"),
+             "grls_match": self.grls(), "match_basis": "exact registration"},
+        ], status="partial")
+        report["price_registry"]["complete"] = False
+        _annotate_price_pack_matches(report)
+        self.assertEqual(report["price_pack_match_summary"]["status"], "partial_source_with_exact_options")
+        self.assertFalse(report["price_pack_match_summary"]["source_complete"])
+        self.assertEqual(len(report["price_rows_matched_to_grls"]), 1)
+
     def test_multiple_exact_package_options_are_returned_without_selection(self):
         rows = [
             {"price": self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные", "REG-1"),
@@ -147,10 +159,11 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         self.assertEqual(anchors, [])
 
     def test_unavailable_source_exposes_existing_import_route(self):
-        report = self.report([], status="source_unavailable")
+        report = self.report([], status="unavailable_or_blocked")
         _annotate_price_pack_matches(report)
         summary = report["price_pack_match_summary"]
         self.assertEqual(summary["status"], "source_unavailable_or_import_required")
+        self.assertFalse(summary["source_complete"])
         self.assertIn("Sources", summary["manual_import_path"])
         self.assertEqual(summary["manual_import_endpoint"],
                          "/api/source-import?source=prices&consent=true&date=YYYY-MM-DD")
