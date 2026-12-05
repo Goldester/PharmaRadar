@@ -386,15 +386,17 @@ def _official_denominator_observations(records, target, criteria):
         source = record.get("source")
         if not codes or type(year) is not int or not isinstance(source, dict) or not source.get("url"):
             continue
+        provider = source.get("provider") or source.get("organization") or "unknown"
         rows.append({
             "id": record.get("id"), "territory": "RU", "period": str(year),
-            "observation_date": str(year), "population_id": "RU:" + "+".join(codes) + ":" + str(year),
+            "observation_date": str(year), "population_id": "RU:" + str(provider) + ":" + "+".join(codes) + ":" + str(year),
+            "source_provider": provider, "population_scope": record.get("population"),
             "population": record.get("population"), "metric": "registered_total",
             "unit": "persons", "value": record.get("value"), "status": "reference_only",
             "scope": record.get("scope"), "icd_codes": list(codes), "source": source,
             "missing_filters": list(criteria),
             "period_matches_target": str(target.get("period") or "")[:4] == str(year),
-            "method": "National registered disease total from the official report; not a prevalence estimate or clinically eligible cohort.",
+            "method": "Source-specific national registered disease total; do not aggregate with another provider or population coverage without harmonization. Not a prevalence estimate or clinically eligible cohort.",
             "usable_as_eligible_population": False,
         })
     return sorted(rows, key=lambda x: (x["population_id"], x["period"]))
@@ -590,7 +592,7 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
         all_denominators, selected_label_filters)
     latest_denominator_by_group = {}
     for denominator in official_denominators:
-        key_id = denominator["population_id"].rsplit(":", 1)[0]
+        key_id = ":".join(denominator["population_id"].split(":")[:-1])
         prior = latest_denominator_by_group.get(key_id)
         if prior is None or int(denominator["period"]) > int(prior["period"]):
             latest_denominator_by_group[key_id] = denominator
