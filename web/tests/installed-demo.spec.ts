@@ -95,6 +95,7 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await page.getByRole("button", { name: "Загрузить пример" }).click()
   const editor = page.getByRole("textbox", { name: "Пакет проверки" })
   await expect(editor).toHaveValue(/Retatrutide/, { timeout: 60_000 })
+  await expect(editor).toHaveValue(/0\.0/)
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
   await page.waitForTimeout(15_000)
   console.log("Installed demo finance job responses:", financeJobResponses.join("\\n"))

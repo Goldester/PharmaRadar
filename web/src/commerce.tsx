@@ -52,14 +52,19 @@ function RouteGuide() {
     </section>
   )
 }
-function DemoPackageLoader({ r, id, onLoad }: { r: Obj; id: string; onLoad: (s: string) => void }) {
+function DemoPackageLoader({ id, onLoad }: { id: string; onLoad: (s: string) => void }) {
   const loaded = useRef("")
+  const [error, setError] = useState("")
   useEffect(() => {
     if (loaded.current === id) return
     loaded.current = id
-    onLoad(JSON.stringify(r, null, 2))
-  }, [id, r])
-  return <p className="caption my-2">Полный демонстрационный пакет загружен в редактор. Перед расчётом проверьте метку demo_profile и условные предпосылки.</p>
+    // Keep original JSON number spellings: JS parse/stringify turns 0.0 into 0
+    // and invalidates the server's canonical approval digests for the signed packet.
+    original(id).then(onLoad).catch((err) => setError((err as Error).message))
+  }, [id, onLoad])
+  return <p className="caption my-2">{error
+    ? "Не удалось загрузить исходный JSON демопакета: " + error
+    : "Полный демонстрационный пакет загружен в редактор из исходного JSON. Перед расчётом проверьте метку demo_profile и условные предпосылки."}</p>
 }
 
 function Prices({data}:{data:Obj}) {
@@ -999,7 +1004,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                   kind: "finance", query: "", operation: "demo-package", demo_profile: true,
                 })}>Загрузить пример</button>
               </div>
-              <Progress state={demo}>{(r, id) => <DemoPackageLoader r={r} id={id} onLoad={edit} />}</Progress>
+              <Progress state={demo}>{(_, id) => <DemoPackageLoader id={id} onLoad={edit} />}</Progress>
             </>
           )}
           <RouteGuide />

@@ -2,8 +2,8 @@
 
 Comparison baseline: release candidate `codex/b-release-candidate` at
 `c2b298264386a5eba561f7fc84bd06fb2a1b3f36`; source stream PR #4 at
-`31c2d0995267e64de9a59c780539287e9bb817f1`. The two PRs had 12 changed-file
-overlaps. This is a controlled port, not a merge of PR #4: its branch is
+`31c2d0995267e64de9a59c780539287e9bb817f1`. The two PRs had 12 production/configuration overlaps plus 3 additional
+test/acceptance overlaps. This is a controlled port, not a merge of PR #4: its branch is
 diverged and contains older implementations of several shared files.
 
 ## Twelve overlapping files
@@ -15,13 +15,26 @@ diverged and contains older implementations of several shared files.
 | `pharmaradar/commerce.py` | Selective port | Added PR #4's `cohort-definition-review` operation, routed through the existing review job and candidate identity resolver. Kept the candidate's existing Russian-source bundle and local cohort imports; did not replace them with PR #4's older helper extraction. |
 | `pharmaradar/therapy.py` | Keep candidate | Candidate implementation is newer and already includes official Asia adapters, rights-aware local guideline loading and population-context assembly. PR #4's file is materially older. |
 | `pyproject.toml` | Keep candidate | Candidate's pinned runtime/test dependencies remain authoritative. PR #4's extra `httpx2` dependency belongs to its separate HTTP test harness, which is not used by this candidate. |
+| `radar/commercial/cohort_discovery.py` | Keep candidate | Candidate extends PR #4 discovery with Russian terms, conservative numeric-candidate extraction and explicit query-coverage/truncation reporting. It does not promote lexical candidates into financial inputs. |
 | `radar/commercial/cohort_estimate.py` | Keep candidate | Candidate has the additional protocol-applicability gate and keeps an unverified protocol count as a benchmark instead of promoting it to eligible patients. The new chain assembler feeds the existing exact selector. |
 | `radar/commercial/cohort_evidence.py` | Selective port | Added the reviewed target-definition packet validator and generic population-chain assembler. Preserved candidate demo-record isolation, explicit criterion-applicability states, dated evidence checks and protocol applicability. Final transition criteria must match both values and applicability states. |
 | `radar/commercial/molecule_dossier.py` | Keep candidate | Candidate includes indication partitioning and title-supported indication checks absent from PR #4's older file. No overwrite. |
 | `radar/therapy_map.py` | Keep candidate | Candidate retains edition-precision logic and the rights-aware redirect guard; PR #4's implementation is older. |
 | `tools/export_workspace.py` | Keep candidate | Candidate exporter builds the isolated demo assets and keeps the release package reproducible. PR #4's exporter removes that demo build. The candidate's test globs include `workspace_tests/test_*.py`, so the new chain tests are part of the exported CI tree. |
 | `web/src/commerce.tsx` | Keep candidate | PR #4's card/review/finance-input UI depends on components and API endpoints absent from this candidate. Copying it alone would create broken imports and routes. |
-| `web/tests/analyst.spec.ts` | Keep candidate | PR #4 assertions target its older card UI and request payload shape. Candidate's later dossier and finance browser tests remain authoritative. |
+
+
+## Additional test and acceptance overlaps
+
+These three files are also shared by the PRs, but are test/acceptance tooling
+rather than production/configuration intersections:
+
+- `tests/test_cohort_discovery.py` — keep the candidate's Russian-count and
+  coverage-summary regression tests.
+- `tools/accept_sources_live.py` — keep the candidate's bounded held-out
+  C34/osimertinib live check and its structured source/cohort receipts.
+- `web/tests/analyst.spec.ts` — keep the candidate's later dossier/finance
+  browser contract; PR #4 targets its older card UI.
 
 ## Source files already identical on both sides
 
