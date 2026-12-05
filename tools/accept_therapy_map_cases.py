@@ -192,9 +192,19 @@ def main():
                 # selected disease ID. Verify that this follow-up resolves the
                 # ambiguity instead of merely hiding the candidate list.
                 selected_code = "C34"
+                candidate = next(
+                    (row for row in (result.get("resolution", {}).get("candidates") or [])
+                     if row.get("code") == selected_code),
+                    None,
+                )
+                if not candidate or not candidate.get("id"):
+                    raise RuntimeError(
+                        f"Ambiguous query did not offer selectable candidate {selected_code}: {summary}"
+                    )
+                selected_id = candidate["id"]
                 selected_result = run(
                     client, kind="therapy", query=AMBIGUOUS_QUERY,
-                    selection=selected_code, live=True,
+                    selection=selected_id, live=True,
                     icd_consent=True, timeout=150,
                 )
                 selected_summary = therapy_detail(selected_result)
