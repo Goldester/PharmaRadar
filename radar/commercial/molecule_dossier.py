@@ -10,7 +10,7 @@ from pathlib import Path
 from .catboost import discover_program
 from .competitors import build_competitor_report
 from .discovery import discover, plan, candidates
-from .sources import SourceError
+from .sources import SourceError, source_failure_kind
 from .workflow import commercial_actions
 from .identity_resolution import resolve_molecule
 from .therapeutic_alternatives import search_alternatives, select_related_ncts
@@ -350,6 +350,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
         snapshot = client.literature(task["query"], page_size)
         articles = snapshot.payload.get("resultList", {}).get("result", [])
         global_search = {**task, "status": "ok", "source": snapshot.reference(),
+                         "source_outcome": "not_found_in_checked_search" if snapshot.payload.get("hitCount") == 0 and not articles else "response_received",
                          "hit_count": snapshot.payload.get("hitCount"),
                          "articles_scanned": len(articles), "evidence_candidates": [],
                          "publications": []}
@@ -360,7 +361,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 "doi": article.get("doi"), "publication_year": article.get("pubYear"),
                 "license": article.get("license"), "status": "candidate"})
     except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        global_search.update(status="error", error=str(exc))
+        global_search.update(status="error", error=str(exc), source_outcome=source_failure_kind(exc))
 
     emit({"stage": "global_literature", "status": global_search["status"]})
     russian = []

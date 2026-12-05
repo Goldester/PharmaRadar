@@ -15,6 +15,7 @@ from radar.commercial import (
 )
 from . import catalog, connections as links, library_files, market, therapy, labels, ru_sources
 from .network import Client, Network, bind, SourceError, now
+from radar.commercial.sources import source_failure_kind
 from .packages import Problem
 
 
@@ -475,6 +476,8 @@ def run(store, op, job):
     is_review = op.kind == "review"
     net = Network(store, op.live and not is_review, job)
     net.retry_missing = op.operation == "retry-missing"
+    if net.live:
+        net.limit_optional_literature()
     client = Client(store, net)
     grls = links.grls_adapter(store)
     root = store.home / "cache"
@@ -611,6 +614,7 @@ def run(store, op, job):
         )
         result["access"] = result["ru_source_bundle"]["access_programs"][0]
         result["sources"] = list(net.log.values())
+        result["literature_budget"] = net.literature_budget_report()
         return result
     job.preview(
         "Молекула и исследования",
@@ -757,8 +761,8 @@ def run(store, op, job):
     if result["global_literature"]["status"] == "error":
         # A narrower, separately labelled search. Do not assign its results to any indication.
         try:
-            short = Network(store, net.live, job)
-            snap = Client(store, short).literature(terms[0], 20)
+            # Do not reset the optional provider budget or failure circuit on fallback.
+            snap = client.literature(terms[0], 20)
             articles = snap.payload.get("resultList", {}).get("result", [])
             result["global_literature"].update(
                 status="partial",
@@ -769,9 +773,9 @@ def run(store, op, job):
                 articles_scanned=len(articles),
                 publications=[{k: r.get(k) for k in ("title", "pmid", "doi", "pubYear")} for r in articles],
             )
-            net.log.update(short.log)
         except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             result["global_literature"]["recovery_error"] = str(exc)[:180]
+            result["global_literature"]["recovery_source_outcome"] = source_failure_kind(exc)
     from radar.commercial.discovery import market_research
     # Supplemental metadata is separate from the checksummed clinical packet.
     # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
@@ -866,6 +870,7 @@ def run(store, op, job):
     result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
     result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})
     result["sources"] = list(net.log.values())
+    result["literature_budget"] = net.literature_budget_report()
     return result
 
 
