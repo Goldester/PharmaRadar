@@ -305,12 +305,8 @@ test("demo package is available only when the server confirms the isolated demo 
   await page.reload()
   await expect(page.getByRole("button", { name: "Загрузить пример" })).toBeVisible()
   let submitted: Record<string, unknown> | undefined
-  const demo = {
-    schema: "pharmaradar.commercial.route_comparison.v1",
-    demo_profile: true,
-    demo_disclaimer: "synthetic",
-    routes: {},
-  }
+  const rawDemo = '{\n  "schema": "pharmaradar.commercial.route_comparison.v1",\n  "demo_profile": true,\n  "demo_disclaimer": "synthetic",\n  "baseline_phase": 2.0,\n  "routes": {}\n}\n'
+  const demo = JSON.parse(rawDemo)
   await page.route("**/api/v1/jobs", async (route) => {
     submitted = route.request().postDataJSON()
     await route.fulfill({ json: { id: "demo-package-job", status: "queued", progress: "Ожидание", result: null, error: null } })
@@ -318,7 +314,13 @@ test("demo package is available only when the server confirms the isolated demo 
   await page.route("**/api/v1/jobs/demo-package-job", async (route) => route.fulfill({
     json: { id: "demo-package-job", status: "done", progress: "Готово", result: demo, error: null },
   }))
+  await page.route("**/api/v1/jobs/demo-package-job/result", async (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: rawDemo,
+  }))
   await page.getByRole("button", { name: "Загрузить пример" }).click()
   await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "demo-package", demo_profile: true })
-  await expect(page.getByRole("textbox", { name: "Пакет проверки" })).toHaveValue(JSON.stringify(demo, null, 2))
+  await expect(page.getByText("Полный демонстрационный пакет загружен в редактор")).toBeVisible()
+  const editor = page.getByRole("textbox", { name: "Пакет проверки" })
+  await expect(editor).toHaveValue(rawDemo)
+  await expect(editor).toHaveValue(/"baseline_phase": 2\.0/)
 })

@@ -58,17 +58,19 @@ function DemoPackageLoader({ id, onLoad }: { id: string; onLoad: (s: string) => 
   const loaded = useRef("")
   const [loadedId, setLoadedId] = useState("")
   const [loadError, setLoadError] = useState("")
+  const onLoadRef = useRef(onLoad)
+  onLoadRef.current = onLoad
   useEffect(() => {
     let active = true
     if (loaded.current === id) return
     loaded.current = id
     setLoadedId("")
     setLoadError("")
-    // Keep the server's original JSON bytes: JSON.stringify in JavaScript turns
-    // integer-valued floats (2.0, 0.0, 1.0) into integers and invalidates approval digests.
+    // Keep the server's original JSON bytes: JS JSON.stringify turns 2.0 / 0.0 into
+    // integers and changes canonical approval digests.
     original(id).then((raw) => {
       if (!active) return
-      onLoad(raw)
+      onLoadRef.current(raw)
       setLoadedId(id)
     }).catch((error: unknown) => {
       if (!active) return
@@ -76,7 +78,7 @@ function DemoPackageLoader({ id, onLoad }: { id: string; onLoad: (s: string) => 
       setLoadError(error instanceof Error ? error.message : "Не удалось получить исходный JSON.")
     })
     return () => { active = false }
-  }, [id, onLoad])
+  }, [id])
   return (
     <p className="caption my-2">
       {loadError
