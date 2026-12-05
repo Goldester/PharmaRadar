@@ -372,6 +372,68 @@ def normalized_history(row, names, bundle, *, as_of=None, max_years=5):
     return output
 
 
+def _official_denominator_observations(records, target, criteria):
+    """Keep registered disease totals separate from clinically eligible patients."""
+    rows = []
+    for record in records:
+        if (record.get("metric") != "registered_total" or record.get("unit") != "persons"
+                or record.get("value") is None or record.get("territory") != "RU"
+                or record.get("geography_level") != "national"):
+            continue
+        codes = record.get("codes") or []
+        year = record.get("year")
+        source = record.get("source")
+        if not codes or type(year) is not int or not isinstance(source, dict) or not source.get("url"):
+            continue
+        rows.append({
+            "id": record.get("id"), "territory": "RU", "period": str(year),
+            "observation_date": str(year), "population_id": "RU:" + "+".join(codes) + ":" + str(year),
+            "population": record.get("population"), "metric": "registered_total",
+            "unit": "persons", "value": record.get("value"), "status": "reference_only",
+            "scope": record.get("scope"), "icd_codes": list(codes), "source": source,
+            "missing_filters": list(criteria),
+            "period_matches_target": str(target.get("period") or "")[:4] == str(year),
+            "method": "National registered disease total from the official report; not a prevalence estimate or clinically eligible cohort.",
+            "usable_as_eligible_population": False,
+        })
+    return sorted(rows, key=lambda x: (x["population_id"], x["period"]))
+
+
+def _clinical_filter_assessment(criteria, criteria_source, protocol, denominators):
+    """Expose the filter chain without treating protocol/sample data as prevalence."""
+    required = [{
+        "filter": str(item), "value": None, "unit": "population_fraction",
+        "status": "not_quantified", "territory": "RU", "period": None,
+        "source": criteria_source, "method": "Textual criterion only; no compatible national numerator or marginal prevalence supplied.",
+        "assumption": "Do not apply this filter numerically until its population, period, denominator and source are matched.",
+    } for item in criteria]
+    return {
+        "status": "missing_joint_prevalence" if denominators else "missing_denominator_and_filters",
+        "applied_filters": [],
+        "required_filters": required,
+        "protocol_criteria": {
+            "status": protocol.get("status", "not_assessed"),
+            "matched_criteria": list(protocol.get("matched_criteria") or []),
+            "missing_criteria": list(protocol.get("missing_criteria") or []),
+            "mismatches": list(protocol.get("mismatches") or []),
+            "source": protocol.get("source"),
+            "method": protocol.get("method"),
+            "interpretation": "Protocol matching describes trial applicability only; it does not quantify Russian population filters.",
+        },
+        "joint_prevalence": {
+            "value": None, "low": None, "high": None, "unit": "population_fraction",
+            "status": "not_estimable",
+            "method": "No compatible joint distribution or same-population marginal fractions. Do not multiply unrelated marginals or use trial enrollment as a denominator.",
+            "reason": "A defensible range requires compatible marginals from the same population, territory and period; otherwise the concrete gap is retained.",
+        },
+        "eligible_cohort": {
+            "value": None, "low": None, "high": None, "unit": "patients_RU",
+            "status": "missing",
+            "reason": "Disease denominator is not a clinically eligible cohort; required filters are not quantified jointly.",
+        },
+    }
+
+
 def build_cohort_estimate(scope, target_names, context, bases, source_market, funnel,
                           *, row=None, bundle=None, as_of=None):
     row = row or scope
@@ -381,7 +443,19 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
     from .cohort_reference import matching as matching_references
     reference_observations = matching_references(bundle.get("reference_records", []), indication, concept)
     from .official_statistics import matching as matching_statistics
-    official_statistics = matching_statistics(bundle.get("official_statistics_records", []), indication, concept)
+    indication_code_resolution = row.get("indication_code_resolution") or {}
+    indication_codes = []
+    for code in row.get("indication_codes") or indication_code_resolution.get("codes") or []:
+        if isinstance(code, str) and code.upper() not in indication_codes:
+            indication_codes.append(code.upper())
+    official_rows = bundle.get("official_statistics_records", [])
+    official_by_id = {}
+    for term in [indication, *indication_codes]:
+        for record in matching_statistics(official_rows, term, concept):
+            official_by_id[(record.get("id"), record.get("year"), record.get("unit"))] = record
+    official_statistics = list(official_by_id.values())
+    matched_icd_codes = sorted({code for record in official_statistics for code in record.get("codes", [])})
+    target["icd_codes"] = indication_codes or matched_icd_codes
     # Historical publication is an independent, indexed example; not the general path.
     ad = indication == "atopic dermatitis" and any(key(x) in {"дупилумаб", "dupilumab"} for x in target_names)
     criteria = definition["criteria"] if definition else [
@@ -413,6 +487,8 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
     historical = normalized_history(row, target_names, bundle, as_of=as_of)
     publications, denominators, publication_audit = published_estimates(bundle, target)
     audit += publication_audit
+    official_denominators = _official_denominator_observations(official_statistics, target, criteria)
+    displayed_denominators = [*denominators, *official_denominators]
     subgroups, reference_fractions, subgroup_audit = clinical_subgroups(bundle, target, denominators)
     audit += subgroup_audit
     criteria_refs, criteria_audit = clinical_criteria_references(bundle, target)
@@ -429,9 +505,12 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
     missing = ("Need source-defined target age, subtype, severity, treatment line and contraindications; "
                "then national dated eligible count or compatible denominator and clinical fractions."
                if not definition else "Need national dated count for the source-defined population or compatible denominator and conditional clinical fractions; inspect rejected records.")
-    if denominators and not exact:
-        current = any(d["period_matches_target"] for d in denominators)
-        missing = ("Dated disease denominator available; missing compatible clinical filters: " if current else "Only a prior-year disease denominator is available; need target-year denominator and compatible clinical filters: ") + "; ".join(dict.fromkeys(x for d in denominators for x in d.get("missing_filters", [])))
+    all_denominators = [*denominators, *official_denominators]
+    if all_denominators and not exact:
+        current = any(d.get("period_matches_target") for d in all_denominators)
+        source_label = "Official Russian registered disease denominator available" if official_denominators else "Dated disease denominator available"
+        missing = (source_label + "; missing compatible clinical filters: " if current else
+                   "Only prior-year disease denominators are available; need target-year denominator and compatible clinical filters: ") + "; ".join(dict.fromkeys(x for d in all_denominators for x in d.get("missing_filters", [])))
     if subgroups and not exact:
         missing += " Recorded clinical subgroup bounds are available; need " + "; ".join(dict.fromkeys(x for g in subgroups for x in g["missing_filters"])) + "."
     elif publications and not exact:
@@ -472,18 +551,31 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             "country": target.get("territory"), "date": target.get("period"),
             "method": protocol_candidate.get("formula"),
         }
+    filter_assessment = _clinical_filter_assessment(criteria,
+        definition.get("source") if definition else None, protocol_applicability, all_denominators)
+    latest_denominator_by_group = {}
+    for denominator in official_denominators:
+        key_id = denominator["population_id"].rsplit(":", 1)[0]
+        prior = latest_denominator_by_group.get(key_id)
+        if prior is None or int(denominator["period"]) > int(prior["period"]):
+            latest_denominator_by_group[key_id] = denominator
+    disease_denominators = list(latest_denominator_by_group.values())
     return {"schema": SCHEMA, "scope": target, "criteria": criteria,
             "criteria_source": definition["source"] if definition else None,
+            "indication_code_resolution": indication_code_resolution,
+            "matched_icd_codes": matched_icd_codes,
+            "disease_denominators": disease_denominators,
+            "clinical_filter_assessment": filter_assessment,
             "protocol_context": protocol, "protocol_applicability": protocol_applicability,
             "protocol_unverified_candidate": protocol_unverified_candidate,
             "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records", "reference_records", "official_statistics_records"}},
-            "status": "scoped_estimate" if exact else "protocol_applicability_unverified" if protocol_candidate and not protocol_verified else "historical_scenario_available" if hist or publications or historical else "denominator_available_missing_filters" if denominators else "missing_eligible_denominator",
+            "status": "scoped_estimate" if exact else "protocol_applicability_unverified" if protocol_candidate and not protocol_verified else "historical_scenario_available" if hist or publications or historical else "denominator_available_missing_filters" if denominators or official_denominators else "missing_eligible_denominator",
             "eligible_patients": eligible, "demand_estimate": demand,
             "eligible_estimate": exact, "historical_scenarios": hist, "historical_normalized_estimates": historical,
             "published_cohort_estimates": publications,
             "reference_observations": reference_observations,
             "official_statistics": official_statistics,
-            "denominator_observations": denominators, "clinical_subgroup_estimates": subgroups,
+            "denominator_observations": displayed_denominators, "clinical_subgroup_estimates": subgroups,
             "reference_fraction_observations": reference_fractions, "clinical_criteria_references": criteria_refs,
             "measurement_coverage_estimates": coverage,
             "candidate_assessment": normalization + audit,
