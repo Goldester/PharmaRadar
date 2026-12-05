@@ -8,6 +8,7 @@ from unittest.mock import patch
 from pharmaradar import commerce
 from pharmaradar.packages import Store
 from radar.commercial import cohort_estimate, funnel_applicability, market_reference
+from radar.commercial.cohort_estimate import _official_denominator_observations
 from radar.commercial.preliminary_potential import (
     build_revenue_contract, price_anchors, price_match_candidates,
 )
@@ -123,6 +124,22 @@ class B1MarketDataTests(unittest.TestCase):
         self.assertTrue(all(x["source"]["url"] == EMA for x in label_filters))
         self.assertIsNone(result["clinical_filter_assessment"]["joint_prevalence"]["value"])
         self.assertFalse(minzdrav["usable_as_eligible_population"])
+
+    def test_different_official_sources_keep_separate_population_denominators(self):
+        rows = [
+            {"id": "minzdrav-e11-2023", "territory": "RU", "geography_level": "national",
+             "codes": ["E11"], "metric": "registered_total", "unit": "persons",
+             "year": 2023, "value": 5168374, "population": "Ministry report coverage",
+             "source": {"provider": "minzdrav", "url": "https://example.org/minzdrav"}},
+            {"id": "diaregistry-e11-2026", "territory": "RU", "geography_level": "national",
+             "codes": ["E11"], "metric": "registered_total", "unit": "persons",
+             "year": 2026, "value": 5366995, "population": "89 regions",
+             "source": {"provider": "diaregistry", "url": "https://sd.diaregistry.ru/content/o-proekte.html"}},
+        ]
+        observations = _official_denominator_observations(rows, {"period": "2026"}, [])
+        self.assertEqual(len(observations), 2)
+        self.assertEqual({x["source_provider"] for x in observations}, {"minzdrav", "diaregistry"})
+        self.assertEqual(len({x["population_id"] for x in observations}), 2)
 
     def test_dapagliflozin_pack_price_and_eu_label_are_joined_without_claiming_ru_guideline(self):
         item = price_item()
