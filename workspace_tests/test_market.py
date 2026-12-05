@@ -47,6 +47,38 @@ class MarketModelPartialInputsTest(unittest.TestCase):
                 self.assertIsNone(result["operating_balance_annual"])
                 self.assertEqual(result["monthly"], [])
 
+    def test_all_supported_demand_types_calculate_with_complete_inputs(self):
+        expected_units = {
+            "chronic": "patients",
+            "staged": "patients",
+            "one_time": "patients",
+            "acute": "episodes",
+            "prevention": "courses",
+        }
+        for kind, required in self.REQUIRED.items():
+            with self.subTest(kind=kind):
+                inputs = {
+                    "existing_eligible": _entry(100, "verified"),
+                    "new_eligible_annual": _entry(20, "estimate"),
+                    "eligible_episodes_annual": _entry(120, "estimate"),
+                    "eligible_due_annual": _entry(120, "estimate"),
+                    "access_fraction": _entry(0.5),
+                    "share_fraction": _entry(0.5),
+                    "units_per_month": _entry(2),
+                    "duration_months": _entry(1),
+                    "net_price_per_unit": _entry(1000, "estimate"),
+                }
+                inputs = {key: inputs[key] for key in (*required, *self.COMMON)}
+                result = calculate(kind, inputs)
+                self.assertEqual(result["missing"], [])
+                self.assertEqual(result["eligible_annual_unit"], expected_units[kind])
+                self.assertEqual(result["eligible_annual"], 120)
+                self.assertEqual(result["starts_annual"], 30)
+                self.assertEqual(result["units_annual"], 60)
+                self.assertEqual(result["revenue_annual"], 60000)
+                self.assertEqual(len(result["monthly"]), 12)
+                self.assertEqual(result["missing_optional"], list(self.COSTS))
+
     def test_partial_population_does_not_promote_one_known_component_to_total(self):
         inputs = {
             "existing_eligible": _entry(100, "verified"),
