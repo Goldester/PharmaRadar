@@ -58,7 +58,7 @@ def _title_supported_condition(group):
     condition = " ".join(str(group.get("condition") or "").casefold().split())
     if not condition:
         return False
-    pattern = re.compile(r"(?<!\\w)" + re.escape(condition) + r"(?!\\w)", re.I)
+    pattern = re.compile(r"(?<!\w)" + re.escape(condition) + r"(?!\w)", re.I)
     return any(pattern.search(" ".join(str(t.get("title") or t.get("official_title") or "").casefold().split()))
                for t in group.get("trials", []))
 
