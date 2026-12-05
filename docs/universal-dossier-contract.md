@@ -163,3 +163,13 @@ A trial's age, condition/subtype, severity, treatment-line and exclusion criteri
 - A source-backed cohort count that passes its own denominator-chain checks but lacks a verified protocol match is retained as \`protocol_unverified_candidate\` with status \`benchmark\`; it is not used as \`eligible_patients\`.
 - In that case the first missing link is \`protocol_applicability\`, with the criteria gaps and the action needed to close them. Actual revenue and all revenue scenarios remain null.
 - Trial enrollment is never used as a Russian patient denominator. Trial criteria filter the applicable group; independent Russian epidemiology supplies the count.
+
+## Criterion applicability for different diseases
+
+A source-defined target definition may mark each criterion as \`required\`, \`not_applicable\`, or \`unknown\` in \`criteria_applicability\`.
+
+- Legacy definitions with a populated value for each of the five criteria are treated as \`required\`.
+- Only an explicit source-backed \`not_applicable\` state skips a criterion. Missing or unknown values remain blockers.
+- The disease/subtype criterion must remain required; age, severity, treatment line and contraindications can be explicitly non-applicable when the source supports that scope.
+- Direct cohort counts and every denominator-chain final filter must match both the criterion text and its applicability map.
+- A narrower trial age band is not treated as equivalent to a broader market target age band. The disease name supplied by the user is not evidence that the protocol studied that disease.

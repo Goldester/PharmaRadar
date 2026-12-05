@@ -132,8 +132,9 @@ def dated_record(record, as_of):
 
 def _criteria_tokens(value):
     return {x for x in re.findall(r"[a-z0-9а-яё]+", str(value or "").casefold())
-            if len(x) > 2 and x not in {"and", "the", "with", "for", "from", "aged", "years", "year",
-                                       "patient", "patients", "disease", "therapy", "treatment"}}
+            if (len(x) > 2 or x.isdigit() or x == "no")
+            and x not in {"and", "the", "with", "for", "from", "aged", "years", "year",
+                          "patient", "patients", "disease", "therapy", "treatment"}}
 
 
 

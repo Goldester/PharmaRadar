@@ -257,3 +257,53 @@ class AgentBUniversalDossierTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+    def test_explicit_not_applicable_criteria_do_not_block_universal_cohort(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Atopic dermatitis",
+            "severity": None,
+            "treatment_line": None,
+            "contraindications": "No relevant contraindication to the illustrative regimen",
+        }
+        definition = {
+            "criteria": criteria,
+            "criteria_applicability": {
+                "age": "required", "subtype": "required",
+                "severity": "not_applicable", "treatment_line": "not_applicable",
+                "contraindications": "required",
+            },
+        }
+        result = assess_protocol_applicability(
+            {"cohort_criteria": {
+                "age": criteria["age"], "subtype": criteria["subtype"],
+                "contraindications": criteria["contraindications"],
+            }},
+            definition, "atopic dermatitis",
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["not_applicable_criteria"], ["severity", "treatment_line"])
+        self.assertEqual(result["required_criteria"], ["age", "subtype", "contraindications"])
+
+    def test_protocol_match_does_not_use_indication_as_evidence_or_accept_narrower_age(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Atopic dermatitis",
+            "severity": "Moderate-to-severe disease",
+            "treatment_line": "Inadequate response to topical therapy",
+            "contraindications": "No relevant contraindication to the illustrative regimen",
+        }
+        no_disease_evidence = assess_protocol_applicability(
+            {"age_min": "18 Years", "age_max": None, "conditions": ["Healthy volunteers"],
+             "eligibility": "Adults meeting generic protocol criteria. Exclusion Criteria: no relevant contraindication to the illustrative regimen."},
+            {"criteria": criteria}, "atopic dermatitis",
+        )
+        self.assertIn("subtype", no_disease_evidence["missing_criteria"])
+        narrower = assess_protocol_applicability(
+            {"age_min": "21 Years", "age_max": None, "conditions": ["Atopic dermatitis"],
+             "eligibility": "Adults with moderate-to-severe atopic dermatitis and inadequate response to topical therapy. Exclusion Criteria: no relevant contraindication to the illustrative regimen."},
+            {"criteria": criteria}, "atopic dermatitis",
+        )
+        self.assertEqual(narrower["status"], "mismatch")
+        self.assertTrue(any(x["field"] == "age" for x in narrower["mismatches"]))
