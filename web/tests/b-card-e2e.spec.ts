@@ -340,7 +340,7 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   expect(await table.locator("tbody tr").count()).toBe(3)
   expect(await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))).toEqual(["7800","6600","0"])
   await expect(page.getByRole("heading",{name:"Изварино Фарма"})).toBeVisible()
-  await expect(page.getByText(/12[\\s\\u00a0]?445,45/)).toBeVisible()
+  await expect(page.getByText(/12[\s\u00a0]?445,45/)).toBeVisible()
   const uiRevenue=await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))
   const financeXlsx=page.getByRole("link",{name:"Скачать XLSX"}).last()
   await expect(financeXlsx).toBeVisible()
