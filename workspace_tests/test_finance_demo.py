@@ -209,6 +209,7 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertIn("Права на производство", localization[13])
         self.assertIn("Квалификация производственной площадки", localization[13])
         self.assertIn("Не моделируется", localization[13])
+        self.assertIn("график денежных потоков производителя / партнёра", localization[13])
         self.assertIn("Территориальные права", rights[13])
         self.assertIn("Условия приобретения прав", rights[13])
         self.assertIn("Свобода действий", rights[13])
