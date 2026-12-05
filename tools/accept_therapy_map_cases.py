@@ -58,6 +58,9 @@ def therapy_detail(result):
     for page in result.get("countries", []):
         summary["country_details"].append(dict(
             country=page.get("country"),
+            status=page.get("status"),
+            status_counts=page.get("status_counts"),
+            source_status_counts=page.get("source_status_counts"),
             documents=[
                 compact(row, (
                     "id", "title", "edition", "publication_date", "source_date", "checked_on",
