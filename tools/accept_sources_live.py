@@ -309,8 +309,11 @@ def main():
                     for query in ("канакинумаб", "мацитентан", "ралинепаг"):
                         held_out_case(
                             query + " · held-out",
+                            # The independent commercial probe uses 180 s per INN;
+                            # keep the held-out gate bounded but do not classify a
+                            # slow source substage as a top-level job timeout at 90 s.
                             lambda query=query: commerce_summary(run(
-                                client, kind="commercial", query=query, live=True, timeout=90)),
+                                client, kind="commercial", query=query, live=True, timeout=180)),
                             validate_commercial_summary,
                             failures,
                         )
