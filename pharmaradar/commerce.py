@@ -31,6 +31,10 @@ def safe(name):
 
 
 def identity(store, client, query, grls):
+    # A study identifier is always resolved against its exact registry record;
+    # a stale local synonym or product crosswalk must not bypass NCT validation.
+    if isinstance(query, str) and NCT_ID.fullmatch(query.strip()):
+        return resolve_trial_identifier(client, query)
     folder = store.active()
     hits = links.find(folder, query)
     if not hits and ids.NCT_ID.fullmatch(query.strip().upper()):
