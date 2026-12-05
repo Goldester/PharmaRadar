@@ -386,6 +386,10 @@ test("revenue contract UI separates protocol-unverified cohort and shows scenari
   const sources = page.getByText("Источники, даты, локаторы, допущения и пробелы revenue_contract")
   await expect(sources).toBeVisible()
   await sources.click()
+  await page.getByText("benchmarks", { exact: true }).click()
+  await page.getByText("protocol_unverified_cohort", { exact: true }).click()
+  await page.getByText("Источник · 1").click()
+  await page.getByText("1.", { exact: true }).click()
   await expect(page.getByText("https://example.org/dupilumab-cohort")).toBeVisible()
 })
 
