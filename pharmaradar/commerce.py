@@ -627,6 +627,7 @@ def run(store, op, job):
         "registry": "ClinicalTrials.gov",
         "global_literature": "Europe PMC · публикации о молекуле",
         "cohort_literature": "Europe PMC · популяционные исследования",
+        "indication_classification": "МКБ-10 · классификация показания",
         "indication": "Показание",
         "russian_market": "ГРЛС и реестр цен",
     }
@@ -639,6 +640,28 @@ def run(store, op, job):
             + " · "
             + str(e.get("condition") or e.get("query") or e["status"])
         )
+
+    # ICD classification is local/cache-only unless the user granted the
+    # existing ICD/RU-guideline network consent. It is a disease-code join,
+    # never a patient-count or eligibility assertion.
+    ru_consent = getattr(op, "icd_consent", False)
+    ru_net = Network(store, net.live and ru_consent, job)
+
+    def resolve_indication_codes(condition):
+        from types import SimpleNamespace
+        try:
+            resolved = therapy.resolve(store, ru_net,
+                SimpleNamespace(query=condition, selection=None), library_files.team_index(store))
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            return {"status": "source_unavailable", "codes": [],
+                    "reason": type(exc).__name__, "source": None}
+        selected = resolved.get("selected") or {}
+        codes = selected.get("codes") or ([selected.get("code")] if selected.get("code") else [])
+        return {"status": resolved.get("status", "unknown"),
+                "codes": [c for c in codes if isinstance(c, str)],
+                "selected": {k: selected.get(k) for k in ("code", "codes", "name_ru", "name_en") if selected.get(k)},
+                "source": (resolved.get("classification") or {}).get("sources"),
+                "method": "ICD-10 code resolution through the existing Russian/WHO classification resolver; no population inference."}
 
     def search(c, p, size):
         result = registry(c, p, size, hit, requested_nct)
@@ -748,6 +771,7 @@ def run(store, op, job):
             nct=requested_nct,
             max_indications=getattr(op, "max_indications", 3),
             cohort_search=cohort_search,
+            indication_code_resolver=resolve_indication_codes,
         )
         global_task.result()
         try:
@@ -775,8 +799,6 @@ def run(store, op, job):
     from radar.commercial.discovery import market_research
     # Supplemental metadata is separate from the checksummed clinical packet.
     # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
-    ru_consent = getattr(op, "icd_consent", False)
-    ru_net = Network(store, net.live and ru_consent, job)
     def supplement(row):
         job.progress("Рыночные публикации · " + row["indication"])
         try:
