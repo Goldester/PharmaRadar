@@ -304,6 +304,10 @@ function money(v: unknown, currency: string) {
 function missingWhy(path: string) {
   const key = path.toLowerCase()
   if (key.includes("discount_rate")) return "Без ставки дисконтирования нельзя привести денежные потоки к единой дате."
+  if (key.includes("base_year") || key.includes("horizon_years")) return "Период определяет календарь продаж, затрат и дисконтирования; без него потоки нельзя разместить по годам."
+  if (key.includes("currency") || key.includes("money_basis") || key.includes("discount_rate_basis")) return "Валюта и номинальная/реальная база определяют сопоставимость потоков и ставки."
+  if (key.includes("tax_treatment")) return "Налоговый режим меняет денежные потоки после налогообложения и NPV."
+  if (key.includes("routes")) return "Маршрут определяет владельца затрат, поступлений и то, чья NPV рассчитывается."
   if (key.includes("conditional_probability")) return "Вероятность события определяет ожидаемые потоки и риск-распределение NPV."
   if (key.includes("eligible") || key.includes("access") || key.includes("share") || key.includes("duration") || key.includes("units_per_month"))
     return "Параметр меняет размер когорты, начала терапии, объём и сроки выручки."
@@ -317,6 +321,10 @@ function missingSource(path: string, item: Obj) {
   if (typeof item.locator === "string" && item.locator) return item.locator
   const key = path.toLowerCase()
   if (key.includes("discount_rate")) return "Финансовая служба: утверждённая ставка/WACC для валюты, риска и денежной базы."
+  if (key.includes("base_year") || key.includes("horizon_years")) return "Утверждённый план запуска, срок прав/патента, бюджетный горизонт и график регуляторных этапов."
+  if (key.includes("currency") || key.includes("money_basis") || key.includes("discount_rate_basis")) return "Финансовая политика, казначейство и согласованная база модели."
+  if (key.includes("tax_treatment")) return "Налоговая служба: применимый режим и перечень налогов, включённых в потоки."
+  if (key.includes("routes")) return "Утверждённая структура сделки и распределение потоков между владельцами."
   if (key.includes("conditional_probability")) return "История переходов клинических и регуляторных программ; проверенная портфельная статистика."
   if (key.includes("capex") || key.includes("transfer") || key.includes("production") || key.includes("manufacturing"))
     return "Технический трансфер, бюджет площадки, CAPEX, BOM и коммерческое предложение CMO."
