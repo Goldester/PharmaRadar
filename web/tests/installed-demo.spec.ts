@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue scenarios, four routes and XLSX", async ({ page }) => {
   test.skip(process.env.PHARMARADAR_INSTALLED_DEMO !== "1", "Requires the extracted installed demo application")
-  test.setTimeout(240_000)
+  test.setTimeout(360_000)
   page.on("pageerror", (error) => console.log("Browser pageerror:", error.stack || error.message))
   page.on("console", (message) => {
     if (message.type() === "error") console.log("Browser console error:", message.text())
@@ -30,21 +30,37 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   expect(models.some((model: any) =>
     model.model_id === "demo_snapshot_20261205" &&
     model.score_date === "2026-12-05" &&
+    model.normalizer === "V2" &&
     model.ranking_rows > 0
   )).toBe(true)
 
   await page.goto("/#radar")
   const radarText = await page.locator("body").innerText()
   console.log("Installed demo radar content:", radarText.slice(0, 1800))
-  await expect(page.getByText("05.12.2026", { exact: true })).toBeVisible({ timeout: 30_000 })
+  const dateSelect = page.getByLabel("Дата среза")
+  if (await dateSelect.count()) {
+    await expect(dateSelect).toHaveValue("demo-snapshot-20261205")
+    await expect(dateSelect.locator("option:checked")).toContainText("05.12.2026")
+  } else {
+    await expect(page.getByText("Дата среза", { exact: true }).locator(".."))
+      .toContainText("05.12.2026")
+  }
   await expect(page.locator("tbody tr").first()).toContainText("Retatrutide")
 
   await page.goto("/#therapy?q=L20")
   await page.getByRole("button", { name: "Открыть карту" }).click()
   await expect(page.getByRole("heading", { name: "Популяционные данные" })).toBeVisible({ timeout: 60_000 })
   await page.getByRole("button", { name: "США", exact: true }).click()
-  await expect(page.getByRole("heading", { name: "L20", exact: true })).toBeVisible()
+  await expect(page.getByRole("heading", {
+    name: "L20 · Atopic dermatitis — DEMO ONLY", exact: true,
+  })).toBeVisible()
   await expect(page.getByText(/no clinical recommendation/)).toBeVisible()
+  const unverifiedGroup = page.getByRole("heading", {
+    name: /Извлечённые сведения и расшифровки · нужна проверка/,
+  })
+  await expect(unverifiedGroup).toBeVisible()
+  await page.getByText("Когорта, основания и история включения").first().click()
+  await expect(page.getByText("Требуется проверка", { exact: true }).first()).toBeVisible()
 
   await page.goto("/#molecules")
   await page.getByRole("button", { name: "Глобальный поиск" }).click()
@@ -62,13 +78,23 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   const cohort = page.getByText("Когорта и клинические данные").first()
   await expect(cohort).toBeVisible({ timeout: 90_000 })
   await cohort.click()
-  await expect(page.getByText("NCT99999999").first()).toBeVisible()
+  const protocolSelect = page.getByLabel("Показание и опорный протокол")
+  await expect(protocolSelect).toBeVisible()
+  await expect(protocolSelect).toHaveValue("0")
+  await expect(protocolSelect.locator("option:checked")).toContainText("NCT99999999")
   const population = page.getByText("Популяция, цены и сценарии").first()
   await population.click()
   await expect(page.getByText("Сценарии выручки за период · не NPV").first()).toBeVisible({ timeout: 30_000 })
   for (const scenario of ["Пессимистичный", "Базовый", "Оптимистичный"]) {
     await expect(page.getByText(scenario, { exact: true }).first()).toBeVisible()
   }
+  const dossierXlsx = page.getByRole("link", { name: "Скачать XLSX" }).first()
+  await expect(dossierXlsx).toBeVisible()
+  const [dossierDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    dossierXlsx.click(),
+  ])
+  expect(dossierDownload.suggestedFilename()).toMatch(/\.xlsx$/i)
 
   await page.getByRole("button", { name: "Проверка и расчёт" }).click()
   await page.getByRole("button", { name: "Загрузить пример" }).click()
@@ -81,9 +107,11 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
     await expect(page.getByText(route, { exact: true }).first()).toBeVisible()
   }
   await expect(page.getByRole("link", { name: "Скачать XLSX" })).toBeVisible()
-  const [download] = await Promise.all([
+  const financeXlsx = page.getByRole("link", { name: "Скачать XLSX" }).last()
+  await expect(financeXlsx).toBeVisible()
+  const [financeDownload] = await Promise.all([
     page.waitForEvent("download"),
-    page.getByRole("link", { name: "Скачать XLSX" }).click(),
+    financeXlsx.click(),
   ])
-  expect(download.suggestedFilename()).toMatch(/\.xlsx$/i)
+  expect(financeDownload.suggestedFilename()).toMatch(/\.xlsx$/i)
 })
