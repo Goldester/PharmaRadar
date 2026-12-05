@@ -168,14 +168,14 @@ function RevenueContractSummary({ value }: { value: unknown }) {
     ["Доля охвата", actual.share_fraction],
     ["Упаковок на пациента в год", actual.packs_per_treated_patient_year],
     ["Цена производителя нетто", actual.manufacturer_net_rub_per_pack],
-    ["Оценка годовой выручки", actual.annual_manufacturer_revenue],
+    ["Оценка выручки за период", actual.annual_manufacturer_revenue],
   ] as const
   return (
     <section className="line mt-3">
       <h3>Выручка коммерческого досье · не NPV</h3>
       <p className="caption my-2">
         Подтверждённые входы и расчётные оценки, зарегистрированный ценовой benchmark и сценарии показаны раздельно.
-        52-week equivalent не является прогнозом запуска или денежным потоком финансового маршрута.
+        Период указан в контракте; оценка не является прогнозом запуска или денежным потоком финансового маршрута.
       </p>
       <p className="caption">Статус: {str(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
       <div className="scrollTable">
@@ -188,7 +188,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
         </table>
       </div>
       <p className="caption mt-2">Benchmark · зарегистрированный ceiling: {revenueFact(benchmark)} · {str(benchmark.status)}</p>
-      <h4 className="mt-3">Три сценария годовой выручки · не NPV</h4>
+      <h4 className="mt-3">Сценарии выручки за период · не NPV</h4>
       <div className="scrollTable">
         <table>
           <thead><tr><th>Сценарий</th><th>Выручка производителя</th><th>Статус</th><th>Блокирует</th></tr></thead>
