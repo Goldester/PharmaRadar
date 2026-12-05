@@ -95,6 +95,7 @@ def _candidate():
         "identity_review": {
             "status": "approved",
             "reviewer": "DEMO ONLY — не эксперт",
+            "demo_only": True,
             "rationale": "Синтетическая отметка для проверки интерфейса; не экспертное заключение.",
             "evidence_locator": "DEMO/identity",
             "reviewed_at": REVIEW_DATE,
@@ -106,6 +107,7 @@ def _candidate():
         "review": {
             "status": "approved",
             "reviewer": "DEMO ONLY — не эксперт",
+            "demo_only": True,
             "rationale": "Синтетическая отметка для проверки расчёта; не коммерческое одобрение.",
             "reviewed_at": REVIEW_DATE,
             "approved_input_sha256": None,
