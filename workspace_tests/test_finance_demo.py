@@ -48,6 +48,23 @@ class FinanceDemoTest(unittest.TestCase):
                 self.assertEqual(case["candidate"]["identity_review"]["status"], "approved")
                 self.assertEqual(case["candidate"]["review"]["status"], "approved")
 
+        expected_company_npv = {
+            "development": (1_870_000, 2_370_000, 2_870_000),
+            "licensing": (1_550_000, 2_050_000, 2_550_000),
+            "localization": (1_880_000, 2_370_000, 2_860_000),
+            "rights_acquisition": (-100_000, 400_000, 900_000),
+        }
+        for route_name, expected_values in expected_company_npv.items():
+            for scenario_name, expected_value in zip(
+                ("pessimistic", "base", "optimistic"), expected_values
+            ):
+                actual = result["routes"][route_name]["scenarios"][scenario_name]["perspectives"]["izvarino"]["expected_npv"]
+                self.assertEqual(actual, expected_value, f"{route_name}/{scenario_name}")
+        expected_partner_npv = {"pessimistic": 37_000, "base": 45_000, "optimistic": 53_000}
+        for scenario_name, expected_value in expected_partner_npv.items():
+            actual = result["routes"]["localization"]["scenarios"][scenario_name]["perspectives"]["manufacturing_partner"]["expected_npv"]
+            self.assertEqual(actual, expected_value, f"localization/{scenario_name}/manufacturing_partner")
+
         local = result["routes"]["localization"]["scenarios"]["base"]["perspectives"]
         rights = result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]
         self.assertEqual(local["izvarino"]["expected_npv"], 2_370_000)
