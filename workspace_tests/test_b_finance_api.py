@@ -102,5 +102,108 @@ class FinanceApiTests(unittest.TestCase):
             self.assertEqual(self.calculate(client,self.approve(client,edited,"commercial"))["status"],"failed")
 
 
+    def test_conditional_route_draft_two_approvals_and_standard_xlsx(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from radar.commercial.auto_route_draft import POLICY, ROUTES, SCENARIOS
+
+        with TemporaryDirectory() as home, TestClient(create_app(home),base_url="http://localhost") as client:
+            packet = pending_packet()
+            c = packet["candidate"]
+            # Sparse-source ordinary-profile fixture, never represented as a live INN.
+            packet["patient_forecast"]["inputs"] = {}
+            c["research_context"] = {"auto_finance_intake": {
+                "schema": "pharmaradar.commercial.auto_finance_intake.v1",
+                "scope": {"nct": c["nct"], "indication": c["indication"], "territory": "RU"},
+                "source_inputs": {"eligible_patients": {"value": None, "status": "missing"}},
+                "scenarios": {name: {"forecast_prefill": {"kind": None, "inputs": {}}} for name in SCENARIOS},
+            }}
+            response = client.post("/api/v1/finance-route-draft",headers=HEADERS,json=packet)
+            self.assertEqual(response.status_code,200,response.text)
+            draft=response.json()
+            self.assertEqual(draft["conditional_policy"], POLICY)
+            self.assertEqual(set(draft["routes"]),set(ROUTES))
+            for route in ROUTES:
+                cases=draft["routes"][route]["cases"]
+                self.assertEqual(set(cases),set(SCENARIOS))
+                for case in cases.values():
+                    self.assertEqual(case["candidate"]["identity_review"]["status"],"pending")
+                    self.assertEqual(case["candidate"]["review"]["status"],"pending")
+                    original=case["candidate"]["research_context"]["auto_finance_intake"]["source_inputs"]
+                    self.assertIsNone(original["eligible_patients"]["value"])
+                    self.assertEqual(case["patient_forecast"]["inputs"]["existing_eligible"]["confidence"],"low")
+                    self.assertEqual(case["route_evidence"],{})
+
+            def calculate_envelope(value):
+                reply=client.post("/api/v1/jobs",headers=HEADERS,json={
+                    "kind":"finance","query":"","operation":"route-comparison","payload":json.dumps(value)})
+                self.assertEqual(reply.status_code,200,reply.text)
+                ident=reply.json()["id"]
+                deadline=monotonic()+20
+                while monotonic()<deadline:
+                    state=client.get("/api/v1/jobs/"+ident).json()
+                    if state["status"] not in ("queued","running"):
+                        return ident,state
+                    sleep(.02)
+                self.fail("Conditional finance job did not finish")
+
+            def approve(value,gate,**extra):
+                record=dict(reviewer="Synthetic QA "+gate,reviewed_at="2026-01-01",
+                    rationale="Synthetic conditional sensitivity regression only",all_cases_confirmed=True)
+                if gate=="identity":
+                    record.update(evidence_locator="Synthetic locator",**{key:True for key in CHECKS})
+                else:
+                    record.update(assumptions_confirmed=True,conditional_coverage_confirmed=True,no_project_confirmed=True)
+                record.update(extra)
+                return client.post("/api/v1/review-approval",headers=HEADERS,json={"packet":value,"gate":gate,"record":record})
+
+            self.assertEqual(calculate_envelope(draft)[1]["status"],"failed")
+            self.assertNotEqual(approve(draft,"identity",all_cases_confirmed=False).status_code,200)
+            response=approve(draft,"identity")
+            self.assertEqual(response.status_code,200,response.text)
+            identity=response.json()
+            self.assertEqual(calculate_envelope(identity)[1]["status"],"failed")
+            self.assertNotEqual(approve(identity,"commercial",conditional_coverage_confirmed=False).status_code,200)
+            response=approve(identity,"commercial")
+            self.assertEqual(response.status_code,200,response.text)
+            signed=response.json()
+            ident,state=calculate_envelope(signed)
+            self.assertEqual(state["status"],"done",str(state)[:4000])
+            result=state["result"]
+            self.assertIsNone(result["decision"]["first_route_to_study"])
+            self.assertEqual(result["refusal"]["expected_npv"],0)
+            self.assertEqual(set(result["decision"]["conditional_scenario_priority"]),set(SCENARIOS))
+            for route in ROUTES:
+                for name in SCENARIOS:
+                    calculated=result["calculations"][route]["cases"][name]
+                    forecast=calculated["patient_forecast"]
+                    self.assertGreater(len(forecast["annual_schedule"]),1)
+                    self.assertTrue(all(row["gross_net_price_revenue"] is not None for row in forecast["annual_schedule"]))
+                    self.assertIsNotNone(result["routes"][route]["scenarios"][name]["perspectives"]["izvarino"]["expected_npv"])
+                    self.assertEqual(result["routes"][route]["scenarios"][name]["feasibility"]["status"],"needs_evidence")
+                self.assertIsNotNone(result["decision"]["break_even"][route]["break_even_net_price_per_unit"])
+            self.assertIsNotNone(result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["manufacturing_partner"]["expected_npv"])
+
+            response=client.get("/api/v1/jobs/"+ident+"/result.xlsx")
+            self.assertEqual(response.status_code,200,response.text if response.status_code!=200 else "")
+            book=load_workbook(BytesIO(response.content),data_only=True)
+            for i,route in enumerate(ROUTES,start=2):
+                value=book["Матрица маршрутов"].cell(i,5).value
+                self.assertAlmostEqual(value,result["routes"][route]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"],places=4)
+            self.assertEqual(book["Матрица маршрутов"]["E6"].value,0)
+            approved=[row for row in book["Подтверждения"].values if row[3]=="Подтверждено"]
+            self.assertEqual(len(approved),24)
+            self.assertTrue(all(isinstance(row[6],str) and len(row[6])==64 for row in approved))
+            self.assertTrue(any(row[0]=="Условный экономический приоритет" for row in book["Итог"].values))
+            book.close()
+
+            stale=deepcopy(signed)
+            stale["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"]*=2
+            self.assertEqual(calculate_envelope(stale)[1]["status"],"failed")
+            stale=deepcopy(signed)
+            stale.pop("refusal")
+            self.assertEqual(calculate_envelope(stale)[1]["status"],"failed")
+
+
 if __name__=="__main__":
     unittest.main()
