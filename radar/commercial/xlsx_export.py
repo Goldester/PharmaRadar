@@ -105,8 +105,9 @@ def _revenue_contracts(result):
         if not isinstance(revenue_contract, dict):
             revenue_contract = (preliminary.get("funnel") or {}).get("revenue_contract")
         if isinstance(revenue_contract, dict):
-            yield (dossier.get("indication") or revenue_contract.get("scope", {}).get("indication"),
-                   dossier.get("anchor_nct") or revenue_contract.get("scope", {}).get("anchor_nct"),
+            scope = revenue_contract.get("scope") or {}
+            yield (dossier.get("indication") or scope.get("indication"),
+                   dossier.get("anchor_nct") or scope.get("anchor_nct"),
                    revenue_contract)
 
 
@@ -189,7 +190,8 @@ def _summary_rows(result, cases):
         funnel = contract.get("funnel") or {}
         scoped = funnel.get("scoped_market") or {}
         scoped_inputs = scoped.get("inputs") or {}
-        eligible = scoped_inputs.get("eligible") or (funnel.get("actual") or {}).get("inputs", {}).get("eligible_patients") or {}
+        actual_inputs = (funnel.get("actual") or {}).get("inputs") or {}
+        eligible = scoped_inputs.get("eligible") or actual_inputs.get("eligible_patients") or {}
         if indication not in new_revenue_indications:
                 rows.extend([
                 (f"Когорта · определение · {indication}", {
