@@ -43,6 +43,11 @@ STATUS_LABELS = {
     "pending": "Ожидает подтверждения", "approved": "Подтверждено", "lower_bound": "Нижняя оценка",
     "source_unavailable": "Источник недоступен",
     "not_found_in_checked_search": "Не найдено в проверенном поиске", "unresolved": "Не разрешено",
+    "unknown": "Неизвестно / не подтверждено", "not_requested": "Не запрашивалось",
+    "no_matches": "Совпадений не найдено", "found": "Найдено",
+    "needs_manual_review": "Требует ручной проверки",
+    "missing_eligible_denominator": "Нет подтверждённого знаменателя целевой когорты",
+    "not_verified_in_source_bundle": "Не подтверждено в наборе источников",
     "not_applicable": "Не применимо", "not_comparable": "Нет сопоставимых маршрутов",
     "scenario_sensitive": "Результат зависит от сценария",
     "stable_within_supplied_cases": "Приоритет устойчив в проверенных сценариях",
@@ -145,6 +150,14 @@ FIELD_LABELS = {
     "market_access": "Доступ к терапии", "market_share": "Охват рынка",
     "regimen_exposure": "Схема и длительность терапии", "manufacturer_price": "Чистая цена производителя",
     "severity": "Тяжесть заболевания", "treatment_line": "Линия терапии",
+    "route_evidence": "Доказательства по маршруту", "manufacturing_rights": "Права на производство",
+    "site_qualification": "Квалификация производственной площадки",
+    "transfer_requirements": "Требования к трансферу технологии", "contract_terms": "Условия контракта",
+    "territorial_rights": "Территориальные права", "acquisition_terms": "Условия приобретения прав",
+    "freedom_to_operate": "Свобода действий / патентные ограничения",
+    "clinical_benefit": "Клиническая польза", "development_budget": "Бюджет разработки",
+    "development_capability": "Возможности разработки", "license_terms": "Условия лицензии",
+    "discount_rate": "Ставка дисконтирования", "net_price_per_unit": "Чистая цена за единицу терапии",
     "actual": "Фактические данные", "actual_estimate": "Фактическая оценка",
     "benchmarks": "Справочные ориентиры", "route": "Маршрут", "action": "Решение", "outcome": "Исход",
 }
@@ -196,7 +209,8 @@ def _label_token(value):
 def _display_text(value):
     if value in TOKEN_LABELS or value.startswith("pharmaradar.") or re.fullmatch(r"[a-z][a-z0-9_]*", value):
         return _label_token(value)
-    if re.search(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", value) and "://" not in value:
+    if (re.search(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", value) or
+            re.search(r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b", value)) and "://" not in value:
         return re.sub(
             r"(?<![A-Za-z0-9])([a-z][a-z0-9_]*)(?![A-Za-z0-9])",
             lambda match: _label_token(match.group(1)),
