@@ -393,9 +393,21 @@ def _finance_inputs_ready(forecast, integration, model, coverage):
         "currency", "base_year", "horizon_years", "money_basis", "discount_rate_basis"
     )):
         return False
-    if not isinstance(model.get("tax_treatment"), dict) or not isinstance(model.get("discount_rate"), dict):
+    tax = model.get("tax_treatment")
+    rates = model.get("discount_rate")
+    routes = model.get("routes")
+    if not isinstance(tax, dict) or any(tax.get(owner) not in {"pre_tax", "tax_cash_flows_included"}
+                                       for owner in ("izvarino", "manufacturing_partner")):
         return False
-    if not isinstance(model.get("routes"), dict) or not isinstance(model.get("events"), list):
+    if not isinstance(rates, dict) or any(not isinstance(rates.get(owner), dict)
+                                          for owner in ("izvarino", "manufacturing_partner")):
+        return False
+    if (not isinstance(routes, dict) or routes.get("izvarino") not in
+            {"own_development", "license_in", "rights_acquisition"} or
+            "manufacturing_partner" not in routes or
+            routes.get("manufacturing_partner") not in {None, "contract_manufacturing"}):
+        return False
+    if not isinstance(model.get("events"), list):
         return False
     if not isinstance(model.get("cash_flows"), list) or not model["cash_flows"]:
         return False
