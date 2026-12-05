@@ -246,25 +246,28 @@ def regional(country, selected, net, store, full=False):
             r"chatbot|adherence to|compliance with|impact of", title, re.I
         ):
             continue
-        docs.append(
-            dict(
-                id=country + ":PMID:" + pmid,
-                country=country,
-                title=title,
-                url="https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/",
-                edition=article.get("pubYear"),
-                section="Реферат",
-                authors=authors,
-                access="publisher_abstract_index",
-                status="needs_manual_review",
-                scope="кандидат по названию или авторству",
-                coverage="partial",
-                receipt=article.get("library_receipt") or receipt.get("sha256"),
-            )
-        )
-        doc = docs[-1]
-        sections = [("Реферат", guide.norm(article.get("abstractText")))]
         pmc = article.get("pmcid") or ""
+        doc = dict(
+            id=country + ":PMID:" + pmid,
+            country=country,
+            pmid=pmid,
+            pmcid=pmc or None,
+            title=title,
+            url="https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/",
+            edition=article.get("pubYear"),
+            section="Abstract",
+            authors=authors,
+            access="publisher_abstract_index",
+            status="needs_manual_review",
+            scope="кандидат по названию или авторству",
+            coverage="partial",
+            receipt=article.get("library_receipt") or receipt.get("sha256"),
+            full_text_status="not_requested" if not full else "not_available_or_not_open_access",
+            full_text_rights_status="not_checked" if not full else "not_confirmed",
+        )
+        docs.append(doc)
+        sections = [("Abstract", guide.norm(article.get("abstractText")), None)]
+        license_url = None
         if (
             full
             and country in {"JP", "CN"}
@@ -272,28 +275,56 @@ def regional(country, selected, net, store, full=False):
             and re.fullmatch(r"PMC\d+", pmc)
             and article.get("isOpenAccess") == "Y"
         ):
+            from urllib.parse import urlsplit
             from xml.etree import ElementTree as ET
+
+            full_text_url = guide.EPMC + pmc + "/fullTextXML"
+
+            def validate(raw, meta):
+                final = urlsplit(meta.get("final", full_text_url))
+                if final.scheme != "https" or final.netloc.lower() != "www.ebi.ac.uk":
+                    raise ValueError("Unexpected full-text response host")
+                try:
+                    checked_article(raw, pmid)
+                except ParseError as exc:
+                    raise ValueError("Invalid article XML") from exc
 
             try:
                 raw, meta = net.read(
-                    guide.EPMC + pmc + "/fullTextXML",
-                    lambda raw, _meta: checked_article(raw, pmid),
+                    full_text_url,
+                    validate,
                     ttl=30 * 86400,
+                    limit=8_000_000,
                 )
                 xml, license_url = checked_article(raw, pmid)
-                doc["full_text_source"] = meta
-                doc["full_text_license"] = license_url
-                doc["full_text_rights_status"] = "article_license_verified"
+                if xml.find("./body") is None:
+                    raise ValueError("Full-text article body missing")
+                doc.update(
+                    full_text_source=meta,
+                    full_text_url=full_text_url,
+                    full_text_sha256=meta.get("sha256"),
+                    full_text_license=license_url,
+                    full_text_status="found",
+                    full_text_rights_status="article_license_verified",
+                    access="public_full_text_xml",
+                )
+                sections = []
                 for sec in xml.findall(".//body//sec"):
                     head = " ".join(sec.findtext("title", "").split()) or sec.get("id")
                     if head:
-                        sections.extend((head, " ".join(p.itertext())) for p in sec.findall("p"))
+                        sections.extend(
+                            (head, " ".join(p.itertext()), sec.get("id") or p.get("id"))
+                            for p in sec.findall("p")
+                        )
+                if not sections:
+                    sections = [("Full text body", " ".join(xml.find("./body").itertext()), None)]
             except (OSError, ValueError, ET.ParseError) as exc:
-                doc["full_text_error"] = str(exc)[:120]
+                doc["full_text_status"] = "source_unavailable" if isinstance(exc, OSError) else "needs_manual_review"
+                doc["full_text_error"] = str(exc)[:160]
                 doc["full_text_rights_status"] = "not_confirmed"
         mentioned = set()
-        for area, body in sections:
-            for pos, sentence in enumerate(us.sentences(body)):
+        for paragraph_number, (area, body, section_id) in enumerate(sections, 1):
+            for sentence_number, sentence in enumerate(us.sentences(body), 1):
                 found = guide.extract(
                     sentence, title + " " + area, us.terms(selected["family_name_en"]), dictionary
                 )
@@ -301,25 +332,47 @@ def regional(country, selected, net, store, full=False):
                     continue
                 names = [x["name"] for x in found["drug_mentions"]]
                 mentioned.update(names)
+                display = guide.display_fields(sentence, found["target"], found["drug_mentions"], license_url)
+                has_full_text = doc.get("full_text_status") == "found"
                 candidates.append(
                     dict(
                         doc_id=doc["id"],
                         section=area,
-                        source_url=doc["url"],
+                        source_url=doc.get("full_text_url") or doc["url"],
                         original=" / ".join(names),
                         inns=names,
                         polarity=None,
-                        review_status="needs_manual_review",
+                        review_status="machine_extracted_needs_clinical_review" if has_full_text else "needs_manual_review",
                         timing=dict(edition=doc["edition"]),
                         consumer_drug_projection_allowed=False,
-                        locator=dict(pmid=pmid, sentence=pos + 1),
-                        statement="Совпадение с каталогом V2 в формулировке назначения. Страна, когорта и применимость требуют проверки.",
+                        locator=dict(
+                            pmid=pmid,
+                            pmcid=pmc or None,
+                            paragraph=paragraph_number,
+                            sentence=sentence_number,
+                            section_id=section_id,
+                            sentence_sha256=hashlib.sha256(sentence.encode()).hexdigest(),
+                            full_text_sha256=doc.get("full_text_sha256"),
+                        ),
+                        statement="Explicit treatment-directive candidate; verify the exact cohort, treatment position and complete regimen in the source.",
+                        cohort=display["cohort"],
+                        line=None,
+                        line_status="not_extracted",
+                        regimen_mentions=display["regimen_mentions"],
+                        fragment=display["fragment"],
+                        fragment_status=display["fragment_status"],
+                        source_status="found" if has_full_text else "found_metadata_only",
                     )
                 )
         doc["candidate_medicines"] = sorted(mentioned)
-    receipt.update(candidates=len(docs), total=(data or {}).get("hitCount"))
+    receipt.update(
+        candidates=len(docs),
+        total=(data or {}).get("hitCount"),
+        full_text_found=sum(d.get("full_text_status") == "found" for d in docs),
+        full_text_review_required=sum(d.get("full_text_status") == "needs_manual_review" for d in docs),
+        full_text_unavailable=sum(d.get("full_text_status") == "source_unavailable" for d in docs),
+    )
     return dict(documents=docs, guideline_candidates=candidates, discovery=dict(sources=[receipt]))
-
 
 def personal(store, code, pages):
     for r in links.records(store, kind="therapy"):
