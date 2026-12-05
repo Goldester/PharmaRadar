@@ -112,19 +112,43 @@ def task(store, request, job):
     if kind in ("commercial","review"):
         from . import commerce
         return commerce.run(store,request,job)
-    packet = json.loads(request.payload) if isinstance(request.payload, str) else request.payload
     if kind == "finance":
         from radar.commercial.dossier import build_dossier, build_scenarios, build_route_comparison
+
+        if request.operation == "demo-package":
+            if not request.demo_profile:
+                raise Problem("Демонстрационный пакет доступен только в демопрофиле.")
+            from radar.commercial.demo_finance import build_demo_package
+            return build_demo_package()
+
+        try:
+            packet = json.loads(request.payload) if isinstance(request.payload, str) else request.payload
+        except (TypeError, json.JSONDecodeError) as exc:
+            detail = getattr(exc, "msg", str(exc))
+            line = getattr(exc, "lineno", None)
+            column = getattr(exc, "colno", None)
+            location = f" (строка {line}, столбец {column})" if line is not None else ""
+            raise Problem("JSON не прошёл серверный разбор" + location + ": " + detail) from None
+
+        if isinstance(packet, dict) and packet.get("demo_profile") and not request.demo_profile:
+            raise Problem("Демо-подтверждения недействительны вне демопрофиля. Загрузи рабочий пакет с двумя экспертными проверками.")
+        if request.demo_profile and (not isinstance(packet, dict) or packet.get("demo_profile") is not True):
+            raise Problem("В демопрофиле ожидается пакет с явной меткой demo_profile=true.")
 
         job.progress("Проверяю подтверждения и финансовые предпосылки")
         try:
             if request.operation == "scenarios":
-                return build_scenarios(packet)
+                return build_scenarios(packet, allow_demo=request.demo_profile)
             if request.operation == "route-comparison":
-                return build_route_comparison(packet)
-            return build_dossier(packet)
-        except (KeyError, ValueError):
-            raise Problem(
-                "Расчёт отклонён. Проверь полноту исходных данных, согласованность сценария и оба экспертных подтверждения с актуальными SHA-256."
-            ) from None
+                return build_route_comparison(packet, allow_demo=request.demo_profile)
+            return build_dossier(packet, allow_demo=request.demo_profile)
+        except (KeyError, ValueError) as exc:
+            detail = str(exc).strip() or "неизвестная ошибка проверки"
+            action = (
+                "проверь указанный маршрут и сценарий, заполни отмеченные входы, пересчитай SHA-256 и получи оба подтверждения заново"
+                if request.operation == "route-comparison" else
+                "исправь указанный параметр, пересчитай SHA-256 и получи оба подтверждения заново"
+            )
+            raise Problem("Расчёт отклонён: " + detail + ". Действие: " + action + ".") from None
+    packet = json.loads(request.payload) if isinstance(request.payload, str) else request.payload
     raise Problem("Неизвестная операция.")
