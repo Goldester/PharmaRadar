@@ -175,6 +175,44 @@ class FinanceDemoTest(unittest.TestCase):
 
 
 
+    def test_xlsx_localization_and_rights_acquisition_blockers_are_readable(self):
+        result = build_route_comparison(build_demo_package(), allow_demo=True)
+        result["decision"]["break_even"]["localization"] = {
+            "status": "blocked",
+            "blockers": [
+                "route_evidence.manufacturing_rights",
+                "route_evidence.site_qualification",
+                "manufacturing_partner cash-flow schedule: not_modelled",
+            ],
+            "next_action": "Confirm manufacturing rights and site qualification.",
+        }
+        result["decision"]["break_even"]["rights_acquisition"] = {
+            "status": "blocked",
+            "blockers": [
+                "route_evidence.territorial_rights",
+                "route_evidence.acquisition_terms",
+                "route_evidence.freedom_to_operate",
+            ],
+            "next_action": "Confirm territorial rights, acquisition terms and freedom to operate.",
+        }
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        rows = list(workbook["Приоритет и пороги"].iter_rows(values_only=True))
+        localization = next(row for row in rows if row[0] == "Локализация")
+        rights = next(row for row in rows if row[0] == "Покупка прав")
+        for row in (localization, rights):
+            self.assertEqual(row[1], "Заблокировано")
+            self.assertIsNone(row[3])
+            self.assertIsNone(row[5])
+            self.assertIsNone(row[6])
+            self.assertTrue(row[13])
+            self.assertTrue(row[14])
+        self.assertIn("Права на производство", localization[13])
+        self.assertIn("Квалификация производственной площадки", localization[13])
+        self.assertIn("Не моделируется", localization[13])
+        self.assertIn("Территориальные права", rights[13])
+        self.assertIn("Условия приобретения прав", rights[13])
+        self.assertIn("Свобода действий", rights[13])
+
     def test_partial_route_xlsx_preserves_missing_net_price_and_blocked_threshold(self):
         package = build_demo_package()
         missing_price = {
