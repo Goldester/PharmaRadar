@@ -144,11 +144,11 @@ class CommercialExportTest(unittest.TestCase):
         summary = list(book["Итог"].values)
         self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
                             for row in summary))
-        self.assertTrue(any(row[0].endswith("pessimistic · не NPV") and row[1] == 100.0
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("pessimistic · не NPV") and row[1] == 100.0
                             for row in summary))
-        self.assertTrue(any(row[0].endswith("base · не NPV") and row[1] == 200.0
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("base · не NPV") and row[1] == 200.0
                             for row in summary))
-        self.assertTrue(any(row[0].endswith("optimistic · не NPV") and row[1] == 300.0
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300.0
                             for row in summary))
         self.assertEqual(len(book["Итог"]._charts), 1)
         revenue_header = next(i for i, row in enumerate(summary, 1)
@@ -162,21 +162,21 @@ class CommercialExportTest(unittest.TestCase):
         summary = list(workbook["Итог"].values)
         self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
                             for row in summary))
-        self.assertTrue(any(row[0].startswith("Фактическая выручка досье") and row[1] == 500000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Фактическая выручка досье") and row[1] == 500000
                             for row in summary))
-        self.assertTrue(any(row[0].endswith("pessimistic · не NPV") and row[1] == 100000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("pessimistic · не NPV") and row[1] == 100000
                             for row in summary))
-        self.assertTrue(any(row[0].endswith("base · не NPV") and row[1] == 200000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("base · не NPV") and row[1] == 200000
                             for row in summary))
-        self.assertTrue(any(row[0].endswith("optimistic · не NPV") and row[1] == 300000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300000
                             for row in summary))
         self.assertEqual(len(workbook["Итог"]._charts), 1)
         funnel = list(workbook["Воронка"].values)
-        self.assertTrue(any(row[0].endswith("revenue_contract.actual_estimate.eligible_patients") and row[1] == 120
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.actual_estimate.eligible_patients") and row[1] == 120
                             for row in funnel))
-        self.assertTrue(any("manufacturer_net_rub_per_pack" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and "manufacturer_net_rub_per_pack" in str(row[1]) for row in summary))
         sources = list(workbook["Источники"].values)
-        self.assertTrue(any(row[0] == "https://example.org/cohort" for row in sources))
+        self.assertTrue(any(isinstance(row[0], str) and row[0] == "https://example.org/cohort" for row in sources))
 
     def test_route_matrix_keeps_owner_npvs_numeric_and_separate(self):
         routes = {}
