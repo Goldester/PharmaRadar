@@ -296,6 +296,7 @@ def _foreign_reference_band(foreign):
                 "source_date": deepcopy(fact.get("source_date")),
                 "method": fact.get("method"),
                 "comparator_inn": row.get("comparator_inn"),
+                "basis": row.get("basis"),
                 "country": row.get("country"),
                 "price_tier": row.get("price_tier"),
                 "status": "reference_only",
