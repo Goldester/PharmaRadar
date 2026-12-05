@@ -68,12 +68,15 @@ def normalize_pack(presentation):
         return None
     tab = re.fullmatch(r"(таблетки(?: с пролонгированным высвобождением)?(?:, [а-я ]+)*),\s*(\d+(?:\.\d+)?)\s*(мг|мкг),\s*(\d+(?:\.0+)?)\s*шт\.\s*[—–-]\s*(?:блистер\w*|упаковк\w* ячейков\w* контурн\w*|контурн\w* ячейков\w* упаковк\w*|банк\w*(?: полимерн\w*)?|флакон\w*)\s*\((\d+)\)\s*[—–-]\s*пачк\w* картонн\w*", p)
     if tab:
-        strength, count, multiplier = dec(tab[2]), dec(tab[4]), dec(tab[5])
-        if any(x is None for x in (strength,count,multiplier)):
+        strength, count, blister_units = dec(tab[2]), dec(tab[4]), dec(tab[5])
+        if (any(x is None for x in (strength,count,blister_units)) or
+                count != count.to_integral_value() or blister_units != blister_units.to_integral_value() or
+                blister_units <= 0 or count <= 0 or count % blister_units != 0):
             return None
         return {"form": "extended_release_tablet" if "пролонгированным" in tab[1] else "tablet",
                 "strength": str(strength), "strength_unit": tab[3],
-                "units_per_pack": int(count * multiplier), "unit": "tablet"}
+                "units_per_pack": int(count), "units_per_blister": int(blister_units),
+                "blisters_per_pack": int(count / blister_units), "unit": "tablet"}
     sy = re.fullmatch(r"(?:раствор для подкожного введения,\s*)?(\d+(?:\.\d+)?)\s*мг/мл,\s*(\d+(?:\.\d+)?)\s*мл\s*[—–-]\s*шприц\w*(?: с системой защиты)?\s*\((\d+)\)(?:\s*[—–-]\s*пачк\w* картонн\w*)?", p)
     if sy:
         concentration, ml, count = (dec(x) for x in sy.groups())
