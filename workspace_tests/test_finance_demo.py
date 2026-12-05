@@ -137,6 +137,11 @@ class FinanceDemoTest(unittest.TestCase):
         ))
         annual_sheet = workbook["Годовой прогноз"]
         self.assertTrue(any(
+            annual_sheet.cell(row, 3).data_type == "n" and
+            annual_sheet.cell(row, 3).number_format == COUNT_FORMAT
+            for row in range(2, annual_sheet.max_row + 1)
+        ))
+        self.assertTrue(any(
             annual_sheet.cell(row, 9).data_type == "n" and
             annual_sheet.cell(row, 9).number_format == MONEY_FORMAT
             for row in range(2, annual_sheet.max_row + 1)
@@ -156,7 +161,7 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertIn("Приоритет и пороги", workbook.sheetnames)
         decision_sheet = workbook["Приоритет и пороги"]
         decision_rows = list(decision_sheet.values)
-        first_row = next(row for row in decision_rows[1:] if row[2] is True)
+        first_row = next(row for row in decision_rows[1:] if row[2] == "Да")
         first_route = result["decision"]["first_route_to_study"]
         first_threshold = result["decision"]["break_even"][first_route]
         self.assertEqual(first_row[0], ROUTE_NAMES[first_route])
