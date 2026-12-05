@@ -292,16 +292,23 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             status, terms = "unique_source_candidate", _clinical_terms(exact, matched[0] if matched else search_query)
         elif len(exact) == 1:
             status, terms = "truncated_search_requires_review", []
-        elif len(russian) == 1 and CYRILLIC.search(russian[0]["inn"]):
-            status, terms = "russian_name_candidate", []
-        elif not CYRILLIC.search(query) and not ID.fullmatch(query):
+        elif CYRILLIC.search(query):
+            # Any Russian INN can proceed to clinical search even when GRLS,
+            # ChEMBL and the curated crosswalk cannot confirm its Latin name.
+            # Bounded transliterations are search hints only; identity remains
+            # pending and downstream evidence is provisional.
+            status = "russian_name_candidate" if len(russian) == 1 else "unresolved_search_only"
+            terms = search_queries[:7]
+        elif not ID.fullmatch(query):
             status, terms = "literal_registry_search_only", [query]
         else:
             status, terms = "unresolved", []
 
     russian_inn = russian[0]["inn"] if len(russian) == 1 else None
     russian_inn_basis = "grls_or_local_crosswalk" if russian_inn else None
-    if not russian_inn and CYRILLIC.search(query) and status == "unique_source_candidate":
+    if not russian_inn and CYRILLIC.search(query) and status in {"unique_source_candidate", "unresolved_search_only"}:
+        # Keep the user's literal Russian input available for GRLS/market lookup;
+        # this is a search hint, never a registration assertion.
         russian_inn = query
         russian_inn_basis = "original_query_search_only"
     identity_mapping = None
@@ -317,7 +324,16 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
                             "crosswalk_version": CROSSWALK_SCHEMA}
     return {"schema": "pharmaradar.commercial.identity_resolution.v1",
             "query": query, "status": status, "review_status": "pending",
-            "clinical_search_terms": terms, "russian_inn_candidate": russian_inn,
+            "clinical_search_terms": terms,
+            "clinical_search_terms_basis": (
+                "unverified_transliteration_search_hints"
+                if status in {"russian_name_candidate", "unresolved_search_only"}
+                else "chembl_exact_name_candidate" if status == "unique_source_candidate"
+                else "literal_user_query" if status == "literal_registry_search_only"
+                else "none"
+            ),
+            "clinical_search_terms_verified": False,
+            "russian_inn_candidate": russian_inn,
             "international_inn_candidate": international,
             "russian_name_candidates": russian, "identity_mapping": identity_mapping,
             "russian_inn_basis": russian_inn_basis,
