@@ -378,12 +378,12 @@ def _matches_reference_scope(reference, scope):
         return False
     if reference.get("indication") != scope.get("indication"):
         return False
-    if reference.get("territory") not in (None, scope.get("territory", "RU")):
+    if scope.get("territory") and reference.get("territory") != scope.get("territory"):
         return False
-    if reference.get("related_dossier_anchor_nct") not in (None, scope.get("anchor_nct")):
+    if scope.get("anchor_nct") and reference.get("related_dossier_anchor_nct") != scope.get("anchor_nct"):
         return False
     terms = {str(x).casefold() for x in scope.get("inn_terms", [])}
-    if reference.get("inn") and str(reference["inn"]).casefold() not in terms:
+    if terms and str(reference.get("inn") or "").casefold() not in terms:
         return False
     return True
 

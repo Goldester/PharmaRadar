@@ -130,3 +130,14 @@ def test_range_keeps_base_null_instead_of_inventing_a_midpoint():
     assert values[1] is None
     assert values[2] is not None
     assert result["first_missing_link"]["field"] == "eligible_patients"
+
+def test_missing_anchor_nct_in_reference_scope_is_not_reused():
+    incomplete_scope = {
+        "inn": "dupilumab", "indication": "atopic dermatitis", "territory": "RU",
+        "related_dossier_anchor_nct": None,
+        "presentation": "300 mg/2 syringes", "price_registry_id": "RU-123",
+    }
+    result = build_revenue_contract(cohort(), funnel(reference_scope=incomplete_scope), [anchor()])
+    assert result["actual_estimate"]["packs_per_treated_patient_year"]["status"] == "missing"
+    assert result["benchmarks"]["registered_ceiling"]["value"] is None
+    assert all(x["manufacturer_revenue"]["value"] is None for x in result["revenue_scenarios"])
