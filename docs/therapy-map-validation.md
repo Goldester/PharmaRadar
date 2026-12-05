@@ -16,6 +16,15 @@ The dates below distinguish guideline edition/publication date from the date the
 | Japan | Japanese Society of Neurology, *Parkinson's Disease Clinical Practice Guideline 2018* | 2018 | Official catalogue page found. It lists chapters on L-dopa, dopamine agonists, MAO-B/COMT inhibitors, other medicines, surgery and rehabilitation. The society page prohibits printing/reproduction and limits AI reuse; metadata only, no recommendation extraction. [Official page](https://neurology-jp.org/guidelinem/parkinson_2018.html). |
 | China | *Chinese Guidelines for the Treatment of Parkinson's Disease*, fifth edition | 2026-06-08 | Found. The abstract describes stage-specific care, motor/non-motor symptoms, pharmacological and non-pharmacological treatment; individual regimens were not extracted. [DOI](https://doi.org/10.3760/cma.j.cn113694-20260101-00001). |
 
+### K50 — Crohn disease (additional held-out case)
+
+The PR27 live matrix added K50 as a second unfamiliar therapeutic-area case. The US runtime catalogue now includes these two official metadata fallbacks; neither creates a recommendation row until clinical and rights review is complete.
+
+| Country | Document | Edition / publication date | Treatment scope and search state |
+|---|---|---|---|
+| United States | ACG, *Clinical Guideline: Management of Crohn's Disease in Adults* | 2025; catalogue updated June 2025 | Official 2025 highlights metadata found. Adult suspected, newly diagnosed or established Crohn disease, including luminal, fistulizing and stricturing phenotypes. Metadata only in this fallback; no treatment statements extracted. [ACG catalogue](https://gi.org/guidelines/); [2025 highlights](https://gi.org/wp-content/uploads/2018/04/ACG_CrohnsHighight2025.pdf). |
+| United States | AGA, *Pharmacological Management of Moderate-to-Severe Crohn's Disease* | Published 2025-11-20; living guideline reviewed 2026-03 | Official page metadata found. Adult outpatients with moderate-to-severely active Crohn disease only; the March 2026 panel review issued no new or amended recommendations. Not a default source for paediatric or mild disease. Metadata only in this fallback; no treatment statements extracted. [AGA guideline](https://gastro.org/clinical-guidance/pharmacological-management-of-moderate-to-severe-crohns-disease/). |
+
 ### E11 — type 2 diabetes (control)
 
 | Country | Document | Edition / publication date | Treatment scope and search state |
@@ -50,7 +59,7 @@ The dates below distinguish guideline edition/publication date from the date the
 - Edition and publication date are separate fields. A year-only edition is not a publication day.
 - Checked/discovery date is 2026-12-05 and is not the document publication date.
 - **Levodopa:** first documented in the AAN Parkinson treatment-parameter history in **1993** (year precision). The 2002 PubMed abstract explicitly says the 1993 AAN parameter considered levodopa the most effective PD drug. This dates historical drug inclusion, not the 2021 wording that preferentially recommends levodopa for early motor symptoms.
-- **Dopamine agonists:** first documented as an option for initiating symptomatic therapy in the AAN 2002 practice parameter, published **2002-01-08**. The 2021 age/risk restrictions are later and must not be backdated to 2002.
+- **Dopamine agonists:** first documented as an option for initiating symptomatic therapy in the AAN 2002 practice parameter, published **2002-01-08**. This supports the positive initial-option row (1c) only. It does **not** date the negative high-adverse-effect-risk recommendation (1d), whose first-inclusion date remains null. The 2021 age/risk restrictions must not be backdated to 2002.
 - The 2002 abstract also mentions sustained-release versus immediate-release levodopa and selegiline's mild symptomatic benefit, but it does not establish the first inclusion of the specific 2021 immediate-release recommendation (2a) or MAO-B recommendation (6b). Those remain null.
 - The historical source is a PubMed abstract for a retired guideline, not a full-text extraction. Its scope is explicitly recorded in `timing.basis` and `timing.scope`; a document's publication date is not automatically the first-inclusion date.
 - Metadata-only JP/CN documents are returned with needs_manual_review; they must not create recommendations rows.
@@ -81,6 +90,6 @@ Foreign prices are not inferred from guidelines. For every price passed to finan
 
 G20 (Parkinson disease) was selected as the new therapeutic-area case before the first live run; E11, C34 and I27.0 were controls. The first dynamic app run resolved all four codes. The Russian Mendeley catalogue returned ValueError for every case; the official Russian rubricator entries above are metadata fallbacks, not a claim that the dynamic adapter succeeded. US dynamic discovery found four G20 documents, mainly physiotherapy, and missed the AAN dopaminergic guideline; the source-checked AAN fallback now supplies five early-PD evidence rows. US E11/C34/I27.0 records are metadata fallbacks; JP/CN publisher metadata is preserved without extracting restricted text.
 
-tools/accept_therapy_map_cases.py runs G20 plus E11/C34/I27.0 in a clean profile, then checks the linked INNs levodopa and macitentan. It reports per-country source state, document dates, evidence rows, population observations, units, geography, period, price anchors and limitations. The dedicated workflow is Therapy map cross-area source matrix; it is triggered on this PR and can also be run manually.
+tools/accept_therapy_map_cases.py runs G20 plus E11/C34/I27.0 in a clean profile. PR27 adds K50, English disease-name resolution and an intentionally ambiguous diagnosis to the extended held-out map matrix. The independent tools/accept_commercial_inn_cases.py workflow checks levodopa, macitentan, canakinumab and ralinepag with a 180-second bound per INN; timeout and partial literature/dossier failures remain explicit. It reports identity, registration, access, cohort criteria, denominator observations, units, geography, period, price anchors and limitations.
 
 A successful job means the app completed the search and returned a resolution. It does not mean every country supplied a usable recommendation or finance-ready cohort; source_unavailable, not_found_in_checked_search, needs_manual_review and missing numeric fields remain explicit outcomes.
