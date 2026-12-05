@@ -1,0 +1,327 @@
+"""Auto-finance intake, approval-gate and existing XLSX/route-engine acceptance."""
+from copy import deepcopy
+from io import BytesIO
+import unittest
+
+from openpyxl import load_workbook
+
+from radar.commercial.auto_finance import (
+    attach_auto_finance_intake,
+    build_auto_finance_intake,
+)
+from radar.commercial.demo_finance import build_demo_package
+from radar.commercial.dossier import (
+    build_route_comparison,
+    candidate_approval_digest,
+)
+from radar.commercial.xlsx_export import render
+
+
+INDICATION = "atopic dermatitis"
+NCT = "NCT01859988"
+
+
+def _evidence(value, unit, status="estimate", assumption=None):
+    item = {
+        "value": value,
+        "unit": unit,
+        "status": status,
+        "source": {"url": "https://example.org/source/dupilumab-ad", "locator": "fixture:1"},
+        "source_date": "2026-10-01",
+        "method": "Explicitly scoped fixture observation; not a live source claim.",
+    }
+    if assumption:
+        item["assumption"] = assumption
+    return item
+
+
+def _missing(unit, reason):
+    return {"value": None, "unit": unit, "status": "missing", "reason": reason}
+
+
+def _draft(*, cohort=True, scope_territory="RU", scenarios=True, price=True):
+    scenario_values = {
+        "pessimistic": (800, 0.25, 0.10, 12, 500, 120000),
+        "base": (1000, 0.50, 0.20, 12, 700, 840000),
+        "optimistic": (1200, 0.75, 0.30, 12, 900, 2916000),
+    }
+    revenue_scenarios = []
+    for name, values in scenario_values.items():
+        eligible, access, share, packs, net, revenue = values
+        if not scenarios:
+            inputs = {
+                "eligible_patients": _missing("patients_RU", "No current RU eligible cohort."),
+                "access_fraction": _missing("fraction_of_eligible", "No scoped access."),
+                "share_fraction": _missing("fraction_of_accessible", "No scoped share."),
+                "packs_per_treated_patient_year": _missing("pack_equivalents_per_patient_52_weeks", "No regimen."),
+                "net_rub_per_pack": _missing("RUB_per_pack_manufacturer_net", "No price."),
+            }
+            revenue_fact = _missing("RUB_per_52_week_equivalent_year", "Scenario inputs missing.")
+            blocked = list(inputs)
+        else:
+            inputs = {
+                "eligible_patients": _evidence(eligible, "patients_RU", "scenario", "Low/base/high eligible-cohort sensitivity."),
+                "access_fraction": _evidence(access, "fraction_of_eligible", "scenario", "Explicit access sensitivity."),
+                "share_fraction": _evidence(share, "fraction_of_accessible", "scenario", "Explicit prescribing-share sensitivity."),
+                "packs_per_treated_patient_year": _evidence(packs, "pack_equivalents_per_patient_52_weeks", "scenario", "Exact-pack coefficient held constant."),
+                "net_rub_per_pack": _evidence(net if price else None, "RUB_per_pack_manufacturer_net", "scenario" if price else "missing",
+                    "Scenario realization from a registered-ceiling benchmark; not observed net." if price else None),
+            }
+            revenue_fact = _evidence(revenue if price else None, "RUB_per_52_week_equivalent_year", "scenario" if price else "missing",
+                "Illustrative 52-week revenue sensitivity; not NPV." if price else None)
+            blocked = [] if price else ["net_rub_per_pack"]
+        revenue_scenarios.append({
+            "scenario_id": name,
+            "inputs": inputs,
+            "manufacturer_revenue": revenue_fact,
+            "blocked_by": blocked,
+            "first_blocked_stage": blocked[0] if blocked else None,
+            "assumptions": {"price": "50% / 70% / 90% of a reference ceiling; scenario only."},
+            "usable_in_financial_model": False,
+        })
+
+    cohort_scope = {
+        "indication": INDICATION,
+        "territory": scope_territory,
+        "period": "2026",
+        "population_id": "RU_AD_ADULT_SEVERE_2026",
+        "metric": "eligible_prevalent_patients",
+        "unit": "patients_RU",
+        "age": "adults",
+        "stage": "moderate_to_severe",
+        "line": "after_topical_therapy",
+    }
+    cohort_estimate = {
+        "status": "verified" if cohort and scope_territory == "RU" else "historical_scenario_only",
+        "scope": cohort_scope,
+        "protocol_applicability": {
+            "status": "verified" if cohort and scope_territory == "RU" else "not_verified",
+            "missing_criteria": [] if cohort and scope_territory == "RU" else ["severity", "treatment_line"],
+            "mismatches": [],
+        },
+        "eligible_estimate": (
+            _evidence(1000, "patients_RU") if cohort and scope_territory == "RU"
+            else _missing("patients_RU", "No current source-defined eligible RU cohort matched to trial criteria.")
+        ),
+        "population_reference_observations": [{
+            "metric": "registered_prevalence",
+            "value": 131.4,
+            "unit": "cases_per_100000",
+            "age": "adults_18_plus",
+            "period": "2023",
+            "territory": "RU",
+            "status": "reference_only",
+            "source": {"url": "https://example.org/l20-statistics", "locator": "figure-23"},
+            "source_date": "2024",
+            "method": "Published national rate per 100,000; not an eligible patient count.",
+        }],
+    }
+    actual = {
+        "eligible_patients": _evidence(1000, "patients_RU") if cohort and scope_territory == "RU"
+            else _missing("patients_RU", "No current source-defined eligible RU cohort."),
+        "access_fraction": _evidence(0.50, "fraction_of_eligible") if cohort and scope_territory == "RU"
+            else _missing("fraction_of_eligible", "No scoped access."),
+        "share_fraction": _evidence(0.20, "fraction_of_accessible") if cohort and scope_territory == "RU"
+            else _missing("fraction_of_accessible", "No scoped share."),
+        "packs_per_treated_patient_year": _evidence(12, "pack_equivalents_per_patient_52_weeks")
+            if cohort and scope_territory == "RU"
+            else _missing("pack_equivalents_per_patient_52_weeks", "No exact regimen."),
+        "manufacturer_net_rub_per_pack": _missing("RUB_per_pack_manufacturer_net",
+            "No observed manufacturer-net price for the exact presentation."),
+    }
+    if not price:
+        registered_ceiling = _missing("RUB_per_registered_pack_ex_vat", "No exact target registered pack.")
+    else:
+        registered_ceiling = _evidence(1000, "RUB_per_registered_pack_ex_vat", "benchmark")
+    contract = {
+        "schema": "pharmaradar.commercial.dossier_contract.v1",
+        "scope": {"indication": INDICATION, "territory": "RU", "period": "2026"},
+        "actual_estimate": actual,
+        "benchmarks": {"registered_ceiling": registered_ceiling},
+        "scenario_assumptions": {"price_basis": "Hypothetical 50% / 70% / 90% of exact registered ceiling; not observed net."},
+        "revenue_scenarios": revenue_scenarios,
+    }
+    foreign = {
+        "status": "reference_only",
+        "observations": [{
+            "comparator_inn": "comparator biologic",
+            "country": "DE",
+            "price_tier": "ex_factory",
+            "rub_per_comparable_exposure": {
+                "value": 150000, "unit": "RUB_per_comparable_exposure",
+                "status": "reference_only",
+                "source": [{"url": "https://example.org/foreign-price", "locator": "fixture:2"}],
+                "source_date": ["2026-09-01", "2026-09-01"],
+                "method": "Foreign pack price × explicit dated FX × comparable exposure.",
+            },
+        }],
+    }
+    source_market = {
+        "ad_payer_price_ranges": [{
+            "scope": "accepted_or_paid",
+            "status": "reference_payer_cost_range",
+            "low_rub": 110000,
+            "high_rub": 210000,
+            "method": "Buyer contract price per ml × 52 ml annual reference exposure.",
+            "limitations": "Payer price, indication mix unknown; not manufacturer net.",
+            "observations": [],
+        }]
+    }
+    potential = {
+        "revenue_contract": contract,
+        "source_market_evidence": source_market,
+        "indication_funnel": {
+            "cohort_estimate": cohort_estimate,
+            "scoped_market_funnel": {
+                "status": "conditional_estimate" if cohort else "partial",
+                "basis": "52_week_equivalents",
+            },
+            "foreign_price_references": foreign,
+            "prices": {"comparator": {"observations": [{"comparator_inn": "Russian analog", "status": "reference_only"}]}},
+            "regimen_exposure": {"status": "review_required", "usable_in_financial_model": False},
+        },
+    }
+    return {
+        "schema": "pharmaradar.commercial.molecule_dossier.v1",
+        "status": "preliminary_not_approved",
+        "selection_source": "user_query",
+        "molecule": "Dupilumab",
+        "indication_dossiers": [{
+            "indication": INDICATION,
+            "anchor_nct": NCT,
+            "preliminary_potential": potential,
+        }],
+    }
+
+
+def _packet():
+    return {
+        "schema_version": 1,
+        "candidate": {
+            "nct": NCT,
+            "molecule_id": "dupilumab",
+            "label": "Dupilumab",
+            "indication": INDICATION,
+            "identity_review": {"status": "pending"},
+            "review": {"status": "pending"},
+            "research_context": {"source": "direct_review"},
+        },
+        "review_packet": {"status": "pending_human_review"},
+    }
+
+
+class AutoFinanceIntakeTest(unittest.TestCase):
+    def test_dupilumab_held_out_case_keeps_eligible_cohort_and_npv_null(self):
+        # Non-demo held-out molecule/indication; historical or payer references
+        # are not promoted to a current eligible cohort or manufacturer net.
+        intake = build_auto_finance_intake(
+            _draft(cohort=False, scenarios=False, price=False),
+            INDICATION, NCT, as_of="2026-12-05",
+        )
+        self.assertEqual(intake["scope"]["molecule"], "Dupilumab")
+        self.assertEqual(intake["scope"]["indication"], INDICATION)
+        self.assertEqual(intake["source_inputs"]["eligible_patients"]["value"], None)
+        self.assertEqual(intake["population_context"]["reference_observations"][0]["value"], 131.4)
+        self.assertEqual(intake["population_context"]["reference_observations"][0]["status"], "reference_only")
+        self.assertEqual(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"], None)
+        self.assertEqual(intake["price_context"]["manufacturer_net_price_range"]["low"], None)
+        self.assertEqual(intake["price_context"]["russian_payer_reference_bands"][0]["status"], "reference_only")
+        self.assertEqual(intake["price_context"]["foreign_comparator_reference_band"]["status"], "reference_only")
+        self.assertEqual(intake["financial_readiness"]["status"], "blocked")
+        self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
+        self.assertIsNone(intake["npv"]["expected_npv"])
+        self.assertIsNone(intake["npv"]["probability_positive_npv"])
+        self.assertIsNone(intake["no_project_baseline"]["expected_npv"])
+        self.assertIsNone(intake["decision"]["first_route_to_study"])
+        self.assertEqual(intake["decision"]["action"], "defer_until_ru_eligible_cohort_and_protocol_match")
+        self.assertIsNone(intake["multi_year_forecast"]["suggested_demand_kind"])
+        self.assertIsNone(intake["scenarios"]["base"]["patient_forecast_input_suggestions"]["inputs"]["existing_eligible"]["value"])
+
+    def test_three_scenario_inputs_and_price_range_keep_scenario_status(self):
+        intake = build_auto_finance_intake(_draft(), INDICATION, NCT, as_of="2026-12-05")
+        self.assertEqual(intake["status"], "scenario_ready_for_review")
+        self.assertEqual(intake["financial_readiness"]["scenario_revenue_count"], 3)
+        self.assertFalse(intake["financial_readiness"]["scenario_revenue_is_npv"])
+        self.assertEqual(
+            [intake["scenarios"][name]["manufacturer_revenue"]["value"] for name in
+             ("pessimistic", "base", "optimistic")],
+            [120000, 840000, 2916000],
+        )
+        price = intake["price_context"]["manufacturer_net_price_range"]
+        self.assertEqual(price["status"], "scenario_only")
+        self.assertEqual((price["low"], price["base"], price["high"]), (500, 700, 900))
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
+        self.assertEqual(intake["npv"]["status"], "not_calculated")
+        self.assertEqual(intake["multi_year_forecast"]["suggested_demand_kind"], "chronic")
+        base_inputs = intake["scenarios"]["base"]["patient_forecast_input_suggestions"]["inputs"]
+        self.assertEqual(base_inputs["units_per_month"]["value"], 1)
+        self.assertEqual(base_inputs["existing_eligible"]["value"], 1000)
+        self.assertIsNone(base_inputs["new_eligible_annual"]["value"])
+        self.assertIsNone(base_inputs["duration_months"]["value"])
+
+    def test_incompatible_geography_does_not_promote_a_cohort(self):
+        intake = build_auto_finance_intake(
+            _draft(cohort=True, scope_territory="DE"),
+            INDICATION, NCT, as_of="2026-12-05",
+        )
+        self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
+        self.assertIn("cohort_scope_RU_indication", intake["financial_readiness"]["missing_inputs"])
+        self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
+
+    def test_attach_preserves_both_pending_approvals_and_existing_xlsx_exports_sources(self):
+        packet = attach_auto_finance_intake(
+            _packet(), _draft(), INDICATION, NCT, as_of="2026-12-05",
+        )
+        candidate = packet["candidate"]
+        self.assertEqual(candidate["identity_review"]["status"], "pending")
+        self.assertEqual(candidate["review"]["status"], "pending")
+        intake = candidate["research_context"]["auto_finance_intake"]
+        self.assertEqual(intake["approval_gates"]["identity"]["status"], "pending")
+        self.assertEqual(intake["approval_gates"]["commercial"]["status"], "pending")
+        workbook = load_workbook(BytesIO(render(packet)), data_only=True)
+        self.assertIn("Доказательства", workbook.sheetnames)
+        evidence_rows = list(workbook["Доказательства"].values)
+        self.assertTrue(any(
+            "auto_finance_intake.scenarios.base.inputs.access_fraction" in str(row[0])
+            for row in evidence_rows[1:]
+        ))
+        self.assertTrue(any(
+            "auto_finance_intake.decision.action_fact" in str(row[0])
+            for row in evidence_rows[1:]
+        ))
+        source_rows = list(workbook["Источники"].values)
+        self.assertTrue(any("example.org" in str(row[1]) for row in source_rows[1:]))
+
+    def test_auto_intake_cannot_be_attached_after_either_approval(self):
+        packet = _packet()
+        packet["candidate"]["identity_review"]["status"] = "approved"
+        with self.assertRaisesRegex(ValueError, "before either expert approval"):
+            attach_auto_finance_intake(packet, _draft(), INDICATION, NCT)
+
+    def test_numeric_cost_change_changes_route_study_priority(self):
+        package = build_demo_package()
+        before = build_route_comparison(package, allow_demo=True)
+        self.assertEqual(before["decision"]["first_route_to_study"], "development")
+
+        # A reviewed increase in the base-case development budget makes the
+        # previously first-ranked route less attractive; update only the
+        # commercial approval digest, leaving identity approval untouched.
+        case = package["routes"]["development"]["cases"]["base"]
+        flow = next(
+            row for row in case["cashflow_model"]["cash_flows"]
+            if row["id"] == "development_clinical_budget"
+        )
+        flow["amount"]["value"] += 5000000
+        case["candidate"]["review"]["approved_input_sha256"] = candidate_approval_digest(case)
+
+        after = build_route_comparison(package, allow_demo=True)
+        self.assertEqual(before["decision"]["scenario_priority"]["pessimistic"], "localization")
+        self.assertEqual(after["decision"]["first_route_to_study"], "localization")
+        self.assertEqual(after["decision"]["scenario_priority"]["pessimistic"], "localization")
+        self.assertEqual(after["decision"]["scenario_priority"]["base"], "localization")
+        self.assertEqual(after["decision"]["scenario_priority"]["optimistic"], "development")
+        self.assertEqual(after["decision"]["priority_status"], "scenario_sensitive")
+
+
+if __name__ == "__main__":
+    unittest.main()
