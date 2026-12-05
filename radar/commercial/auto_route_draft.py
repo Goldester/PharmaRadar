@@ -113,6 +113,30 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
             inputs[field] = _assumption(1, field, "Single course accounting period, not clinical duration.")
         else:
             inputs[field] = _grid(field, index)
+    # A comparable foreign exposure is only a price anchor. Apply explicit
+    # low-confidence realization factors and the SAME model annual exposure;
+    # never copy foreign list/payer price into observed Russian net.
+    if (kind == "chronic" and "net_price_per_unit" not in manual
+            and "net_price_per_unit" not in preferred):
+        price_context = _mapping(intake.get("price_context"))
+        band = _mapping(price_context.get("foreign_comparator_reference_band"))
+        comparable = [row for row in band.get("observations", [])
+                      if isinstance(row, dict) and row.get("basis") == "52_week_equivalents"
+                      and row.get("status") == "reference_only"
+                      and row.get("unit") == "RUB_per_exposure"
+                      and _number(row.get("value")) is not None
+                      and _number(row.get("value")) > 0 and row.get("source")]
+        if comparable:
+            values = sorted(_number(row["value"]) for row in comparable)
+            anchor = (values[0], (values[0] + values[-1]) / 2, values[-1])[index]
+            factor = (.35, .55, .75)[index]
+            annual_units = 12 * _v(inputs["units_per_month"])
+            if annual_units > 0:
+                inputs["net_price_per_unit"] = _assumption(anchor * factor / annual_units,
+                    "net_price_per_unit",
+                    "Comparable foreign full-year exposure in RUB × hypothetical local net realization "
+                    + str(factor) + " / (12 × model monthly dispensing units). Not Russian net.",
+                    source=comparable, tier="comparable_reference")
     inputs.update(base_year=_assumption(start, "base_year", "First conditional launch calendar year."),
                   horizon_years=_assumption(horizon, "horizon_years", "Explicit multi-year sensitivity horizon."))
     price = _v(inputs["net_price_per_unit"])
