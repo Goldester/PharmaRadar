@@ -209,7 +209,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
     manufacturer_price: "Цена производителя",
   }
   const facts = [
-    ["Доступная когорта", actual.eligible_patients],
+    ["Численность целевой когорты (eligible)", actual.eligible_patients],
     ["Доля доступа", actual.access_fraction],
     ["Доля охвата", actual.share_fraction],
     ["Упаковок на пациента в год", actual.packs_per_treated_patient_year],
@@ -258,7 +258,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
               <td>{scenarioLabels[str(scenario.scenario_id)] || str(scenario.scenario_id)}</td>
               <td>{revenueFact(revenue)}</td>
               <td>{revenueStatus(revenue.status || scenario.status)}</td>
-              <td>{array(scenario.blocked_by).map(String).join(", ") || str(scenario.reason || scenario.first_blocked_stage, "—")}{array(scenario.blocked_by).length > 0 && Boolean(scenario.reason) ? " · " + str(scenario.reason) : ""}</td>
+              <td>{array(scenario.blocked_by).map(String).join(", ") || str(revenue.reason || scenario.first_blocked_stage, "—")}{array(scenario.blocked_by).length > 0 && Boolean(revenue.reason) ? " · " + str(revenue.reason) : ""}</td>
             </tr>
           })}</tbody>
         </table>

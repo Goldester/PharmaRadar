@@ -6,12 +6,15 @@ import os
 from pathlib import Path
 import platform
 import shutil
+import signal
 import socket
 import socketserver
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
+import zipfile
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
@@ -295,19 +298,23 @@ def smoke_demo(binary):
                 if not demo_rows or any(row.get("review_status") != "needs_manual_review" for row in demo_rows):
                     raise RuntimeError("The synthetic L20 locator was incorrectly promoted to a reviewed recommendation")
 
-                dossier = wait_job(
+                dossier_started = submit(
                     demo_base,
-                    submit(
-                        demo_base,
-                        {
-                            "kind": "commercial",
-                            "operation": "auto-dossier",
-                            "query": "Retatrutide",
-                            "indication": "ожирение",
-                            "live": False,
-                        },
-                    ),
+                    {
+                        "kind": "commercial",
+                        "operation": "auto-dossier",
+                        "query": "Retatrutide",
+                        "indication": "ожирение",
+                        "live": False,
+                    },
                 )
+                dossier = wait_job(demo_base, dossier_started)
+                with client.open(
+                    demo_base + f"/api/v1/jobs/{dossier_started['id']}/result.xlsx", timeout=15
+                ) as response:
+                    dossier_workbook = response.read()
+                    if not dossier_workbook.startswith(b"PK") or len(dossier_workbook) < 1000:
+                        raise RuntimeError("The installed demo did not export a valid dossier XLSX")
                 dossier_text = json.dumps(dossier, ensure_ascii=False)
                 if not all(token in dossier_text for token in ("Retatrutide", "ожирение", "NCT99999999")):
                     raise RuntimeError("The offline Retatrutide/obesity dossier is incomplete")
@@ -414,6 +421,8 @@ def smoke_demo(binary):
 
                 if sentinel.read_text(encoding="utf-8") != "ordinary-profile-sentinel":
                     raise RuntimeError("Demo actions modified the ordinary profile")
+                if proxy.hits:
+                    raise RuntimeError("The warmed demo attempted outbound network access")
 
                 normal_env = dict(base_env)
                 normal_env["PHARMARADAR_HOME"] = str(ordinary)
@@ -447,8 +456,27 @@ def smoke_demo(binary):
                     raise RuntimeError("The ordinary profile was allowed to load the demo finance package")
                 if sentinel.read_text(encoding="utf-8") != "ordinary-profile-sentinel":
                     raise RuntimeError("The ordinary profile changed during demo acceptance")
-                if proxy.hits:
-                    raise RuntimeError("The warmed demo attempted outbound network access")
+
+                ordinary_partial_started = submit(
+                    normal_base,
+                    {
+                        "kind": "commercial",
+                        "operation": "auto-dossier",
+                        "query": "Semaglutide",
+                        "indication": "болезнь Альцгеймера",
+                        "live": False,
+                    },
+                )
+                ordinary_partial = wait_job(normal_base, ordinary_partial_started)
+                ordinary_partial_text = json.dumps(ordinary_partial, ensure_ascii=False)
+                if not all(token in ordinary_partial_text for token in ("Semaglutide", "limitations")) or not any(
+                    token in ordinary_partial_text.casefold() for token in ("болезнь альцгеймера", "alzheimer")
+                ):
+                    raise RuntimeError("The ordinary profile did not return a structured partial dossier for a different INN and indication")
+                if "NCT99999999" in ordinary_partial_text or "synthetic_demo" in ordinary_partial_text:
+                    raise RuntimeError("Demo registry or cohort evidence leaked into the ordinary partial dossier")
+                if sentinel.read_text(encoding="utf-8") != "ordinary-profile-sentinel":
+                    raise RuntimeError("The ordinary partial dossier modified the ordinary profile")
                 print(
                     "Installed --demo smoke passed: isolated profiles, dated ranking, US L20 manual-review locator, "
                     "offline Retatrutide/obesity dossier, cohort revenue scenarios, alternate partial dossier, "
@@ -465,6 +493,178 @@ def smoke_demo(binary):
                             proc.wait()
                 proxy.shutdown()
                 proxy_thread.join(timeout=2)
+
+
+def smoke_source_launcher():
+    """Exercise the documented source launcher on a clean profile, then replay it offline."""
+    with tempfile.TemporaryDirectory(prefix="pharmaradar-source-launcher-smoke-") as temporary:
+        root = Path(temporary)
+        ordinary = root / "ordinary-profile"
+        ordinary.mkdir()
+        sentinel = ordinary / "must-remain-untouched.txt"
+        sentinel.write_text("ordinary-profile-sentinel", encoding="utf-8")
+        demo_home = root / "PharmaRadar-Demo"
+        client = build_opener(ProxyHandler({}))
+
+        def port():
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                return sock.getsockname()[1]
+
+        def stop(proc):
+            if proc.poll() is not None:
+                return
+            if os.name == "nt":
+                subprocess.run(
+                    ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    check=False,
+                )
+            else:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            try:
+                proc.wait(timeout=15)
+            except subprocess.TimeoutExpired:
+                if os.name == "nt":
+                    subprocess.run(
+                        ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        check=False,
+                    )
+                else:
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                proc.wait(timeout=15)
+
+        def launch(proxy_url=None):
+            listen = port()
+            base = f"http://127.0.0.1:{listen}"
+            env = dict(os.environ)
+            env["PHARMARADAR_HOME"] = str(ordinary)
+            env["PHARMARADAR_DEMO_HOME"] = str(demo_home)
+            for key in ("PHARMARADAR_NORMAL_HOME", "PHARMARADAR_PACKAGES", "PYTHONPATH", "OPENFDA_API_KEY"):
+                env.pop(key, None)
+            proxy_keys = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+            for key in proxy_keys:
+                if proxy_url:
+                    env[key] = proxy_url
+                else:
+                    env.pop(key, None)
+            env["NO_PROXY"] = "127.0.0.1,localhost"
+            env["no_proxy"] = "127.0.0.1,localhost"
+            if os.name == "nt":
+                command = [
+                    "cmd", "/d", "/c", str(ROOT / "Windows.cmd"),
+                    "--demo", "--port", str(listen), "--no-browser",
+                ]
+            else:
+                command = [
+                    "sh", str(ROOT / "start.sh"),
+                    "--demo", "--port", str(listen), "--no-browser",
+                ]
+            proc = subprocess.Popen(
+                command,
+                cwd=ROOT,
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.STDOUT,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                start_new_session=(os.name != "nt"),
+            )
+            try:
+                for _ in range(900):
+                    if proc.poll() is not None:
+                        raise RuntimeError(
+                            f"Documented --demo launcher exited early ({proc.returncode})"
+                        )
+                    try:
+                        with client.open(base + "/api/v1/status", timeout=3) as response:
+                            status = json.loads(response.read())
+                        break
+                    except Exception:
+                        time.sleep(0.4)
+                else:
+                    raise TimeoutError("Documented --demo launcher did not become ready")
+                if status.get("demo_profile") is not True:
+                    raise RuntimeError("Documented --demo launcher did not activate a demo profile")
+                if status.get("active") != "demo-snapshot-20261205":
+                    raise RuntimeError("Documented --demo launcher did not activate the dated snapshot")
+                if Path(status.get("path", "")).resolve() != demo_home.resolve():
+                    raise RuntimeError("Documented --demo launcher did not select the isolated demo home")
+                return proc, base
+            except Exception:
+                stop(proc)
+                raise
+
+        proc, _ = launch()
+        try:
+            if sentinel.read_text(encoding="utf-8") != "ordinary-profile-sentinel":
+                raise RuntimeError("First-run source launcher modified the ordinary profile")
+        finally:
+            stop(proc)
+
+        with _CountingProxy(("127.0.0.1", 0)) as proxy:
+            proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
+            proxy_thread.start()
+            proxy_url = "http://127.0.0.1:" + str(proxy.server_address[1])
+            proc = None
+            try:
+                proc, base = launch(proxy_url)
+                with client.open(base + "/api/v1/models", timeout=5) as response:
+                    models = json.loads(response.read())
+                if models == []:
+                    raise RuntimeError("Offline source launcher lost the dated demo model")
+            finally:
+                if proc is not None:
+                    stop(proc)
+                proxy.shutdown()
+                proxy_thread.join(timeout=2)
+            if proxy.hits:
+                raise RuntimeError("The warmed source launcher attempted outbound network access")
+        if sentinel.read_text(encoding="utf-8") != "ordinary-profile-sentinel":
+            raise RuntimeError("Offline source launcher modified the ordinary profile")
+        print("Documented --demo source launcher smoke passed: clean first run and offline replay.")
+
+
+def smoke_archive(archive):
+    """Extract the produced archive into a clean folder and exercise the extracted app."""
+    with tempfile.TemporaryDirectory(prefix="pharmaradar-archive-smoke-") as temporary:
+        root = Path(temporary).resolve()
+        if os.name == "nt":
+            with zipfile.ZipFile(archive) as bundle:
+                for name in bundle.namelist():
+                    normalized = name.replace("\\", "/")
+                    if normalized.startswith("/") or ".." in normalized.split("/"):
+                        raise RuntimeError("Unsafe path in standalone ZIP")
+                bundle.extractall(root)
+        else:
+            with tarfile.open(archive, "r:gz") as bundle:
+                members = bundle.getmembers()
+                for member in members:
+                    target = (root / member.name).resolve()
+                    if target != root and root not in target.parents:
+                        raise RuntimeError("Unsafe path in standalone tar archive")
+                bundle.extractall(root, members=members, filter="data")
+        app = root / "PharmaRadar"
+        binary = app / ("PharmaRadar.exe" if os.name == "nt" else "PharmaRadar")
+        if not binary.is_file():
+            raise RuntimeError("The extracted standalone archive has no application executable")
+        for required in ("README.md", "DATA_LICENSES.md", "THIRD_PARTY_NOTICES", "PYTHON_NOTICES.txt"):
+            if not (app / required).is_file():
+                raise RuntimeError(f"The extracted standalone archive is missing {required}")
+        if os.name != "nt" and not os.access(binary, os.X_OK):
+            raise RuntimeError("The extracted standalone executable lost its executable bit")
+        smoke(binary)
+        smoke_demo(binary)
+        print("Extracted standalone archive smoke passed: clean profile, isolated demo and offline replay.")
 
 
 def package(out):
@@ -503,12 +703,11 @@ def package(out):
             shutil.copy2(ROOT / file, app)
         if (ROOT / "LICENSE").is_file():
             shutil.copy2(ROOT / "LICENSE", app)
-        binary = app / ("PharmaRadar.exe" if sys.platform == "win32" else "PharmaRadar")
-        smoke(binary)
-        smoke_demo(binary)
         # tar preserves symlinks used by PyInstaller on POSIX.
         archive = Path(shutil.make_archive(str(out / slug), "zip" if os.name == "nt" else "gztar",
                                            root_dir=app.parent, base_dir=app.name))
+    smoke_archive(archive)
+    smoke_source_launcher()
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
     (out / (archive.name + ".sha256")).write_text(f"{digest}  {archive.name}\n", encoding="ascii")

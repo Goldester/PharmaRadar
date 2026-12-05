@@ -209,6 +209,7 @@ class CommercialExportTest(unittest.TestCase):
         evidence = list(workbook["Доказательства"].values)
         cohort_evidence = next(row for row in evidence
                                if isinstance(row[0], str) and row[0].endswith("actual_estimate.eligible_patients"))
+        self.assertEqual(cohort_evidence[3], "estimate")
         self.assertEqual(cohort_evidence[5], "RU")
         self.assertEqual(cohort_evidence[6], "year")
 
@@ -326,6 +327,11 @@ class CommercialExportTest(unittest.TestCase):
                                 and row[0].endswith("revenue_contract.benchmarks.protocol_unverified_cohort"))
         self.assertEqual(candidate_funnel[1], 800)
         self.assertEqual(candidate_funnel[3], "benchmark")
+        evidence = list(workbook["Доказательства"].values)
+        candidate_evidence = next(row for row in evidence
+                                  if isinstance(row[0], str)
+                                  and row[0].endswith("benchmarks.protocol_unverified_cohort"))
+        self.assertEqual(candidate_evidence[11], "Candidate is not eligible until protocol criteria are matched.")
         missing_row = next(row for row in funnel
                            if isinstance(row[0], str) and row[0].endswith("revenue_contract.first_missing_link"))
         self.assertEqual(missing_row[9], "The selected study is only partially applicable.")

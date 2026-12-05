@@ -46,7 +46,8 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await page.goto("/#radar")
   const radarText = await page.locator("body").innerText()
   console.log("Installed demo radar content:", radarText.slice(0, 1800))
-  await expect(page.getByText("05.12.2026", { exact: true })).toBeVisible({ timeout: 30_000 })
+  const snapshotScope = page.getByText("Дата среза").locator("..")
+  await expect(snapshotScope).toContainText("05.12.2026", { timeout: 30_000 })
   await expect(page.locator("tbody tr").first()).toContainText("Retatrutide")
 
   await page.goto("/#therapy?q=L20")
@@ -55,6 +56,7 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await page.getByRole("button", { name: "США", exact: true }).click()
   await expect(page.getByRole("heading", { name: "L20 · Atopic dermatitis — DEMO ONLY", exact: true })).toBeVisible()
   await expect(page.getByRole("heading", { name: "L20 · Atopic dermatitis — DEMO ONLY", exact: true })).toContainText("DEMO ONLY")
+  await expect(page.getByText("Требуется проверка").first()).toBeVisible()
 
   await page.goto("/#molecules")
   await page.getByRole("button", { name: "Глобальный поиск" }).click()
@@ -71,8 +73,16 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
 
   const cohort = page.getByText("Когорта и клинические данные").first()
   await expect(cohort).toBeVisible({ timeout: 90_000 })
+  const [dossierDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByRole("link", { name: "Скачать XLSX" }).first().click(),
+  ])
+  expect(dossierDownload.suggestedFilename()).toMatch(/\.xlsx$/i)
   await cohort.click()
   const protocolSelect = page.getByLabel("Показание и опорный протокол")
+  await expect(protocolSelect).toBeVisible()
+  await expect(protocolSelect).toHaveValue("0")
+  await expect(protocolSelect).toContainText("NCT99999999")
   await expect(protocolSelect.locator("option:checked")).toHaveText(/NCT99999999/)
   const population = page.getByText("Популяция, цены и сценарии").first()
   await population.click()
