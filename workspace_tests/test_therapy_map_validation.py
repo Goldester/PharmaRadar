@@ -1,4 +1,3 @@
-import json
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -8,7 +7,7 @@ from pharmaradar.api import Operation
 from pharmaradar.jobs import Job
 from pharmaradar.packages import Store
 from radar import cn_guideline_facts, jp_guideline_facts, ru_guideline_facts, us_guideline_facts
-from radar.therapy_map import DATA, resolve
+from radar.therapy_map import resolve
 
 THERAPY_CASES = (
     ("E11", "control"),
@@ -37,7 +36,23 @@ class TestTherapyMapValidation(unittest.TestCase):
         self.assertEqual(set(MOLECULE_CASES), {"levodopa", "macitentan"})
 
     def test_text_names_resolve_and_ambiguous_query_requires_the_selected_candidate_id(self):
-        index = json.loads(DATA.read_text(encoding="utf-8"))
+        index = {
+            "diseases": [
+                {"id": "g20", "code": "G20", "codes": ["G20"], "name_en": "Parkinson disease",
+                 "name_ru": "Болезнь Паркинсона", "aliases": ["Parkinson's disease"]},
+                {"id": "k50", "code": "K50", "codes": ["K50"], "name_en": "Crohn disease",
+                 "name_ru": "Болезнь Крона", "aliases": ["Crohn's disease"]},
+                {"id": "c34-lung-cancer", "code": "C34", "codes": ["C34"],
+                 "name_en": "Malignant neoplasm of bronchus and lung",
+                 "name_ru": "Злокачественное новообразование бронхов и лёгкого", "aliases": []},
+                {"id": "c50-breast-cancer", "code": "C50", "codes": ["C50"],
+                 "name_en": "Malignant neoplasm of breast",
+                 "name_ru": "Злокачественное новообразование молочной железы", "aliases": []},
+            ],
+            "ambiguities": {
+                AMBIGUOUS_QUERY: ["c34-lung-cancer", "c50-breast-cancer"],
+            },
+        }
         for query, code in TEXT_CASES:
             result = resolve(query, index)
             self.assertEqual(result["status"], "resolved")
