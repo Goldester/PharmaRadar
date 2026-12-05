@@ -26,7 +26,7 @@ one_attempt = _HELPERS.one_attempt
 report = _HELPERS.report
 run = _HELPERS.run
 
-MOLECULE_CASES = ("levodopa", "macitentan")
+MOLECULE_CASES = ("levodopa", "macitentan", "canakinumab")
 CASE_TIMEOUT_SECONDS = 180
 
 
@@ -72,11 +72,25 @@ def main():
                         timeout=CASE_TIMEOUT_SECONDS,
                     )
                     summary = detail_summary(result)
+                    substage_errors = []
+                    if summary.get("literature") == "error":
+                        substage_errors.append("global_literature_error")
+                    if any(row.get("error") for row in summary.get("indications", [])):
+                        substage_errors.append("indication_dossier_error")
+                    summary["substage_errors"] = substage_errors
+                    summary["probe_status"] = (
+                        "timeout" if summary["job"] == "timeout"
+                        else "partial" if summary["job"] != "done" or summary["error"] or substage_errors
+                        else "done"
+                    )
                     report(f"INN {inn} · independent commercial source probe", summary)
-                    if summary["job"] != "done" or summary["error"]:
+                    if summary["probe_status"] != "done":
                         failed_cases.append({
                             "inn": inn,
+                            "probe_status": summary["probe_status"],
                             "job": summary["job"],
+                            "literature": summary.get("literature"),
+                            "substage_errors": substage_errors,
                             "error": summary["error"],
                         })
     report("commercial INN probe summary", {
