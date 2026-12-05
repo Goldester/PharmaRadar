@@ -517,7 +517,7 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
                                  reason=protocol_reason)
         missing = {
             "field": "protocol_applicability", "stage": "trial_eligibility",
-            "status": "missing", "country": country, "date": period,
+            "status": "missing", "country": country, "date": protocol_applicability.get("date"),
             "source": protocol_applicability.get("source"),
             "method": protocol_applicability.get("method"),
             "reason": protocol_reason,
