@@ -219,6 +219,34 @@ def regional(country, selected, net, store, full=False):
     docs = []
     candidates = []
     items = {str(x.get("pmid")): x for x in (data or {}).get("resultList", {}).get("result", [])}
+    if full and country in {"JP", "CN"}:
+        facts = jp_guideline_facts if country == "JP" else cn_guideline_facts
+        curated, _ = facts.checked_facts(selected)
+        seeded = {}
+        for fact in curated:
+            pmid = str(fact.get("pmid") or "")
+            pmcid = fact.get("pmcid") or ""
+            license_url = fact.get("license_url") or fact.get("license")
+            approved = bool(re.fullmatch(
+                r"https://creativecommons\.org/licenses/(?:by/(?:2\.0|2\.5|3\.0|4\.0)|publicdomain/zero/1\.0)/",
+                license_url or "",
+            ))
+            if pmid.isdigit() and re.fullmatch(r"PMC\d+", pmcid) and approved:
+                seeded[pmid] = dict(
+                    pmid=pmid,
+                    pmcid=pmcid,
+                    title=fact.get("title"),
+                    authorString=fact.get("authors") or fact.get("organization"),
+                    pubYear=str(fact.get("publication_date") or "")[:4],
+                    firstPublicationDate=fact.get("source_date"),
+                    journalInfo={"issueDate": fact.get("publication_date")},
+                    isOpenAccess="Y",
+                    curated_edition=fact.get("edition"),
+                    curated_publication_date=fact.get("publication_date"),
+                    curated_source_date=fact.get("source_date"),
+                    curated_source_id=fact.get("id"),
+                )
+        items = {**seeded, **items}
     for row in links.records(store, "europe_pmc", "article"):
         info = row["details"]
         if info.get("pmid") and guide.has(row["title"], phrases) and guide.GUIDE.search(row["title"]):
@@ -255,9 +283,9 @@ def regional(country, selected, net, store, full=False):
             pmcid=pmc or None,
             title=title,
             url="https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/",
-            edition=None,
-            publication_date=(article.get("journalInfo") or {}).get("issueDate") or article.get("pubYear"),
-            source_date=article.get("firstPublicationDate"),
+            edition=article.get("curated_edition"),
+            publication_date=article.get("curated_publication_date") or (article.get("journalInfo") or {}).get("issueDate") or article.get("pubYear"),
+            source_date=article.get("curated_source_date") or article.get("firstPublicationDate"),
             checked_on=receipt.get("retrieved_at"),
             section="Abstract",
             authors=authors,
@@ -266,6 +294,7 @@ def regional(country, selected, net, store, full=False):
             scope="кандидат по названию или авторству",
             coverage="partial",
             receipt=article.get("library_receipt") or receipt.get("sha256"),
+            curated_source_id=article.get("curated_source_id"),
             full_text_status="not_requested" if not full else "not_available_or_not_open_access",
             full_text_rights_status="not_checked" if not full else "not_confirmed",
         )
