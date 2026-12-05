@@ -49,6 +49,14 @@ def _mapping(value):
     return value if isinstance(value, dict) else {}
 
 
+def _same_text(left, right):
+    return (
+        isinstance(left, str) and isinstance(right, str)
+        and " ".join(left.casefold().replace("ё", "е").split())
+        == " ".join(right.casefold().replace("ё", "е").split())
+    )
+
+
 def _number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
@@ -220,6 +228,7 @@ def _foreign_reference_band(foreign):
                 "comparator_inn": row.get("comparator_inn"),
                 "country": row.get("country"),
                 "price_tier": row.get("price_tier"),
+                "status": "reference_only",
             })
     if not observations:
         return {
@@ -252,6 +261,16 @@ def _russian_reference_bands(source_market):
             "status": "reference_only",
             "scope": row.get("scope"),
             "source": deepcopy(row.get("observations")),
+            "low_fact": {
+                "value": low, "unit": row.get("unit") or "RUB_per_52_week_equivalent",
+                "status": "reference_only", "source": deepcopy(row.get("observations")),
+                "method": row.get("method"), "assumption": row.get("limitations"),
+            },
+            "high_fact": {
+                "value": high, "unit": row.get("unit") or "RUB_per_52_week_equivalent",
+                "status": "reference_only", "source": deepcopy(row.get("observations")),
+                "method": row.get("method"), "assumption": row.get("limitations"),
+            },
             "method": row.get("method"),
             "limitations": row.get("limitations"),
         })
@@ -268,6 +287,7 @@ def _price_range(net_price, scenario_rows, registered_ceiling):
             "source_date": deepcopy(net_price.get("source_date")),
             "method": net_price.get("method"),
             "assumption": net_price.get("assumption"),
+            "low_fact": deepcopy(net_price), "base_fact": deepcopy(net_price), "high_fact": deepcopy(net_price),
         }
     prices = [
         scenario_rows[name]["inputs"]["net_rub_per_pack"]
@@ -286,12 +306,16 @@ def _price_range(net_price, scenario_rows, registered_ceiling):
             "assumption": next((item for item in basis if item), None)
                 or "Scenario-only net realization; not an observed manufacturer net price.",
             "limitation": "Do not present this scenario band as an observed Russian net price.",
+            "low_fact": deepcopy(prices[0]), "base_fact": deepcopy(prices[1]), "high_fact": deepcopy(prices[2]),
         }
     return {
         "low": None, "base": None, "high": None,
         "unit": _FACT_UNITS["manufacturer_net_rub_per_pack"],
         "status": "missing", "source": None, "source_date": None, "method": None,
         "assumption": None,
+        "low_fact": _missing(_FACT_UNITS["manufacturer_net_rub_per_pack"], "No justified lower net-price bound."),
+        "base_fact": _missing(_FACT_UNITS["manufacturer_net_rub_per_pack"], "No justified base net-price value."),
+        "high_fact": _missing(_FACT_UNITS["manufacturer_net_rub_per_pack"], "No justified upper net-price bound."),
         "missing_reason": (
             "No exact Russian manufacturer-net observation or justified scenario range. "
             "Buyer contract prices, registered ceilings and foreign comparator prices remain reference-only."
@@ -315,8 +339,8 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         raise ValueError("Revenue contract indication does not match the selected indication")
 
     scope_ok = (
-        cohort_scope.get("territory") == "RU"
-        and cohort_scope.get("indication") == indication
+        str(cohort_scope.get("territory") or "").upper() == "RU"
+        and _same_text(cohort_scope.get("indication"), indication)
     )
     protocol_ok = _protocol_verified(protocol)
     actual = _mapping(contract.get("actual_estimate"))
@@ -380,6 +404,13 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         missing.append("protocol_applicability")
     if scenario_count != len(SCENARIOS):
         missing.append("complete_pessimistic_base_optimistic_revenue_scenarios")
+    missing.extend([
+        "expert_selected_demand_kind",
+        "multi_year_base_year_and_horizon",
+        "owner_specific_route_cashflow_ledgers",
+        "route_rights_and_contract_evidence",
+        "both_current_expert_approvals",
+    ])
 
     try:
         from .dossier import ROUTE_REQUIREMENTS
@@ -396,6 +427,9 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
     if "eligible_patients" in missing or "protocol_applicability" in missing:
         action = "defer_until_ru_eligible_cohort_and_protocol_match"
         action_text = "Отложить финансовое сравнение до подтверждения подходящей когорты РФ и соответствия критериям исследования."
+    elif facts["manufacturer_net_rub_per_pack"].get("value") is None and price_range.get("status") == "scenario_only":
+        action = "review_reference_price_range_and_collect_net_price"
+        action_text = "Проверить сценарный ценовой диапазон по российским и зарубежным ориентирам и отдельно получить цену нетто производителя."
     elif price_range.get("status") == "missing":
         action = "collect_applicable_price_anchors"
         action_text = "Собрать сопоставимые российские аналоги и зарубежные ценовые наблюдения; не подменять ими цену нетто."
