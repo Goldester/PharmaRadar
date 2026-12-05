@@ -271,7 +271,7 @@ def auto_collect_molecule(client, query, *, resolver=resolve_molecule, progress=
     result = collect_molecule(client, terms[0], aliases=terms[1:], progress=progress, **kwargs)
     result["identity_resolution"] = identity
     result["russian_registration_evidence"] = identity.get("russian_registration_evidence") or identity.get("grls")
-    search_only = identity.get("clinical_search_terms_basis") == "unverified_transliteration_search_hints"
+    search_only = str(identity.get("clinical_search_terms_basis") or "").startswith("unverified_")
     result["identity_search_only"] = search_only
     result["identity_resolution_status"] = identity.get("status")
     if search_only:
