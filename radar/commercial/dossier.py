@@ -482,7 +482,9 @@ def build_dossier(payload, *, allow_demo=False):
     integration = payload.get("integration")
     cashflow_model = payload.get("cashflow_model")
     coverage = payload.get("cashflow_coverage")
-    if not _finance_inputs_ready(forecast, integration, cashflow_model, coverage):
+    if (not _finance_inputs_ready(forecast, integration, cashflow_model, coverage) or
+            (isinstance(integration, dict) and integration.get("price_basis") == "per_sku_pack"
+             and not isinstance(payload.get("sku_finance"), dict))):
         return _partial_dossier(payload, candidate, reviewed, forecast, integration, cashflow_model, coverage)
     sku = None
     if integration.get("price_basis") == "per_sku_pack":
