@@ -17,7 +17,7 @@ ROUTE_NAMES = {
     "licensing": "Лицензирование",
     "localization": "Локализация",
     "rights_acquisition": "Покупка прав",
-    "no_project": "Отказ / no-project",
+    "no_project": "Отказ от проекта",
 }
 SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
 SCENARIO_LABELS = {
@@ -457,7 +457,7 @@ def _route_matrix_rows(result):
     if not isinstance(refusal, dict):
         refusal = {}
     baseline = refusal.get("expected_npv") if refusal.get("status") == "scenario_assumption" else None
-    rows.append(("Отказ от проекта · no-project baseline", refusal.get("status"),
+    rows.append(("Отказ от проекта · базовый сценарий", refusal.get("status"),
                  *[baseline if owner == "izvarino" else None
                    for _scenario in SCENARIO_NAMES for owner in OWNERS]))
     return rows
@@ -551,7 +551,7 @@ def _summary_rows(result, cases):
             protocol = {}
         rows.extend([
             (f"Когорта · область оценки · {indication}", scope),
-            (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+            (f"Когорта · численность целевой группы · {indication} · {_label_token(eligible.get('unit')) if eligible.get('unit') else 'единица не указана'}", eligible.get("value")),
             (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · {_label_token(annual.get('unit')) if annual.get('unit') else 'единица не указана'} · не NPV · {indication}", annual.get("value")),
             (f"Проверенные входы и оценка выручки · {indication}", actual),
             (f"Справочный ориентир · зарегистрированная предельная цена · {indication}",
@@ -584,8 +584,9 @@ def _summary_rows(result, cases):
             "indication_dossiers": [{"indication": indication, "anchor_nct": nct,
                                      "commercial_contract": contract}]
         }):
+            scenario_label = SCENARIO_LABELS.get(revenue[3], _label_token(revenue[3]))
             rows.append((
-                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {scenario_label} · не NPV",
                 revenue[4],
             ))
     if result.get("demo_profile") is True:
@@ -745,7 +746,7 @@ def _scenario_rows(cases):
 def _annual_rows(cases):
     rows = []
     for name, route, case in cases:
-        prefix = f"{route or 'dossier'} · {name}"
+        prefix = _case_prefix(name, route)
         forecast = case.get("patient_forecast") or {}
         sku = case.get("sku_finance") or {}
         sku_years = {x.get("calendar_year"): x for x in sku.get("annual_schedule") or []}
