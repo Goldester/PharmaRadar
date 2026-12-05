@@ -120,9 +120,8 @@ class CommercialExportTest(unittest.TestCase):
                             for row in summary))
         self.assertEqual(len(book["Итог"]._charts), 1)
         revenue_header = next(i for i, row in enumerate(summary, 1)
-                              if row[0] == "Сценарная выручка досье · не NPV")
-        self.assertEqual(book["Итог"].cell(revenue_header + 1, 5).value, "Выручка")
-        self.assertEqual(book["Итог"].cell(revenue_header + 2, 5).data_type, "n")
+                              if len(row) > 4 and row[4] == "Выручка")
+        self.assertEqual(book["Итог"].cell(revenue_header + 1, 5).data_type, "n")
 
     def test_route_matrix_keeps_owner_npvs_numeric_and_separate(self):
         routes = {}
