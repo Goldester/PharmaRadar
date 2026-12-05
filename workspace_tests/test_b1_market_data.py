@@ -75,12 +75,14 @@ def cohort(indication, inn, *, eligible=1000, protocol_status="verified", nct="N
     }
 
 
-def funnel(inn, indication, presentation, registry_id, *, eligible_inputs=True):
+def funnel(inn, indication, presentation, registry_id, *, eligible_inputs=True, reference_only=True, pack_units=30):
     ref_scope = {"inn": inn, "indication": indication, "territory": "RU",
         "related_dossier_anchor_nct": "NCT00000001", "presentation": presentation,
         "price_registry_id": registry_id}
-    pack = {**fact(364 / (30 if "30 шт" in presentation else 10), "pack_equivalents_per_patient_52_weeks"),
-            "applicability": "reference_regimen_only", "reference_scope": ref_scope}
+    pack = {**fact(364 / pack_units, "pack_equivalents_per_patient_52_weeks"),
+            "reference_scope": ref_scope}
+    if reference_only:
+        pack["applicability"] = "reference_regimen_only"
     access = fact(0.5, "fraction_of_eligible") if eligible_inputs else {"value": None, "unit": "fraction_of_eligible", "status": "missing"}
     share = fact(0.2, "fraction_of_accessible") if eligible_inputs else {"value": None, "unit": "fraction_of_accessible", "status": "missing"}
     net = fact(800, "RUB_per_pack_manufacturer_net") if eligible_inputs else {"value": None, "unit": "RUB_per_pack_manufacturer_net", "status": "missing"}
@@ -176,13 +178,27 @@ class B1MarketDataTests(unittest.TestCase):
             [dapa_anchor],
             price_match_candidates(price_item(), "target"),
         )
-        self.assertIsNotNone(dapa["actual_estimate"]["annual_manufacturer_revenue"]["value"])
+        self.assertIsNone(dapa["actual_estimate"]["annual_manufacturer_revenue"]["value"])
+        self.assertEqual(dapa["first_missing_link"]["field"], "packs_per_treated_patient_year")
         self.assertEqual(dapa["benchmarks"]["registered_ceiling"]["status"], "benchmark")
         self.assertEqual(dapa["benchmarks"]["matched_icd_codes"], ["E11"])
         self.assertEqual(dapa["benchmarks"]["russian_disease_denominators"][0]["value"], 5168374)
         self.assertFalse(dapa["usable_in_financial_model"])
 
-        # No verified Russian price/pack for this second example: the source path stays partial.
+        # A separate PAH example exercises a fully populated common contract shape.
+        pah_item = price_item(PRESENTATION_30, registry_id="PAH-REG-1", inn="селексипаг")
+        pah_anchor = price_anchors(pah_item, "target")[0]
+        pah = build_revenue_contract(
+            cohort("pulmonary arterial hypertension", "селексипаг"),
+            funnel("селексипаг", "pulmonary arterial hypertension", PRESENTATION_30,
+                   "PAH-REG-1", reference_only=False),
+            [pah_anchor], price_match_candidates(pah_item, "target"),
+        )
+        self.assertIsNotNone(pah["actual_estimate"]["annual_manufacturer_revenue"]["value"])
+        self.assertEqual(pah["benchmarks"]["registered_ceiling"]["status"], "benchmark")
+        self.assertFalse(pah["usable_in_financial_model"])
+
+        # No eligible cohort or exact price for atopic dermatitis: keep the partial path null.
         ad = build_revenue_contract(
             cohort("atopic dermatitis", "дупилумаб", eligible=None, protocol_status="missing"),
             {"actual": {"inputs": {}}, "scoped_market_funnel": {"basis": "52_week_equivalents", "inputs": {}}},
@@ -199,7 +215,8 @@ class B1MarketDataTests(unittest.TestCase):
         unavailable = {"query": "дапаглифлозин", "result": None, "error": "offline"}
         self.assertEqual(price_anchors(unavailable, "target"), [])
         self.assertEqual(price_match_candidates(unavailable, "target"), [])
-        store = SimpleNamespace(active=lambda: "active-profile")
+        folder = SimpleNamespace(name="active-profile")
+        store = SimpleNamespace(active=lambda: folder)
         with patch("pharmaradar.commerce.links.find", return_value=["CHEMBL1", "CHEMBL2"]):
             result = commerce.identity(store, object(), "AmbiguousMolecule",
                 lambda *_args, **_kwargs: {"products": []})
