@@ -98,8 +98,13 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
 
   await page.getByRole("button", { name: "Проверка и расчёт" }).click()
   await page.getByRole("button", { name: "Загрузить пример" }).click()
+  await expect(page.getByText("Полный демонстрационный пакет загружен в редактор"))
+    .toBeVisible({ timeout: 60_000 })
   const editor = page.getByRole("textbox", { name: "Пакет проверки" })
-  await expect(editor).toHaveValue(/Retatrutide/, { timeout: 60_000 })
+  await expect(editor).toHaveValue(/"approved_input_sha256"/)
+  await expect(editor).toHaveValue(/"approved_evidence_sha256"/)
+  // The original server JSON must retain 2.0; JS JSON.stringify would coerce it to 2 and stale the approval hash.
+  await expect(editor).toHaveValue(/"baseline_phase": 2\.0/)
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
 
   await expect(page.getByRole("heading", { name: /NPV финансовых маршрутов/ })).toBeVisible({ timeout: 120_000 })
