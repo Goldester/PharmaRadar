@@ -185,6 +185,8 @@ function RevenueContractSummary({ value }: { value: unknown }) {
     optimistic: "Оптимистичный",
   }
   const missing = object(contract.first_missing_link)
+  const protocol = object(contract.protocol_applicability)
+  const assumptions = object(contract.scenario_assumptions)
   const missingFieldLabels: Record<string, string> = {
     protocol_applicability: "Применимость критериев исследования к целевой когорте",
     eligible_patients: "Численность целевой когорты",
@@ -217,6 +219,12 @@ function RevenueContractSummary({ value }: { value: unknown }) {
         Период указан в контракте; оценка не является прогнозом запуска или денежным потоком финансового маршрута.
       </p>
       <p className="caption">Статус: {revenueStatus(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
+      {Boolean(protocol.status) && (
+        <p className="caption">Применимость критериев исследования: {revenueStatus(protocol.status)} · {str(protocol.reason, "Подробности критериев см. в доказательствах")}{array(protocol.missing_criteria).length ? " · Не закрыто: " + array(protocol.missing_criteria).map(String).join(", ") : ""}</p>
+      )}
+      {Object.keys(assumptions).length > 0 && (
+        <p className="caption">Базы сценариев: когорта — {str(assumptions.eligible_population_basis)}; доступ — {str(assumptions.access_basis)}; охват — {str(assumptions.share_basis)}; цена — {str(assumptions.price_basis)}</p>
+      )}
       <div className="scrollTable">
         <table>
           <thead><tr><th>Подтверждённый вход / оценка</th><th>Значение</th><th>Статус</th></tr></thead>
