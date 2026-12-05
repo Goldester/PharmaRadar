@@ -78,9 +78,14 @@ def _flow(identifier, owner, category, year, amount, *, conditional=False, trans
 
 def _manual_inputs(packet):
     source = _mapping(_mapping(packet.get("patient_forecast")).get("inputs"))
-    # Unchanged auto-prefills are varied by scenario, not pinned to base.
+    candidate = _mapping(packet.get("candidate"))
+    intake = _mapping(_mapping(candidate.get("research_context")).get("auto_finance_intake"))
+    selected = intake.get("selected_forecast_scenario") or "base"
+    prior = _mapping(_mapping(_mapping(intake.get("scenarios")).get(selected)).get("forecast_prefill"))
+    prior_inputs = _mapping(prior.get("inputs"))
+    # Preserve edits even when the editor retained the prefill provenance metadata.
     return {k: deepcopy(v) for k, v in source.items()
-            if isinstance(v, dict) and v.get("value") is not None and not v.get("intake_scenario")}
+            if isinstance(v, dict) and v.get("value") is not None and v != prior_inputs.get(k)}
 
 
 def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
@@ -203,7 +208,7 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
                     manufacturing_partner="contract_manufacturing" if route == "localization" else None),
         events=[dict(id="commercial_launch", parent_event_id=None, year=1,
                      conditional_probability=_grid("launch_probability", index))], cash_flows=flows)
-    case["cashflow_coverage"] = {owner: dict(status="complete" if owner == "izvarino" or route == "localization" else "not_modelled",
+    case["cashflow_coverage"] = {owner: dict(status="pending" if owner == "izvarino" or route == "localization" else "not_modelled",
         reviewer="", reviewed_at="", rationale="Pending explicit expert attestation of the conditional model only.")
         for owner in OWNERS}
     return case
@@ -231,8 +236,14 @@ def build_route_draft(packet, *, as_of=None):
     kind = decisions.get("kind") or _mapping(intake.get("multi_year_forecast")).get("suggested_demand_kind") or "chronic"
     if kind not in REQUIRED:
         raise ValueError("Unknown demand kind")
-    base_year = date.fromisoformat(as_of).year + 1 if as_of else date.today().year + 1
+    manual = _manual_inputs(packet)
+    start = manual.get("base_year", {}).get("value")
+    years = manual.get("horizon_years", {}).get("value")
+    base_year = int(start) - 1 if start is not None and isinstance(start, (int, float)) and int(start) == start else (date.fromisoformat(as_of).year + 1 if as_of else date.today().year + 1)
+    horizon = int(years) if years is not None and isinstance(years, (int, float)) and int(years) == years else 5
+    if not 1900 <= base_year <= 2199 or not 1 <= horizon <= 29:
+        raise ValueError("Недопустимый год или горизонт условного прогноза.")
     return {"schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY, "conditional_notice": NOTICE,
             "molecule": candidate.get("label"), "indication": candidate.get("indication"),
-            "routes": {route: {"cases": {name: _case(packet, intake, name, index, kind, route, base_year, 5)
+            "routes": {route: {"cases": {name: _case(packet, intake, name, index, kind, route, base_year, horizon)
                         for index, name in enumerate(SCENARIOS)}} for route in ROUTES}}
