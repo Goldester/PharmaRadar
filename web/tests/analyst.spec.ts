@@ -318,6 +318,11 @@ test("demo package is available only when the server confirms the isolated demo 
   await page.route("**/api/v1/jobs/demo-package-job", async (route) => route.fulfill({
     json: { id: "demo-package-job", status: "done", progress: "Готово", result: demo, error: null },
   }))
+  await page.route("**/api/v1/jobs/demo-package-job/result", async (route) => route.fulfill({
+    status: 200,
+    contentType: "application/json",
+    body: JSON.stringify(demo, null, 2),
+  }))
   await page.getByRole("button", { name: "Загрузить пример" }).click()
   await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "demo-package", demo_profile: true })
   await expect(page.getByRole("textbox", { name: "Пакет проверки" })).toHaveValue(JSON.stringify(demo, null, 2))
