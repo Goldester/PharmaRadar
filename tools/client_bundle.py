@@ -67,7 +67,7 @@ def pack(wheel, out):
             "В Windows открой Windows.cmd, в Linux и macOS выполни sh start.sh.\n"
             "Личные базы и ключи в этот архив не входят.\n",
         )
-        for name in ["DATA_LICENSES.md", "THIRD_PARTY_NOTICES", "docs/engine-setup.md", "docs/workspace.md"]:
+        for name in ["DATA_LICENSES.md", "THIRD_PARTY_NOTICES", "docs/engine-setup.md", "docs/workspace.md", "docs/finance-demo.md"]:
             z.write(name, name)
 
 
