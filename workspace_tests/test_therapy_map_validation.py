@@ -6,7 +6,7 @@ from pharmaradar import therapy
 from pharmaradar.api import Operation
 from pharmaradar.jobs import Job
 from pharmaradar.packages import Store
-from radar import cn_guideline_facts, jp_guideline_facts
+from radar import cn_guideline_facts, jp_guideline_facts, ru_guideline_facts, us_guideline_facts
 
 THERAPY_CASES = (
     ("E11", "control"),
@@ -25,12 +25,16 @@ def test_live_matrix_contains_required_controls_and_a_preselected_new_area():
 
 def test_japan_and_china_metadata_does_not_create_unreviewed_recommendations():
     for code, _ in THERAPY_CASES:
+        ru_docs, ru_rows = ru_guideline_facts.checked_facts({"code": code})
+        us_docs, us_rows = us_guideline_facts.checked_facts({"code": code})
         jp_docs, jp_rows = jp_guideline_facts.checked_facts({"code": code})
         cn_docs, cn_rows = cn_guideline_facts.checked_facts({"code": code})
+        assert ru_rows == []
         assert jp_rows == []
         assert cn_rows == []
-        assert all(row["status"] == "needs_manual_review" for row in jp_docs + cn_docs)
-        assert all(row["source_status"] == "found_metadata_only" for row in jp_docs + cn_docs)
+        assert len(us_rows) == (5 if code == "G20" else 0)
+        assert all(row["status"] == "needs_manual_review" for row in ru_docs + us_docs + jp_docs + cn_docs)
+        assert all(row["source_status"] == "found_metadata_only" for row in ru_docs + jp_docs + cn_docs)
 
 
 def test_g20_clean_profile_attaches_japan_and_china_documents_without_projecting_them_as_recommendations():
@@ -48,11 +52,20 @@ def test_g20_clean_profile_attaches_japan_and_china_documents_without_projecting
             )
 
     pages = {page["country"]: page for page in result["countries"]}
+    ru_ids = {row["id"] for row in pages["RU"]["documents"]}
+    us_ids = {row["id"] for row in pages["US"]["documents"]}
     jp_ids = {row["id"] for row in pages["JP"]["documents"]}
     cn_ids = {row["id"] for row in pages["CN"]["documents"]}
+    assert "RU:CR:716_2" in ru_ids
+    assert "US:AAN:PD:2021" in us_ids
     assert "JP:JSN:PD:2018" in jp_ids
     assert "CN:CMA:PD:2026:5" in cn_ids
+    assert len(pages["US"]["guideline_evidence"]) == 5
     assert pages["JP"]["status"] == "needs_manual_review"
     assert pages["CN"]["status"] == "needs_manual_review"
+    assert any(row.get("source") == ru_guideline_facts.SOURCE_NAME for row in pages["RU"]["discovery"]["sources"])
+    assert any(row.get("source") == us_guideline_facts.SOURCE_NAME for row in pages["US"]["discovery"]["sources"])
+    assert not any(row.get("doc_id") == "RU:CR:716_2" for row in pages["RU"]["recommendations"])
+    assert not any(row.get("doc_id") == "US:AAN:PD:2021" for row in pages["US"]["recommendations"])
     assert not any(row.get("doc_id") == "JP:JSN:PD:2018" for row in pages["JP"]["recommendations"])
     assert not any(row.get("doc_id") == "CN:CMA:PD:2026:5" for row in pages["CN"]["recommendations"])

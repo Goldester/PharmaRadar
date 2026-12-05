@@ -74,6 +74,14 @@ def therapy_detail(result):
                 ))
                 for row in page.get("recommendations", [])[:30]
             ],
+            guideline_evidence=[
+                compact(row, (
+                    "doc_id", "original", "inns", "section", "statement", "polarity",
+                    "strength", "line", "cohort", "review_status", "source_url", "timing",
+                    "evidence_status", "consumer_drug_projection_allowed",
+                ))
+                for row in page.get("guideline_evidence", [])[:30]
+            ],
             guideline_candidates=[
                 compact(row, (
                     "doc_id", "original", "inns", "section", "statement", "polarity",
@@ -144,6 +152,21 @@ def main():
                         client, kind="commercial", query=inn, live=True, timeout=150,
                     )
                     summary = commerce_summary(result)
+                    summary["identity_resolution_detail"] = result.get("identity_resolution")
+                    summary["global_literature_detail"] = result.get("global_literature")
+                    for index, dossier in enumerate(result.get("indication_dossiers", [])):
+                        if index >= len(summary.get("indications", [])):
+                            break
+                        potential = dossier.get("preliminary_potential") or {}
+                        summary["indications"][index]["price_anchors_detail"] = [
+                            compact(anchor, (
+                                "role", "status", "price_type", "price", "value", "currency",
+                                "unit", "pack", "source_date", "date", "period", "territory",
+                                "geography", "source", "locator", "reason", "limitations",
+                                "comparison_basis", "parsed", "raw_value",
+                            ))
+                            for anchor in potential.get("price_anchors", [])[:20]
+                        ]
                     report(f"INN {inn} · linked commercial dossier", summary)
                     if summary["job"] != "done" or summary["error"]:
                         raise RuntimeError(f"Commercial source run failed for {inn}: {summary}")
