@@ -24,6 +24,11 @@ def cohort(value=800, low=None, high=None):
         estimate["low"], estimate["high"] = low, high
     return {"scope": scope, "eligible_estimate": estimate,
             "eligible_patients": {"value": value, "status": "estimate"},
+            "protocol_applicability": {"status": "verified", "match_status": "verified",
+                                       "unit": "protocol_criteria_match", "country": "RU",
+                                       "date": "2026-06-03", "date_precision": "day",
+                                       "source": source("protocol"),
+                                       "method": "All source-required protocol criteria matched."},
             "first_missing": None}
 
 

@@ -42,7 +42,13 @@ def _cohort(value=800):
         "steps": [{"source": _source("denominator"), "source_date": "2026-01-01"}],
     }
     return {"scope": scope, "eligible_estimate": estimate,
-            "eligible_patients": {"value": value, "status": "estimate"}, "first_missing": None}
+            "eligible_patients": {"value": value, "status": "estimate"},
+            "protocol_applicability": {"status": "verified", "match_status": "verified",
+                                       "unit": "protocol_criteria_match", "country": "RU",
+                                       "date": "2026-06-03", "date_precision": "day",
+                                       "source": _source("protocol"),
+                                       "method": "All source-required protocol criteria matched."},
+            "first_missing": None}
 
 
 def _funnel():
