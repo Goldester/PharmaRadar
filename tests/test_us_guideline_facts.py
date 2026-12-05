@@ -35,4 +35,4 @@ class TestUSGuidelineFacts(unittest.TestCase):
             assert docs[0]["status"] == "needs_manual_review"
             assert docs[0]["source_status"] == "found_metadata_only"
         assert "Stage IV" in us_guideline_facts.checked_facts({"code": "C34"})[0][0]["scope"]
-        assert "adult PAH" in us_guideline_facts.checked_facts({"code": "I27.0"})[0][0]["scope"]
+        assert "Adult PAH" in us_guideline_facts.checked_facts({"code": "I27.0"})[0][0]["scope"]
