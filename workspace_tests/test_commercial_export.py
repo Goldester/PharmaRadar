@@ -15,11 +15,25 @@ from radar.commercial.xlsx_export import render
 def preliminary():
     contract = {
         "schema": "pharmaradar.commercial.interface.v1",
+        "scope": {"indication": "synthetic condition", "anchor_nct": "NCT00000001"},
+        "reference_scenario_groups": [{
+            "inn": "synthetic substance", "basis": "target_ceiling_stress_test",
+            "scenarios": [
+                {"scenario_id": "pessimistic", "stages": [{"id": "manufacturer_revenue", "value": 100.0, "unit": "RUB", "status": "scenario_only"}]},
+                {"scenario_id": "base", "stages": [{"id": "manufacturer_revenue", "value": 200.0, "unit": "RUB", "status": "scenario_only"}]},
+                {"scenario_id": "optimistic", "stages": [{"id": "manufacturer_revenue", "value": 300.0, "unit": "RUB", "status": "scenario_only"}]},
+            ],
+        }],
         "funnel": {"actual": {"eligible": {"value": 120, "unit": "patients_RU",
             "status": "estimate", "source_date": "2026-01-02", "source": "synthetic cohort",
             "locator": "table 1", "method": "synthetic"},
             "rights": {"value": "reviewed", "unit": "rights_status", "status": "verified",
-            "date": "2026-02-03", "source": "synthetic contract", "locator": "clause 2", "method": "review"}}},
+            "date": "2026-02-03", "source": "synthetic contract", "locator": "clause 2", "method": "review"}},
+            "scoped_market": {
+                "scope": {"population_id": "synthetic-cohort", "population_definition": "Synthetic exact indication cohort"},
+                "inputs": {"eligible": {"value": 120, "unit": "patients_RU", "status": "estimate",
+                    "source": "synthetic cohort", "source_date": "2026-01-02", "method": "synthetic"}},
+            }},
         "scenarios": {k: {"status": "not_reviewed", "patient_forecast": None, "cashflow": None}
                       for k in ("pessimistic", "base", "optimistic")},
         "commercial_conclusion": {"action": "defer_investment_decision", "status": "preliminary_not_approved"},
@@ -91,6 +105,49 @@ class CommercialExportTest(unittest.TestCase):
         flows = list(book["Денежные потоки"].values)
         self.assertTrue(any(row[2] == "sale" and row[7] == 1200 and row[8] == "scenario" for row in flows))
         self.assertTrue(any(row[2] == "expected_npv" or row[5] == 500 for row in book["Сценарии"].values))
+
+
+    def test_summary_has_numeric_cohort_and_three_revenue_scenarios_with_chart(self):
+        book = load_workbook(BytesIO(render(preliminary())), data_only=True)
+        summary = list(book["Итог"].values)
+        self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
+                            for row in summary))
+        self.assertTrue(any(row[0].endswith("pessimistic · не NPV") and row[1] == 100.0
+                            for row in summary))
+        self.assertTrue(any(row[0].endswith("base · не NPV") and row[1] == 200.0
+                            for row in summary))
+        self.assertTrue(any(row[0].endswith("optimistic · не NPV") and row[1] == 300.0
+                            for row in summary))
+        self.assertEqual(len(book["Итог"]._charts), 1)
+        revenue_header = next(i for i, row in enumerate(summary, 1)
+                              if row[0] == "Сценарная выручка досье · не NPV")
+        self.assertEqual(book["Итог"].cell(revenue_header + 1, 5).value, "Выручка")
+        self.assertEqual(book["Итог"].cell(revenue_header + 2, 5).data_type, "n")
+
+    def test_route_matrix_keeps_owner_npvs_numeric_and_separate(self):
+        routes = {}
+        for route in ("development", "licensing", "localization", "rights_acquisition"):
+            scenarios = {}
+            for name in ("pessimistic", "base", "optimistic"):
+                scenarios[name] = {"perspectives": {
+                    "izvarino": {"status": "complete", "expected_npv": 2_370_000 if route == "localization" else 400_000},
+                    "manufacturing_partner": {"status": "complete", "expected_npv": 45_000} if route == "localization"
+                        else {"status": "not_modelled", "expected_npv": None},
+                }}
+            routes[route] = {"status": "modelled", "scenarios": scenarios}
+        result = {"schema": "pharmaradar.commercial.route_comparison.v1", "status": "reviewed_comparison_not_decision",
+                  "basis": {"currency": "RUB"}, "routes": routes,
+                  "refusal": {"status": "scenario_assumption", "expected_npv": 0},
+                  "calculations": {}}
+        book = load_workbook(BytesIO(render(result)), data_only=True)
+        self.assertIn("Матрица маршрутов", book.sheetnames)
+        matrix = book["Матрица маршрутов"]
+        self.assertEqual(matrix["E4"].value, 2_370_000)
+        self.assertEqual(matrix["F4"].value, 45_000)
+        self.assertEqual(matrix["E5"].value, 400_000)
+        self.assertEqual(matrix["E6"].value, 0)
+        self.assertEqual(matrix["E4"].data_type, "n")
+        self.assertEqual(matrix["F4"].data_type, "n")
 
     def test_formula_text_is_exported_as_text(self):
         molecule = "=HYPERLINK(" + chr(34) + "https://evil" + chr(34) + ")"
