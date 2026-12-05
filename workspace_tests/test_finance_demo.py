@@ -139,6 +139,52 @@ class FinanceDemoTest(unittest.TestCase):
 
 
 
+    def test_partial_route_xlsx_preserves_missing_net_price_and_blocked_threshold(self):
+        package = build_demo_package()
+        missing_price = {
+            "value": None,
+            "status": "missing",
+            "missing_reason": "No reviewed manufacturer net price is available.",
+        }
+        for route in package["routes"].values():
+            for case in route["cases"].values():
+                case["patient_forecast"]["inputs"]["net_price_per_unit"] = dict(missing_price)
+                case["candidate"]["review"]["approved_input_sha256"] = candidate_approval_digest(case)
+
+        result = build_route_comparison(package, allow_demo=True)
+        self.assertIsNone(
+            result["routes"]["development"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"]
+        )
+        self.assertEqual(result["decision"]["first_route_to_study"], "no_project")
+        threshold = result["decision"]["break_even"]["development"]
+        self.assertEqual(threshold["status"], "blocked")
+        self.assertIsNone(threshold.get("break_even_net_price_per_unit"))
+        calculated_case = result["calculations"]["development"]["cases"]["base"]
+        self.assertEqual(
+            calculated_case["patient_forecast"]["input_evidence"]["net_price_per_unit"]["status"],
+            "missing",
+        )
+        self.assertTrue(all(
+            blocker.startswith("cash_flows[patient_forecast_sales_") and blocker.endswith("].amount")
+            for blocker in threshold["blockers"]
+        ))
+
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        matrix = workbook["Матрица маршрутов"]
+        development = next(row for row in matrix.iter_rows(min_row=2, values_only=True)
+                           if row[0] == ROUTE_NAMES["development"])
+        self.assertEqual(development[1], "modelled")
+        self.assertTrue(all(value is None for value in development[2:]))
+        decision = workbook["Приоритет и пороги"]
+        development_decision = next(row for row in decision.iter_rows(min_row=2, values_only=True)
+                                    if row[0] == ROUTE_NAMES["development"])
+        self.assertEqual(development_decision[1], "blocked")
+        self.assertIsNone(development_decision[3])
+        self.assertIsNone(development_decision[5])
+        self.assertIsNone(development_decision[6])
+        self.assertTrue(development_decision[13])
+        self.assertTrue(development_decision[14])
+
     def test_second_non_demo_inn_requires_real_identity_review_before_any_npv(self):
         # Dupilumab / atopic dermatitis is a non-demo acceptance case.
         # It deliberately has no expert approvals and must not borrow demo attestations.
