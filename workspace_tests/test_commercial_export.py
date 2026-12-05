@@ -448,6 +448,11 @@ class CommercialExportTest(unittest.TestCase):
         self.assertEqual(cohort_row[1][2], "пациентов (Россия)")
         self.assertEqual(cohort_row[1][3], "Оценка")
         self.assertEqual(funnel.cell(cohort_row[0], 2).number_format, COUNT_FORMAT)
+        protocol_row = next(
+            (index, row) for index, row in enumerate(funnel.iter_rows(min_row=2, values_only=True), start=2)
+            if "Применимость критериев протокола" in str(row[0])
+        )
+        self.assertEqual(protocol_row[1][3], "Подтверждено источником")
 
     def test_formula_text_is_exported_as_text(self):
         molecule = "=HYPERLINK(" + chr(34) + "https://evil" + chr(34) + ")"
