@@ -178,7 +178,8 @@ def main():
                         jp = next((p for p in summary["country_details"] if p["country"] == "JP"), {})
                         source_doc = next((
                             d for d in jp.get("documents", [])
-                            if d.get("pmid") == "38713253" or d.get("pmcid") == "PMC11116248"
+                            if d.get("pmid") == "38713253"
+                            and d.get("full_text_status") == "found"
                         ), None)
                         if not source_doc:
                             raise RuntimeError("N18 Japan full-text source PMID 38713253 / PMC11116248 was not discovered")
