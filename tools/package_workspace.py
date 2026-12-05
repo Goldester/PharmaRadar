@@ -108,6 +108,7 @@ def smoke_demo(binary):
         for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
             warm_env.pop(key, None)
         warm_env["PHARMARADAR_HOME"] = str(ordinary)
+        warm_env["PHARMARADAR_NORMAL_HOME"] = str(ordinary)
         warm_env["PHARMARADAR_DEMO_HOME"] = str(demo_home)
         warm_env.pop("PHARMARADAR_PACKAGES", None)
         warm_env.pop("OPENFDA_API_KEY", None)
