@@ -335,7 +335,7 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   await approve(commercial,"Synthetic reviewer B")
   await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.review.status).toBe("approved")
   await page.getByRole("button",{name:"Проверить и рассчитать"}).click()
-  await expect(page.getByRole("heading",{name:"Пациенты и выручка"})).toBeVisible({timeout:15000})
+  await expect(page.getByRole("heading",{name:/Пациенты и сценарная выручка/})).toBeVisible({timeout:15000})
   const table=page.getByRole("table").filter({has:page.getByRole("columnheader",{name:"Выручка",exact:true})})
   expect(await table.locator("tbody tr").count()).toBe(3)
   expect(await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))).toEqual(["7800","6600","0"])
