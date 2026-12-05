@@ -521,13 +521,22 @@ def attach(page, store):
             names = list(dict.fromkeys(x for x in names if isinstance(x, str) and x.strip()))
             r["catalog_links"] = [links.links_for(folder, name) for name in names]
             r["guideline_mention"] = _guideline_mention_fact(field, r, page, documents)
-            r["registration_evidence"] = [
-                _registration_fact(store, country, name, page, grls_lookup=grls_lookup)
-                for name in names
-            ]
-            availability = [_market_availability_fact(country, name, price_records) for name in names]
-            r["market_availability"] = [item[0] for item in availability]
-            r["market_signals"] = [signal for item in availability for signal in item[1]]
+            registration = []
+            availability = []
+            signals = []
+            for name in names:
+                registration_fact = _registration_fact(store, country, name, page, grls_lookup=grls_lookup)
+                registration_fact["inn"] = name
+                registration.append(registration_fact)
+                availability_fact, price_signals = _market_availability_fact(country, name, price_records)
+                availability_fact["inn"] = name
+                availability.append(availability_fact)
+                for signal in price_signals:
+                    signal["inn"] = name
+                    signals.append(signal)
+            r["registration_evidence"] = registration
+            r["market_availability"] = availability
+            r["market_signals"] = signals
     page["documents"] = list({d["id"]: d for d in page["documents"]}.values())
     checks = page.get("discovery", {}).get("sources", [])
     good = sum(len(page.get(k, [])) for k in FIELDS[:4])
