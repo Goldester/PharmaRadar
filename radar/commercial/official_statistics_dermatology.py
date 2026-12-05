@@ -7,7 +7,7 @@ statistical collection. Neither series is a drug-eligible cohort.
 
 ADULT_SOURCE = {
     "provider": "gnc_dermatovenereology",
-    "url": "https://vestnikdv.ru/jour/issue/download/110/72#page=19",
+    "url": "https://vestnikdv.ru/jour/article/view/16795/ru_RU",
     "title": "Дерматовенерология в Российской Федерации: итоги 2023 г.",
     "organization": "ФГБУ «Государственный научный центр дерматовенерологии и косметологии» Минздрава России",
     "publication_year": 2024,
@@ -95,6 +95,45 @@ def records():
                 "Age-specific historical rate, not an absolute patient count or "
                 "drug-eligible cohort. Adult severity, treatment line and other "
                 "clinical filters are not quantified by this source."
+            ),
+        ))
+
+    child_017_population = "Дети 0–17 лет"
+    child_017_denominator = (
+        "Детское население 0–17 лет; публикация сообщает распространённость и "
+        "первичную заболеваемость на 100 000 соответствующего населения."
+    )
+    child_017_source = {
+        **ADULT_SOURCE,
+        "title": "Дерматовенерология в Российской Федерации: итоги 2023 г. — рисунок 22",
+        "url": "https://vestnikdv.ru/jour/article/view/16795/ru_RU",
+        "provenance": "published_analysis_of_federal_statistical_observation",
+    }
+    for metric, value, label in (
+        ("registered_total", 1430.4, "prevalence"),
+        ("first_diagnosis", 621.0, "incidence"),
+    ):
+        out.append(_row(
+            identifier=f"GNCDK-AD-L20-CHILD-0-17-2023:{metric}",
+            population=child_017_population,
+            year=2023,
+            metric=metric,
+            unit="per_100000_population",
+            value=value,
+            source=child_017_source,
+            locator={
+                "figure": "22",
+                "printed_page": 22,
+                "pdf_page_fragment": 18,
+                "row": "Российская Федерация",
+                "measure": label,
+                "year": 2023,
+            },
+            denominator_definition=child_017_denominator,
+            limitation=(
+                "Aggregate 0–17 rate overlaps the separately reported 0–14 series; "
+                "do not add the two age groups or derive 15–17 values by subtraction. "
+                "This is not a treatment-eligible cohort."
             ),
         ))
 

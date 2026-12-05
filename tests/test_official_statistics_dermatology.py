@@ -7,11 +7,15 @@ from radar.commercial.official_statistics_dermatology import records
 class DermatologyStatisticsTest(unittest.TestCase):
     def test_l20_is_exactly_mapped_and_age_scopes_are_preserved(self):
         rows = records()
-        self.assertEqual(len(rows), 6)
+        self.assertEqual(len(rows), 8)
         matched = matching(rows, "atopic dermatitis", str.casefold)
         self.assertEqual(len(matched), 6)
         self.assertTrue(all(row["match_scope"] == "exact_asserted_scope" for row in matched))
         self.assertEqual(matching(rows, "L20.9", str.casefold), [])
+        child_017 = [x for x in rows if x["population"] == "Дети 0–17 лет"]
+        self.assertEqual(len(child_017), 2)
+        self.assertEqual({x["metric"]: x["value"] for x in child_017},
+                         {"registered_total": 1430.4, "first_diagnosis": 621.0})
 
     def test_adult_prevalence_is_a_rate_not_a_fabricated_patient_count(self):
         row, = [x for x in records()

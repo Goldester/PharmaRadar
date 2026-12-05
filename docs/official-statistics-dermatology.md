@@ -14,6 +14,18 @@ Source: https://vestnikdv.ru/jour/issue/download/110/72#page=19
 DOI: https://doi.org/10.25208/vdv16795
 Locator: Figure 23, printed page 23, row "Российская Федерация".
 
+## Child prevalence and incidence (0–17)
+
+The same 2024 article reports, for the Russian Federation in 2023, atopic
+dermatitis prevalence of 1,430.4 and first-diagnosis incidence of 621.0 per
+100,000 children aged 0–17 (Figure 22, printed page 22). This aggregate age
+band overlaps the separate 0–14 first-diagnosis series below. The observations
+must not be added, and 15–17 values must not be inferred by subtraction.
+
+Source: https://vestnikdv.ru/jour/article/view/16795/ru_RU
+DOI: https://doi.org/10.25208/vdv16795
+Locator: Figure 22, printed page 22, row "Российская Федерация".
+
 ## Child first diagnoses
 
 The Ministry of Health / TSNIIOIZ statistical collection for children aged
