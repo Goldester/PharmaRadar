@@ -143,9 +143,20 @@ class CohortAssemblyTests(unittest.TestCase):
             self.assertTrue(all(r[6]=="benchmark" for r in xlsx_source_rows))
             self.assertTrue(all(YEAR in str(r[7]) and "example.invalid" in str(r[8])
                                 and "Synthetic table" in str(r[11]) for r in xlsx_source_rows))
-            funnel_rows=list(book["Воронка"].iter_rows(values_only=True))
-            self.assertTrue(any("revenue_contract.benchmarks.protocol_unverified_cohort" in str(row[0])
-                                and row[1]==100 and row[3]=="benchmark" for row in funnel_rows))
+            xlsx_benchmark_rows=[r for r in card_rows if r[2]=="Экспертный разбор когорты"
+                                 and r[4]==100 and r[6]=="benchmark"]
+            self.assertEqual(len(xlsx_benchmark_rows), 1)
+            self.assertTrue(xlsx_benchmark_rows[0][10].endswith("/protocol_unverified_candidate"))
+            self.assertIn("protocol_applicability", xlsx_benchmark_rows[0][11])
+            eligible_rows=[r for r in card_rows if r[2]=="Фактическая / предварительная воронка"
+                           and r[3]=="Подходящая когорта РФ"]
+            self.assertEqual(len(eligible_rows), 1)
+            self.assertIsNone(eligible_rows[0][4])
+            scenario_revenue_rows=[r for r in card_rows
+                                   if str(r[2]).startswith("Сценарий ") and r[3]=="Выручка производителя"]
+            self.assertTrue(scenario_revenue_rows)
+            self.assertTrue(all(r[4] is None for r in scenario_revenue_rows))
+            self.assertNotIn("Воронка", book.sheetnames)
             book.close()
     def test_replayed_numeric_candidates_prepare_only_reviewed_steps(self):
         row,records=fixture()
