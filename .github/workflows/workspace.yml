@@ -19,7 +19,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ["ubuntu-24.04", "windows-2025", "macos-15"]
+        # Keep Apple Silicon and add a native Intel Mac build for x86_64 users.
+        os: ["ubuntu-24.04", "windows-2025", "macos-15", "macos-15-intel"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults:
@@ -117,6 +118,21 @@ jobs:
             source ../freeze/bin/activate
           fi
           python tools/package_workspace.py ../desktop
+      - name: Verify macOS Intel archive architecture
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          test "$(uname -m)" = "x86_64"
+          archive="$(find ../desktop -maxdepth 1 -type f -name 'PharmaRadar-*-darwin-x86_64.tar.gz' -print -quit)"
+          test -n "$archive"
+          verify="$RUNNER_TEMP/pharmaradar-intel-verify"
+          mkdir -p "$verify"
+          tar -xzf "$archive" -C "$verify"
+          binary="$verify/PharmaRadar/PharmaRadar"
+          test -x "$binary"
+          file "$binary"
+          lipo -archs "$binary" | tr ' ' '\n' | grep -Fxq x86_64
+          echo "Verified native Intel Mach-O executable: $binary"
+          echo "package_workspace.py smoke_archive already launched this clean extraction in ordinary and isolated demo profiles."
       - name: Inspect standalone archive for secrets
         if: runner.os == 'Linux'
         run: |
@@ -205,7 +221,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: pharmaradar-candidate-${{ runner.os }}-${{ github.sha }}
+          name: pharmaradar-candidate-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
           path: release-artifacts/*
           if-no-files-found: warn
           retention-days: 7
