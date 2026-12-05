@@ -42,7 +42,10 @@ STATUS_LABELS = {
     "needs_evidence": "Нужны доказательства", "reviewed_positive": "Проверено · блокеров не выявлено",
     "pending": "Ожидает подтверждения", "approved": "Подтверждено", "lower_bound": "Нижняя оценка",
     "source_unavailable": "Источник недоступен",
-    "not_found_in_checked_search": "Не найдено в проверенном поиске", "unresolved": "Не разрешено",\n    "not_applicable": "Не применимо", "not_comparable": "Нет сопоставимых маршрутов",\n    "scenario_sensitive": "Результат зависит от сценария",\n    "stable_within_supplied_cases": "Приоритет устойчив в проверенных сценариях",
+    "not_found_in_checked_search": "Не найдено в проверенном поиске", "unresolved": "Не разрешено",
+    "not_applicable": "Не применимо", "not_comparable": "Нет сопоставимых маршрутов",
+    "scenario_sensitive": "Результат зависит от сценария",
+    "stable_within_supplied_cases": "Приоритет устойчив в проверенных сценариях",
 }
 OWNER_LABELS = {"izvarino": "Изварино", "manufacturing_partner": "Производитель / партнёр"}
 DIRECTION_LABELS = {"inflow": "Поступление", "outflow": "Выплата"}
@@ -76,7 +79,10 @@ FIELD_LABELS = {
     "commercial_contract": "Коммерческие предпосылки", "funnel": "Воронка", "inputs": "Входные данные",
     "candidate": "Кандидат", "patient_forecast": "Прогноз пациентов", "annual_schedule": "Годовой прогноз",
     "field": "Поле", "stage": "Этап", "population": "Популяция", "evidence_candidates": "Кандидаты доказательств",
-    "discovery": "Поиск доказательств", "cashflow": "Денежный поток", "cases": "Сценарии",\n    "commercial_launch": "Коммерческий запуск", "license_in": "Входящая лицензия",\n    "own_development": "Собственная разработка", "contract_manufacturing": "Контрактное производство",\n    "pre_tax": "До налогообложения",
+    "discovery": "Поиск доказательств", "cashflow": "Денежный поток", "cases": "Сценарии",
+    "commercial_launch": "Коммерческий запуск", "license_in": "Входящая лицензия",
+    "own_development": "Собственная разработка", "contract_manufacturing": "Контрактное производство",
+    "pre_tax": "До налогообложения",
     "status": "Статус", "value": "Значение", "unit": "Единица измерения",
     "source": "Источник", "source_snapshot": "Снимок источника", "source_date": "Дата источника",
     "observed_on": "Дата наблюдения", "retrieved_at": "Дата получения",
