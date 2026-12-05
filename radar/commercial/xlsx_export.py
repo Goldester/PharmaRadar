@@ -226,8 +226,8 @@ def _summary_rows(result, cases):
         rows.extend([
             (f"Когорта · scope revenue_contract · {indication}", scope),
             (f"Когорта · численность eligible · {indication}", eligible.get("value")),
-            (f"Фактическая выручка досье · 52-week equivalent · не NPV · {indication}", annual.get("value")),
-            (f"Фактические предпосылки revenue_contract · {indication}", actual),
+            (f"Оценка выручки досье · 52-week equivalent · не NPV · {indication}", annual.get("value")),
+            (f"Подтверждённые входы и оценка revenue_contract · {indication}", actual),
             (f"Benchmark · зарегистрированный ceiling · {indication}",
              (revenue_contract.get("benchmarks") or {}).get("registered_ceiling")),
             (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
