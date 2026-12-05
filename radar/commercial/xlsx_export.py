@@ -82,29 +82,46 @@ def _cases(result):
     return [("base", None, result)] if isinstance(result.get("candidate"), dict) else []
 
 
+def _dossier_rows(result):
+    """Normalize registry- and label-indication dossier containers."""
+    for key in ("indication_dossiers", "label_indication_dossiers"):
+        container = result.get(key) or []
+        if isinstance(container, dict):
+            rows = container.get("dossiers") or []
+        else:
+            rows = container
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    yield row
+
+
 def _contracts(result):
-    out = []
-    for row in result.get("indication_dossiers") or []:
-        if isinstance(row, dict):
-            out.append((row.get("indication"), row.get("anchor_nct"), row.get("commercial_contract") or {}))
-    labels = result.get("label_indication_dossiers") or {}
-    for row in labels.get("dossiers") or []:
-        if isinstance(row, dict):
-            out.append((row.get("indication"), row.get("anchor_nct"), row.get("commercial_contract") or {}))
-    return out
+    return [
+        (row.get("indication"), row.get("anchor_nct"), row.get("commercial_contract") or {})
+        for row in _dossier_rows(result)
+    ]
 
 
 def _revenue_contracts(result):
-    for dossier in result.get("indication_dossiers") or result.get("label_indication_dossiers") or []:
-        if not isinstance(dossier, dict):
-            continue
+    for dossier in _dossier_rows(result):
         preliminary = dossier.get("preliminary_potential") or {}
+        commercial = dossier.get("commercial_contract") or {}
         if not isinstance(preliminary, dict):
-            continue
-        revenue_contract = preliminary.get("revenue_contract")
-        if not isinstance(revenue_contract, dict):
-            revenue_contract = (preliminary.get("funnel") or {}).get("revenue_contract")
-        if isinstance(revenue_contract, dict):
+            preliminary = {}
+        if not isinstance(commercial, dict):
+            commercial = {}
+        preliminary_funnel = preliminary.get("funnel") or preliminary.get("indication_funnel") or {}
+        commercial_funnel = commercial.get("funnel") or {}
+        candidates = (
+            dossier.get("revenue_contract"),
+            preliminary.get("revenue_contract"),
+            preliminary_funnel.get("revenue_contract") if isinstance(preliminary_funnel, dict) else None,
+            commercial.get("revenue_contract"),
+            commercial_funnel.get("revenue_contract") if isinstance(commercial_funnel, dict) else None,
+        )
+        revenue_contract = next((value for value in candidates if isinstance(value, dict)), None)
+        if revenue_contract is not None:
             scope = revenue_contract.get("scope") or {}
             yield (dossier.get("indication") or scope.get("indication"),
                    dossier.get("anchor_nct") or scope.get("anchor_nct"),
