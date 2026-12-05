@@ -19,7 +19,7 @@ from radar.commercial.cohort_evidence import (
 from radar.commercial.cohort_estimate import build_cohort_estimate
 from radar.commercial.identity_resolution import resolve_molecule, resolve_trial_identifier
 from radar.commercial.preliminary_potential import build_revenue_contract
-from radar.commercial.molecule_dossier import _partition_indication_groups
+from radar.commercial.molecule_dossier import _indication_role, _partition_indication_groups
 from radar.commercial.sources import Snapshot
 from radar.therapy_map import resolve as resolve_disease, timing as therapy_timing
 
@@ -322,6 +322,13 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         candidates, contexts = _partition_indication_groups(groups)
         self.assertEqual([x["condition"] for x in candidates], ["Obesity", "Overweight"])
         self.assertEqual([x["condition"] for x in contexts], ["Osteoarthritis, Knee", "Obstructive Sleep Apnea"])
+        self.assertEqual(_indication_role(candidates[0], candidates),
+                         ("therapeutic_indication_candidate", True))
+        self.assertEqual(_indication_role(contexts[0], candidates), ("research_context", False))
+        provisional = [{"condition": "Epilepsy", "trials": [{"title": "A study of a new treatment"}]}]
+        provisional_candidates, _ = _partition_indication_groups(provisional)
+        self.assertEqual(_indication_role(provisional_candidates[0], provisional_candidates),
+                         ("provisional_registry_condition", False))
 
     def test_nct_input_reaches_exact_registry_fallback_when_name_search_misses(self):
         nct = "NCT04349072"
