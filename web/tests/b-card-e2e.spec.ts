@@ -96,23 +96,49 @@ for(const [name,expected] of [
   })
 }
 
-test("real ranking Top-3 -> batch -> individual XLSX despite one failed molecule",async({page},info)=>{
-  await page.goto(url+"/#radar?top=3")
+test("ranking Top-N changes 2 -> 3, keeps partial successes and exports every successful item",async({page},info)=>{
+  await page.goto(url+"#radar?top=2")
   const panel=page.getByRole("region",{name:"Коммерческий анализ Top-N"})
-  await panel.getByRole("button",{name:/Отправить Top-N/}).click()
+  const submitBatch=async(expectedTop:number)=>{
+    const pending=page.waitForRequest(r=>r.url().endsWith("/api/v1/commercial-batch")&&r.method()==="POST")
+    await panel.getByRole("button",{name:/Отправить Top-N/}).click()
+    const request=await pending
+    const payload=request.postDataJSON() as {filters:{top:number}}
+    expect(payload.filters.top).toBe(expectedTop)
+  }
+  await expect(panel.getByRole("button",{name:/Отправить Top-N/})).toBeVisible()
+  await submitBatch(2)
+  await expect(panel.getByText("Ошибка сбора",{exact:false})).toBeVisible()
+  await expect(panel.getByRole("button",{name:"Открыть · ралинепаг"})).toBeVisible()
+  await expect(panel.getByRole("button",{name:"Открыть · дупилумаб"})).toHaveCount(0)
+  await expect(panel.getByText("Предварительное досье",{exact:true})).toHaveCount(1)
+
+  const openAndExport=async(item:number,name:string,rank:number,prefix:string)=>{
+    const response=page.waitForResponse(r=>r.url().endsWith("/card?item="+item)&&r.url().includes("/api/v1/jobs/")&&r.ok())
+    await panel.getByRole("button",{name:"Открыть · "+name}).click()
+    const projection:Projection=await (await response).json()
+    const card=page.getByRole("region",{name:"Коммерческая карточка"})
+    await expect(card).toBeVisible()
+    expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="rank")?.value).toBe(rank)
+    expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="score_date")?.value).toBe("2026-01-01")
+    await verifyCard(page,projection,0)
+    await exportAndCompare(page,projection,s=>info.outputPath(prefix+"-"+s))
+  }
+
+  await openAndExport(0,"ралинепаг",1,"top2-ralinepag")
+
+  await page.getByRole("button",{name:/Фильтры/}).click()
+  await page.getByLabel("Первые N мест в исходном рейтинге").fill("3")
+  await page.getByRole("button",{name:"Применить"}).click()
+  await expect(panel.getByRole("button",{name:/Отправить Top-N/})).toBeVisible()
+  await submitBatch(3)
   await expect(panel.getByText("Ошибка сбора",{exact:false})).toBeVisible()
   await expect(panel.getByRole("button",{name:"Открыть · ралинепаг"})).toBeVisible()
   await expect(panel.getByRole("button",{name:"Открыть · дупилумаб"})).toBeVisible()
   await expect(panel.getByText("Предварительное досье",{exact:true})).toHaveCount(2)
-  const response=page.waitForResponse(r=>/\/api\/v1\/jobs\/[^/]+\/card\?item=2$/.test(r.url())&&r.ok())
-  await panel.getByRole("button",{name:"Открыть · дупилумаб"}).click()
-  const projection:Projection=await (await response).json()
-  const card=page.getByRole("region",{name:"Коммерческая карточка"})
-  await expect(card).toBeVisible()
-  expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="rank")?.value).toBe(3)
-  expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="score_date")?.value).toBe("2026-01-01")
-  await verifyCard(page,projection,0)
-  await exportAndCompare(page,projection,s=>info.outputPath(s))
+
+  await openAndExport(0,"ралинепаг",1,"top3-ralinepag")
+  await openAndExport(2,"дупилумаб",3,"top3-dupilumab")
 })
 
 
