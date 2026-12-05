@@ -3,7 +3,7 @@ from datetime import date
 from pathlib import Path
 
 from radar.commercial.cohort_evidence import _load_cache_bundle, normalize, import_demo_profile
-from radar.commercial.cohort_estimate import select_estimate
+from radar.commercial.cohort_estimate import build_cohort_estimate, select_estimate
 from radar.commercial.indication_funnel import scoped_market_funnel
 from radar.commercial.preliminary_potential import build_revenue_contract
 
@@ -108,3 +108,28 @@ def test_protocol_criteria_gaps_remain_partial(tmp_path):
     assert definition is not None
     assert scope["protocol_applicability"]["status"] == "partial"
     assert "severity" in scope["protocol_applicability"]["missing_criteria"]
+
+
+def test_cohort_estimate_withholds_chain_until_protocol_criteria_verified(tmp_path):
+    home = tmp_path / "pharmaradar-demo"
+    import_demo_profile(home, live_home=tmp_path / "pharmaradar-live")
+    visible = _load_cache_bundle(home / "cache", allow_demo_records=True)
+    bundle = {"records": visible["records"]}
+    row = {
+        "indication": "atopic dermatitis", "anchor_nct": "NCT01859988",
+        "discovery": {"cohort": {
+            "age_min": "18 Years", "conditions": ["Atopic dermatitis"],
+            "eligibility": "Adults with atopic dermatitis. Exclusion Criteria: protocol exclusions.",
+            "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
+        }},
+    }
+    result = build_cohort_estimate(
+        {"indication": "atopic dermatitis", "territory": "RU", "period": "2026"},
+        ["dupilumab"], [], [], {"published_scenarios": []},
+        {"actual": {"inputs": {"packs_per_treated_patient_year": {}}}},
+        row=row, bundle=bundle, as_of=date(2026, 12, 5),
+    )
+    assert result["status"] == "protocol_applicability_unverified"
+    assert result["eligible_estimate"] is None
+    assert result["protocol_unverified_candidate"]["value"] == 800
+    assert result["protocol_applicability"]["status"] == "partial"
