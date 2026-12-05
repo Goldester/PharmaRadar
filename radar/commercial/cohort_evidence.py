@@ -553,7 +553,7 @@ def assemble_chains(target, definition, records):
             if (r.get("metric") == "clinical_eligibility_filter" and r.get("unit") == "fraction"
                     and isinstance(parent,str) and parent.strip() and isinstance(child,str) and child.strip()
                     and parent != child and r.get("filter_basis") == "conditional_clinical_eligibility"
-                    and (child != target["population_id"] or r.get("criteria") == definition["criteria"])):
+                    and (child != target["population_id"] or (r.get("criteria") == definition["criteria"] and criterion_states(r) == criterion_states(definition)))):
                 edges.setdefault(parent, []).append(r)
             else:
                 audit.append({"kind": "assembled_chain", "candidate": r, "decision": "rejected",

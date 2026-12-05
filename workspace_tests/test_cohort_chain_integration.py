@@ -63,7 +63,7 @@ def fixture():
 
 def estimate(row, records):
     target, _, _, direct, chains, audit = normalize(
-        row, [INN], {"schema": SCHEMA, "records": records}, as_of=TODAY
+        row, [records[0]["inn"] if records else INN], {"schema": SCHEMA, "records": records}, as_of=TODAY
     )
     value, selection_audit = select_estimate(target, direct, chains)
     return value, audit + selection_audit
