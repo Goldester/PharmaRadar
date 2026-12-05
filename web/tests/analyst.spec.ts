@@ -291,7 +291,7 @@ test("financial submission cannot bypass review", async ({ page }) => {
     .fill('{"schema_version":1,"candidate":{"label":"incomplete"}}')
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
   await expect(page.getByRole("alert")).toBeVisible()
-  await expect(page.getByText("Пациенты и выручка")).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: /Пациенты и сценарная выручка/ })).toHaveCount(0)
 })
 
 
