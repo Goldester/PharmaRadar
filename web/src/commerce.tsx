@@ -258,7 +258,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
               <td>{scenarioLabels[str(scenario.scenario_id)] || str(scenario.scenario_id)}</td>
               <td>{revenueFact(revenue)}</td>
               <td>{revenueStatus(revenue.status || scenario.status)}</td>
-              <td>{array(scenario.blocked_by).map(String).join(", ") || str(revenue.reason || scenario.first_blocked_stage, "—")}{array(scenario.blocked_by).length > 0 && Boolean(revenue.reason) ? " · " + str(revenue.reason) : ""}</td>
+              <td>{array(scenario.blocked_by).map(String).join(", ") || str(scenario.reason || scenario.first_blocked_stage, "—")}{array(scenario.blocked_by).length > 0 && Boolean(scenario.reason) ? " · " + str(scenario.reason) : ""}</td>
             </tr>
           })}</tbody>
         </table>
