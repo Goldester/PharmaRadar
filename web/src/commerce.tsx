@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -27,6 +27,39 @@ export function Warnings({ report }: { report: Obj }) {
       </Fold>
     </div>
   ) : null
+}
+
+const ROUTE_GUIDE = [
+  { title: "Разработка", detail: "Собственная клиническая и регуляторная программа, бюджет, компетенции и свобода действий.", evidence: "Клиническая польза · FTO · бюджет разработки · способность выполнить программу" },
+  { title: "Лицензирование", detail: "Входящая лицензия с территориальными правами, авансом, этапными выплатами и роялти.", evidence: "Клиническая польза · права на территорию · term sheet · FTO" },
+  { title: "Локализация", detail: "Передача технологии и контрактное производство с отдельной экономикой Изварино и производителя.", evidence: "Права на производство · квалификация площадки · трансфер · договор · CAPEX · себестоимость · потоки партнёра" },
+  { title: "Покупка прав", detail: "Приобретение прав с авансом и выплатами по вехам; обязательства и территория учитываются отдельно.", evidence: "Клиническая польза · территориальные права · условия сделки и milestones · FTO" },
+  { title: "Отказ от проекта", detail: "Отдельная no-project база. Ноль допустим только при явном подтверждении отсутствия дополнительных обязательств.", evidence: "Остаточные обязательства · выходные платежи · прекращение договора · расходы на закрытие" },
+]
+function RouteGuide() {
+  return (
+    <section className="line mt-4">
+      <h3>Маршруты и обязательные входы</h3>
+      <div className="grid gap-3 md:grid-cols-2 mt-3">
+        {ROUTE_GUIDE.map((route) => (
+          <div className="panel" key={route.title}>
+            <strong>{route.title}</strong>
+            <p className="caption my-1">{route.detail}</p>
+            <p className="caption"><strong>Проверить:</strong> {route.evidence}</p>
+          </div>
+        ))}
+      </div>
+    </section>
+  )
+}
+function DemoPackageLoader({ r, id, onLoad }: { r: Obj; id: string; onLoad: (s: string) => void }) {
+  const loaded = useRef("")
+  useEffect(() => {
+    if (loaded.current === id) return
+    loaded.current = id
+    onLoad(JSON.stringify(r, null, 2))
+  }, [id, r])
+  return <p className="caption my-2">Полный демонстрационный пакет загружен в редактор. Перед расчётом проверьте метку demo_profile и условные предпосылки.</p>
 }
 
 function Prices({data}:{data:Obj}) {
@@ -735,7 +768,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               })}>Загрузить пример</button>
             </div>
           )}
-          <Progress state={demo}>{(r) => <DemoPackageLoader r={r} onLoad={edit} />}</Progress>
+          <Progress state={demo}>{(r, id) => <DemoPackageLoader r={r} id={id} onLoad={edit} />}</Progress>
           <RouteGuide />
           <h2>Две независимые проверки</h2>
           <ol className="list-decimal pl-5 mt-3 space-y-2">
@@ -749,8 +782,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             </li>
             <li>
               Для трёх сценариев загрузи envelope <code>pharmaradar.commercial.scenarios.v1</code> с тремя полными
-              независимо подтверждёнными пакетами. Для разработки, лицензирования, локализации и отказа используй
-              <code> pharmaradar.commercial.route_comparison.v1</code>. Веса и автоматический выбор маршрута не назначаются.
+              независимо подтверждёнными пакетами. Для разработки, лицензирования, локализации и покупки прав используй
+              <code> pharmaradar.commercial.route_comparison.v1</code>; отказ от проекта передаётся отдельным no-project baseline. Веса и автоматический выбор маршрута не назначаются.
             </li>
           </ol>
           <p className="notice my-4">
