@@ -437,6 +437,15 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     funnel = funnel if isinstance(funnel, dict) else {}
     scope = cohort.get("scope") or {}
     protocol_applicability = cohort.get("protocol_applicability") or scope.get("protocol_applicability") or {}
+    if not protocol_applicability and scope.get("anchor_nct"):
+        protocol_applicability = {
+            "status": "missing", "match_status": "partial",
+            "unit": "protocol_criteria_match", "country": scope.get("territory") or "RU",
+            "date": None, "date_precision": None, "source": None,
+            "method": "No protocol applicability assessment was attached to the selected NCT.",
+            "missing_criteria": ["age", "subtype", "severity", "treatment_line", "contraindications"],
+            "reason": "The selected NCT has not been matched to the source-defined target cohort.",
+        }
     protocol_candidate = cohort.get("protocol_unverified_candidate")
     if protocol_applicability and protocol_applicability.get("status") != "verified":
         raw_candidate = protocol_candidate
