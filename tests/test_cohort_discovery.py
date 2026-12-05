@@ -103,10 +103,10 @@ class DiscoveryTest(unittest.TestCase):
         q = queries('Синтетическое заболевание')
         self.assertIn('России', q['epidemiology'])
         self.assertIn('охват лечением', q['treatment_access'])
-        russian = b'''<article xmlns:xlink="http://www.w3.org/1999/xlink"><front><article-meta>
+        russian = '''<article xmlns:xlink="http://www.w3.org/1999/xlink"><front><article-meta>
         <article-id pub-id-type="pmid">123</article-id><permissions><license xlink:href="https://creativecommons.org/licenses/by/4.0/"/></permissions>
         <abstract><p>Синтетическое заболевание: число пациентов составило 1 234.</p></abstract>
-        </article-meta></front></article>'''
+        </article-meta></front></article>'''.encode("utf-8")
         root, _ = checked_article(russian, "123")
         rows = extract(root, {"url": "https://example.invalid/russian"}, ["Синтетическое заболевание"])
         self.assertEqual(len(rows), 1)
