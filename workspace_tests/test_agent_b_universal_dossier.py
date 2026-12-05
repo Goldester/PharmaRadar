@@ -42,7 +42,13 @@ def _cohort(value=800):
         "steps": [{"source": _source("denominator"), "source_date": "2026-01-01"}],
     }
     return {"scope": scope, "eligible_estimate": estimate,
-            "eligible_patients": {"value": value, "status": "estimate"}, "first_missing": None}
+            "eligible_patients": {"value": value, "status": "estimate"},
+            "protocol_applicability": {"status": "verified", "match_status": "verified",
+                                       "unit": "protocol_criteria_match", "country": "RU",
+                                       "date": "2026-06-03", "date_precision": "day",
+                                       "source": _source("protocol"),
+                                       "method": "All source-required protocol criteria matched."},
+            "first_missing": None}
 
 
 def _funnel():
@@ -216,6 +222,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
                "explicit_inclusion": {"date": "2021-08", "precision": "month",
                                       "source_url": "https://example.org/history", "section": "2.3"}}
         doc = {"id": "ru-ad-2024", "edition": "2024", "country": "RU",
+               "url": "https://example.org/guideline",
                "disease": "atopic dermatitis", "series": "ad-guideline"}
         result = therapy_timing(row, {doc["id"]: doc}, [row])
         self.assertEqual(result["edition_date"], "2024")
@@ -230,7 +237,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
             [{"doc_id": doc["id"], "polarity": "positive"}],
         )
         self.assertEqual(year_only["edition_date"], "2024")
-        self.assertEqual(year_only["edition_status"], "benchmark")
+        self.assertEqual(year_only["edition_status"], "verified")
         self.assertEqual(year_only["edition_precision"], "year")
         self.assertIsNone(year_only["first_documented_inclusion_date"])
         self.assertEqual(year_only["first_documented_inclusion_status"], "missing")
@@ -620,18 +627,40 @@ class AgentBUniversalDossierTests(unittest.TestCase):
 
 
 
-    def test_protocol_gate_wraps_legacy_eligible_estimate_as_benchmark(self):
+    def test_anchored_cohort_without_protocol_assessment_is_not_promoted(self):
+        co = _cohort()
+        co.pop("protocol_applicability")
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["status"], "benchmark")
+
+
+
+
+    def test_unanchored_valued_cohort_without_protocol_assessment_is_not_promoted(self):
+        co = _cohort()
+        co["scope"].pop("anchor_nct")
+        co.pop("protocol_applicability")
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["status"], "benchmark")
+
+
+
+
+    def test_conflicting_protocol_evidence_status_cannot_promote_cohort(self):
         co = _cohort()
         co["protocol_applicability"] = {
-            "status": "missing", "match_status": "partial",
-            "missing_criteria": ["severity"], "reason": "Protocol criteria are only partially mapped.",
+            "status": "verified", "match_status": "partial",
+            "missing_criteria": ["severity"],
+            "reason": "Detailed matcher is partial despite an inconsistent top-level status.",
         }
         result = build_revenue_contract(co, _funnel(), [_anchor()])
         self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
-        candidate = result["benchmarks"]["protocol_unverified_cohort"]
-        self.assertEqual(candidate["value"], 800)
-        self.assertEqual(candidate["status"], "benchmark")
         self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["status"], "benchmark")
 
 
 if __name__ == "__main__":

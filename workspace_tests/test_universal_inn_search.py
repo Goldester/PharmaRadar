@@ -1,9 +1,19 @@
+import json
+import tempfile
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
+from pharmaradar.commerce import identity as resolve_workspace_identity
 from radar.commercial.identity_resolution import resolve_molecule
 from radar.commercial.molecule_dossier import auto_collect_molecule
+
+
+class OfflineChEMBL:
+    def get(self, _url):
+        raise OSError("synthetic ChEMBL offline")
 
 
 class EmptyChEMBL:
@@ -62,6 +72,17 @@ class UniversalInnSearchTests(unittest.TestCase):
         self.assertIn("не подтверждение международной идентичности", result["identity_warning"])
         self.assertEqual(result["identity_resolution"], identity)
 
+    def test_unavailable_chembl_identifier_remains_a_search_hint(self):
+        result = resolve_molecule(
+            OfflineChEMBL(), "CHEMBL1234567",
+            grls_loader=lambda _query, identity_lookup=False: {"products": []},
+            crosswalk_path=None,
+        )
+        self.assertEqual(result["status"], "unresolved")
+        self.assertEqual(result["clinical_search_terms"], ["CHEMBL1234567"])
+        self.assertEqual(result["clinical_search_terms_basis"], "unverified_search_hints")
+        self.assertFalse(result["clinical_search_terms_verified"])
+
     def test_unknown_russian_query_is_forwarded_to_ru_market_search_without_grls(self):
         identity = self.resolve("ксенобромалин")
         with patch(
@@ -80,6 +101,36 @@ class UniversalInnSearchTests(unittest.TestCase):
         self.assertEqual(result["clinical_search_terms"], ["NEW-INN-42"])
         self.assertEqual(result["clinical_search_terms_basis"], "unverified_search_hints")
         self.assertFalse(result["clinical_search_terms_verified"])
+
+    def test_catalog_identity_survives_price_rows_without_optional_inn(self):
+        class Cursor:
+            def fetchone(self):
+                return ("Retatrutide", json.dumps({"aliases": {}, "external_ids": {}}))
+
+        class CatalogDb:
+            def execute(self, query, _params=()):
+                if "SELECT display,identity_data FROM molecule" in query:
+                    return Cursor()
+                return []
+
+        @contextmanager
+        def read_catalog(_folder):
+            yield CatalogDb()
+
+        with tempfile.TemporaryDirectory() as directory:
+            store = SimpleNamespace(home=Path(directory), active=lambda: "synthetic-demo-catalog")
+            with (
+                patch("pharmaradar.commerce.links.find", return_value=["CHEMBL1234567"]),
+                patch("pharmaradar.commerce.links.series", return_value=[]),
+                patch("pharmaradar.commerce.links.records", return_value=[{"details": {}}]),
+                patch("pharmaradar.commerce.catalog.read", side_effect=read_catalog),
+            ):
+                result = resolve_workspace_identity(
+                    store, SimpleNamespace(), "Retatrutide",
+                    lambda *_args, **_kwargs: {"products": []},
+                )
+        self.assertEqual(result["status"], "local_catalog")
+        self.assertTrue(result["clinical_search_terms"])
 
     def test_multiple_russian_registration_candidates_remain_ambiguous(self):
         result = self.resolve("неоднозначное мно", [

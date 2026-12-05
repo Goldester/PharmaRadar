@@ -403,7 +403,8 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
     exact, audit = select_estimate(target, [*direct, *candidates], chains)
     protocol_applicability = target.get("protocol_applicability") or {}
     protocol_candidate = exact
-    protocol_verified = protocol_applicability.get("status") == "verified"
+    protocol_verified = (protocol_applicability.get("status") == "verified"
+                         and protocol_applicability.get("match_status") in (None, "verified"))
     if exact and not protocol_verified:
         audit.append({"kind": "protocol_applicability", "candidate": protocol_applicability,
                       "decision": "pending", "reason": "A source-backed cohort count is retained as a benchmark until trial eligibility criteria match the target cohort."})

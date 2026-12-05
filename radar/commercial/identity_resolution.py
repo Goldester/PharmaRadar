@@ -305,7 +305,9 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
         elif not ID.fullmatch(query):
             status, terms = "literal_registry_search_only", [query]
         else:
-            status, terms = "unresolved", []
+            # Even a direct ChEMBL identifier remains searchable in the clinical
+            # registry when the ChEMBL detail endpoint is unavailable.
+            status, terms = "unresolved", [query]
 
     russian_inn = russian[0]["inn"] if len(russian) == 1 else None
     russian_inn_basis = "grls_or_local_crosswalk" if russian_inn else None
@@ -334,6 +336,7 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
                 else "unverified_search_hints"
                 if status in {"truncated_search_requires_review", "literal_registry_search_only",
                               "crosswalk_candidate_source_unavailable"}
+                or (ID.fullmatch(query) and terms and status == "unresolved")
                 else "chembl_exact_name_candidate" if status == "unique_source_candidate"
                 else "none"
             ),
