@@ -93,11 +93,16 @@ def coverage_summary(rows, deferred):
         p = row["preliminary_potential"]
         direct = sum(x.get("triage_priority") == "direct_text_signal"
                      for x in p["epidemiology_candidates"])
+        cohort = p.get("cohort_estimate") or {}
         cards.append({"scope": p["scope"], "status": p["status"],
                       "source_error": row.get("error"),
                       "context_observations": len(p["population_context"]),
                       "direct_epidemiology_signals": direct,
                       "price_anchors": len(p["price_anchors"]),
+                      "price_match_candidates": len(p.get("price_match_candidates", [])),
+                      "official_disease_denominators": len(cohort.get("disease_denominators", [])),
+                      "matched_icd_codes": cohort.get("matched_icd_codes", []),
+                      "clinical_filter_status": (cohort.get("clinical_filter_assessment") or {}).get("status"),
                       "reference_maintenance_cases": len(p["sensitivity"]["reference_maintenance"]),
                       "reference_cost_ranges": len(p["sensitivity"].get("reference_cost_ranges", [])),
                       "population_bases": len(p.get("population_bases", []))})
