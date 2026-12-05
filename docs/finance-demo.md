@@ -36,7 +36,13 @@ cd web
 npm ci
 npm run build
 npm run e2e
+cd ..
+python tools/export_workspace.py ../pharmaradar-finance-candidate
+cd ../pharmaradar-finance-candidate
+python -m unittest discover -s workspace_tests
 ```
+
+The clean export is the distribution candidate: `tools/export_workspace.py` copies `radar/commercial/demo_finance.py`, the tests, docs and freshly built `web/dist` into `pharmaradar/static`. Package and smoke-test only from that clean export; never build a desktop bundle from the private research checkout.
 
 Open `#commercial?tab=1&profile=demo`, load the sample and verify the four-route matrix, all 12 cases, separate owner NPVs, both visible demo review gates, the two base control values above, and the XLSX download. Then switch back to the working profile and verify the same demo package is rejected.
 
