@@ -20,7 +20,7 @@ MODULES = {
     "radar/registries": "pmda_library regulatory_refresh regulatory_refresh_fetch",
     "radar/evidence": "indication_context source_library stop_reasons",
     "radar/catalog": "build_molecule_crosswalk ingredient_names intervention_kind molecule_catalog molecule_normalization registry_alias_mapper registry_synonyms unii_aact unii_cards unii_dictionary update_registry_synonyms",
-    "radar/commercial": """__main__ cashflow_engine catboost catboost_dossier chronic_sku cohort_coverage cohort_discovery cohort_estimate cohort_evidence
+    "radar/commercial": """__main__ auto_finance auto_route_draft cashflow_engine catboost catboost_dossier chronic_sku cohort_coverage cohort_discovery cohort_estimate cohort_evidence
          cohort_reference cohort_reference_seed official_statistics official_statistics_seed
          competitors demo_finance direct_review discovery dossier evidence_triage exposure_mix extended_regimen funnel_applicability identity_resolution indication_funnel label_dossiers
          manifest market market_reference molecule_dossier multi_pack numeric_evidence patient_cashflow_adapter patient_forecast preliminary_potential

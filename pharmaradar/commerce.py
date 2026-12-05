@@ -557,12 +557,15 @@ def run(store, op, job):
             return registry(c, p, s, packet.get("identity_resolution") or {}, packet.get("requested_nct"))
 
         try:
-            return bind(
+            from radar.commercial.auto_finance import attach_auto_finance_intake
+
+            review_packet = bind(
                 direct_review.prepare_direct_review,
                 resolve_molecule=resolve,
                 discover_program=replay,
                 search_alternatives=alternatives,
             )(packet, client, op.indication, op.nct)
+            return attach_auto_finance_intake(review_packet, packet, op.indication, op.nct)
         except ValueError:
             raise Problem("Досье не прошло повторную сверку. Проверь NCT, показание и версии данных.") from None
     if not op.query.strip():
