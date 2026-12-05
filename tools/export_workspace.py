@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 from pharmaradar import modelpack
 
 MODULES = {
-    "pharmaradar": "__main__ api catalog analysis asia_sources commerce connections demo_profile grls_archive market guidelines network ru_sources therapy library_files credentials ct_delta engine ingest ingest_files inspector jobs labels lineage packages pipeline projection refresh scoring september setup supplement training transfer",
+    "pharmaradar": "__main__ api catalog analysis asia_sources card_projection commercial_batch commerce connections demo_profile grls_archive market guidelines network ru_sources therapy library_files credentials ct_delta engine ingest ingest_files inspector jobs labels lineage packages pipeline projection refresh review_approval scoring september setup supplement training transfer",
     "radar": "asia_catalog_probe authorized_asia guideline_discovery icd_reference jp_guideline_facts oa_guideline_rights ru_access ru_class_directives ru_directive_names ru_directive_scope ru_guideline_discovery ru_guideline_extract ru_pdf_identity ru_registration ru_source_contract source_profile therapy_discovery therapy_map va_guidelines",
     "radar/editions": "locking registry_cards release_history",
     "radar/registries": "pmda_library regulatory_refresh regulatory_refresh_fetch",
@@ -24,7 +24,7 @@ MODULES = {
          cohort_reference cohort_reference_seed official_statistics official_statistics_seed
          competitors demo_finance direct_review discovery dossier evidence_triage exposure_mix extended_regimen funnel_applicability identity_resolution indication_funnel label_dossiers
          manifest market market_reference molecule_dossier multi_pack numeric_evidence patient_cashflow_adapter patient_forecast preliminary_potential
-         presentation prices ranking_views regimen_candidates regimen_exposure report review ru_regimen_candidates source_catalog sku_finance source_market_evidence sources therapeutic_alternatives valuation workflow xlsx_export""",
+         presentation prices ranking_views registry_identity_hint regimen_candidates regimen_exposure report review ru_regimen_candidates source_catalog sku_finance source_market_evidence sources therapeutic_alternatives valuation workflow xlsx_export""",
     "phase_rank": "extract features historical_mira identity panel train verify",
     "phase_rank/multitarget": "calendar_time condition_vocabulary registry_targets target_definitions targets train train_population train_report train_selection",
 }
@@ -70,7 +70,7 @@ def files(demo_root):
             yield p, p
     for directory, pattern in [
         ("tests", r"test_\w+\.py"),
-        ("workspace_tests", r"test_\w+\.py"),
+        ("workspace_tests", r"(?:test_\w+|b_http_client)\.py"),
         ("web/src", r"[\w.-]+\.(tsx?|css)"),
         ("web/tests", r"[\w.-]+\.(ts|mjs)"),
     ]:

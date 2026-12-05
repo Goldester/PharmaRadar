@@ -11,8 +11,8 @@ diverged and contains older implementations of several shared files.
 | File | Decision | Reason / carried change |
 |---|---|---|
 | `.github/workflows/workspace.yml` | Keep candidate | Candidate workflow owns the three-OS build, data-free export, standalone and installed-demo acceptance. PR #4's structured Gitleaks report is not required for source semantics; replacing the workflow would drop the release journey. |
-| `pharmaradar/api.py` | Keep candidate | Candidate owns the dossier/finance API contract. PR #4 batch/card and review-approval routes depend on `commercial_batch.py`, `card_projection.py` and `review_approval.py`, which are not part of this candidate. No partial endpoints were copied. |
-| `pharmaradar/commerce.py` | Selective port | Added PR #4's `cohort-definition-review` operation, routed through the existing review job and candidate identity resolver. Kept the candidate's existing Russian-source bundle and local cohort imports; did not replace them with PR #4's older helper extraction. |
+| `pharmaradar/api.py` | Selective port | Kept the candidate's dossier/finance API and added isolated `review-approval`, Top-N `commercial-batch`, per-item batch JSON, and preliminary-card JSON/XLSX routes. Their modules and tests are included in the exported tree. |
+| `pharmaradar/commerce.py` | Selective port | Kept the candidate's Russian-source bundle, cohort imports and review operations; added a bounded exact-intervention spelling probe after the candidate identity resolver. Unverified transliteration remains search-only and never confirms the molecule. |
 | `pharmaradar/therapy.py` | Keep candidate | Candidate implementation is newer and already includes official Asia adapters, rights-aware local guideline loading and population-context assembly. PR #4's file is materially older. |
 | `pyproject.toml` | Keep candidate | Candidate's pinned runtime/test dependencies remain authoritative. PR #4's extra `httpx2` dependency belongs to its separate HTTP test harness, which is not used by this candidate. |
 | `radar/commercial/cohort_discovery.py` | Keep candidate | Candidate extends PR #4 discovery with Russian terms, conservative numeric-candidate extraction and explicit query-coverage/truncation reporting. It does not promote lexical candidates into financial inputs. |
@@ -21,7 +21,7 @@ diverged and contains older implementations of several shared files.
 | `radar/commercial/molecule_dossier.py` | Keep candidate | Candidate includes indication partitioning and title-supported indication checks absent from PR #4's older file. No overwrite. |
 | `radar/therapy_map.py` | Keep candidate | Candidate retains edition-precision logic and the rights-aware redirect guard; PR #4's implementation is older. |
 | `tools/export_workspace.py` | Keep candidate | Candidate exporter builds the isolated demo assets and keeps the release package reproducible. PR #4's exporter removes that demo build. The candidate's test globs include `workspace_tests/test_*.py`, so the new chain tests are part of the exported CI tree. |
-| `web/src/commerce.tsx` | Keep candidate | PR #4's card/review/finance-input UI depends on components and API endpoints absent from this candidate. Copying it alone would create broken imports and routes. |
+| `web/src/commerce.tsx` | Selective port | Preserved the candidate's newer dossier and finance/report UI; added the read-only preliminary card and server-validated expert review forms. The separate PR #4 `FinanceInputs` editor was not copied because its finance schema is not yet reconciled with the candidate's newer form/report contract. |
 
 
 ## Additional test and acceptance overlaps
@@ -52,6 +52,29 @@ with identical SHA-1 blob IDs; no duplicate copy was necessary:
 The Russian/Asia source adapters, official-statistics normalization and cohort
 reference records therefore remain in the release tree without importing PR #4's
 diverged branch wholesale.
+
+## Card, batch and expert-review port
+
+The candidate now carries these additive PR #4 capabilities without replacing its
+newer dossier or finance UI:
+
+- `pharmaradar/card_projection.py`: a single read-only projection used by both
+  JSON and XLSX, including label-only and diagnostic/no-protocol results.
+- `pharmaradar/commercial_batch.py`: a bounded Top-N selection pinned to the
+  active model snapshot; per-item failures do not discard other molecules.
+- `pharmaradar/review_approval.py`: server-side two-gate expert review with
+  current evidence/input digests; changing identity resets commercial approval.
+- `radar/commercial/registry_identity_hint.py`: at most four exact clinical
+  registry spelling probes for unverified Russian transliterations. A match
+  remains a search hint, not an international identity confirmation.
+- Web components `preliminary-card.tsx`, `commercial-batch.tsx` and
+  `review-forms.tsx`; the latter submits review decisions to the server.
+
+The data-free exporter explicitly includes the three new `pharmaradar`
+modules, the registry hint adapter, and the HTTP test helper. The associated
+workspace tests cover projection/XLSX, API routes, Top-N isolation, review
+digest invalidation and arbitrary synthetic Russian spellings. No live clinical
+or market result is asserted by those synthetic tests.
 
 ## Additional source/cohort changes carried
 
