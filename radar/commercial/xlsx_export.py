@@ -236,6 +236,17 @@ def _summary_rows(result, cases):
             (f"Revenue contract используется в NPV? · {indication}", revenue_contract.get("usable_in_financial_model")),
             (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
         ])
+    for indication, nct, revenue_contract in new_revenue_contracts:
+        for revenue in _scenario_revenue_rows({
+            "indication_dossiers": [{
+                "indication": indication, "anchor_nct": nct,
+                "preliminary_potential": {"revenue_contract": revenue_contract},
+            }]
+        }):
+            rows.append((
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                revenue[4],
+            ))
     for indication, nct, contract in _contracts(result):
         if indication in new_revenue_indications:
             continue
