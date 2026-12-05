@@ -336,3 +336,85 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
                 "A literal Latin registry query may be researched without a ChEMBL identity; it is never an approval.",
                 "GRLS evidence is a dated active-products snapshot, not a live registration check.",
                 "No rank, price, clinical efficacy or commercial right is inferred."]}
+
+
+NCT_ID = re.compile(r"NCT[0-9]{8}", re.I)
+
+
+def resolve_trial_identifier(client, query):
+    """Resolve a ClinicalTrials.gov identifier through its exact study record.
+
+    A single non-placebo drug/biological intervention is a source candidate,
+    not an approved molecule identity. Multiple active interventions remain
+    ambiguous and no intervention is silently selected.
+    """
+    if not isinstance(query, str) or not NCT_ID.fullmatch(query.strip()):
+        return None
+    nct = query.strip().upper()
+    base = {
+        "schema": "pharmaradar.commercial.identity_resolution.v1",
+        "query": query, "identifier_type": "NCT", "identifier_nct": nct,
+        "review_status": "pending", "clinical_search_terms": [],
+        "russian_inn_candidate": None, "russian_name_candidates": [],
+        "identity_mapping": None, "identity_choices": [], "errors": [],
+    }
+    try:
+        snapshot = client.trial(nct)
+        payload = snapshot.payload if isinstance(snapshot.payload, dict) else {}
+        protocol = payload.get("protocolSection") or {}
+        ident = protocol.get("identificationModule") or {}
+        returned = ident.get("nctId")
+        if returned != nct:
+            return {**base, "status": "identifier_mismatch",
+                    "errors": [{"source": "ClinicalTrials.gov", "error": "Returned NCT does not match the requested identifier."}]}
+        arms = protocol.get("armsInterventionsModule") or {}
+        interventions = arms.get("interventions") or []
+        choices = {}
+        for item in interventions:
+            if not isinstance(item, dict):
+                continue
+            name = item.get("name")
+            kind = str(item.get("type") or "").upper()
+            if not isinstance(name, str) or not name.strip() or kind not in {"DRUG", "BIOLOGICAL"}:
+                continue
+            if re.search(r"\b(?:placebo|vehicle|normal saline)\b", name, re.I):
+                continue
+            choices.setdefault(key(name), {"name": name.strip(), "type": kind})
+        source = snapshot.reference()
+        conditions = (protocol.get("conditionsModule") or {}).get("conditions") or []
+        design = protocol.get("designModule") or {}
+        status = (protocol.get("statusModule") or {}).get("overallStatus")
+        common = {
+            "registry": {"nct": nct, "title": ident.get("briefTitle"),
+                         "official_title": ident.get("officialTitle"),
+                         "conditions": conditions, "phases": design.get("phases") or [],
+                         "overall_status": status,
+                         "eligibility": (protocol.get("eligibilityModule") or {}).get("eligibilityCriteria"),
+                         "age_min": (protocol.get("eligibilityModule") or {}).get("minimumAge"),
+                         "age_max": (protocol.get("eligibilityModule") or {}).get("maximumAge"),
+                         "sex": (protocol.get("eligibilityModule") or {}).get("sex"),
+                         "source": source},
+            "source": source,
+            "identity_choices": list(choices.values()),
+        }
+        if len(choices) == 1:
+            selected = next(iter(choices.values()))
+            return {**base, **common, "status": "unique_source_candidate",
+                    "clinical_search_terms": [selected["name"]],
+                    "identity_mapping": {"method": "exact_nct_registry_intervention",
+                                         "status": "source_candidate", "nct": nct,
+                                         "intervention": selected["name"], "type": selected["type"],
+                                         "source": source},
+                    "limitations": [
+                        "NCT identifies a study, not a Russian INN, registration, indication approval or market right.",
+                        "A single non-placebo intervention is a candidate; verify the exact intervention in the molecule dossier.",
+                        "Protocol eligibility is not a Russian market cohort denominator.",
+                    ]}
+        if len(choices) > 1:
+            return {**base, **common, "status": "ambiguous",
+                    "reason": "The study contains multiple non-placebo drug/biological interventions; choose the molecule explicitly."}
+        return {**base, **common, "status": "unresolved",
+                "reason": "No non-placebo drug/biological intervention could be identified in the requested study."}
+    except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        return {**base, "status": "source_unavailable",
+                "errors": [{"source": "ClinicalTrials.gov", "error": str(exc)[:180]}]}

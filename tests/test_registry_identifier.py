@@ -1,0 +1,62 @@
+from types import SimpleNamespace
+
+from radar.commercial.identity_resolution import NCT_ID, resolve_trial_identifier
+
+
+def client_for(interventions, nct="NCT05929066"):
+    protocol = {
+        "identificationModule": {"nctId": nct, "briefTitle": "Study title"},
+        "conditionsModule": {"conditions": ["Obesity"]},
+        "designModule": {"phases": ["PHASE3"]},
+        "statusModule": {"overallStatus": "COMPLETED"},
+        "eligibilityModule": {"eligibilityCriteria": "Adults meeting protocol criteria.",
+                              "minimumAge": "18 Years", "maximumAge": None, "sex": "ALL"},
+        "armsInterventionsModule": {"interventions": interventions},
+    }
+    class Client:
+        def trial(self, requested):
+            assert requested == nct
+            return SimpleNamespace(payload={"protocolSection": protocol},
+                                   reference=lambda: {"url": "https://clinicaltrials.gov/study/" + nct,
+                                                      "source_date": "2026-06-03"})
+    return Client()
+
+
+def test_nct_identifier_resolves_one_non_placebo_intervention():
+    result = resolve_trial_identifier(client_for([
+        {"type": "DRUG", "name": "Retatrutide"},
+        {"type": "DRUG", "name": "Placebo"},
+    ]), "NCT05929066")
+    assert NCT_ID.fullmatch("NCT05929066")
+    assert result["status"] == "unique_source_candidate"
+    assert result["clinical_search_terms"] == ["Retatrutide"]
+    assert result["identifier_nct"] == "NCT05929066"
+    assert result["registry"]["conditions"] == ["Obesity"]
+
+
+def test_nct_identifier_returns_ambiguity_for_multiple_active_drugs():
+    result = resolve_trial_identifier(client_for([
+        {"type": "DRUG", "name": "Drug A"},
+        {"type": "BIOLOGICAL", "name": "Drug B"},
+        {"type": "DRUG", "name": "Placebo"},
+    ]), "NCT05929066")
+    assert result["status"] == "ambiguous"
+    assert result["clinical_search_terms"] == []
+    assert len(result["identity_choices"]) == 2
+
+
+def test_nct_identifier_does_not_infer_drug_from_study_without_intervention():
+    result = resolve_trial_identifier(client_for([
+        {"type": "OTHER", "name": "Diet and exercise"},
+    ]), "NCT05929066")
+    assert result["status"] == "unresolved"
+    assert result["clinical_search_terms"] == []
+
+
+def test_nct_source_failure_is_partial_not_a_false_identity():
+    class Broken:
+        def trial(self, nct):
+            raise OSError("ClinicalTrials.gov unavailable")
+    result = resolve_trial_identifier(Broken(), "NCT05929066")
+    assert result["status"] == "source_unavailable"
+    assert result["clinical_search_terms"] == []

@@ -15,7 +15,7 @@ MEASURES = {"eligible_prevalent_patients": "patients", "eligible_new_starts": "p
             "eligible_episodes": "episodes_per_year", "eligible_courses": "courses_per_year"}
 
 
-def _load_cache_bundle(cache):
+def _load_cache_bundle(cache, *, allow_demo_records=False):
     path = Path(cache) / "cohort_evidence.json" if cache is not None else None
     if path is None or not path.is_file():
         return {"status": "no_normalized_bundle", "records": [], "source": None}
@@ -26,17 +26,26 @@ def _load_cache_bundle(cache):
         data = json.loads(raw)
         if data.get("schema") != SCHEMA or not isinstance(data.get("records"), list):
             raise ValueError("Invalid cohort evidence schema")
-        return {"status": "loaded", "records": data["records"],
+        demo_records = [r for r in data["records"] if isinstance(r, dict) and
+                        (r.get("provenance") == "synthetic_demo" or r.get("test_fixture") is True)]
+        records = data["records"] if allow_demo_records else [
+            r for r in data["records"] if r not in demo_records
+        ]
+        return {"status": "loaded_demo_profile" if demo_records and allow_demo_records else
+                         "loaded_with_demo_records_filtered" if demo_records else "loaded",
+                "records": records,
+                "demo_records_loaded": len(demo_records) if allow_demo_records else 0,
+                "demo_records_filtered": 0 if allow_demo_records else len(demo_records),
                 "source": {"filename": path.name, "sha256": sha256(raw).hexdigest()}}
     except (OSError, ValueError, TypeError, AttributeError) as exc:
         return {"status": "invalid_bundle", "records": [], "source": None, "error": str(exc)}
 
 
-def load_bundle(cache, *, statistics_root=None):
+def load_bundle(cache, *, statistics_root=None, allow_demo_records=False):
     """Load the shipped reviewed evidence index plus optional user/cache evidence.
     Index entries are dated transcriptions, not live source responses.
     """
-    bundle = _load_cache_bundle(cache)
+    bundle = _load_cache_bundle(cache, allow_demo_records=allow_demo_records)
     path = Path(__file__).with_name("cohort_publications.json")
     try:
         raw = path.read_bytes()

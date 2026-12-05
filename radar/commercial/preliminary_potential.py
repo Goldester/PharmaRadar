@@ -12,6 +12,7 @@ from .source_market_evidence import build_market_evidence
 from .therapeutic_alternatives import GUIDELINES
 from .market_reference import (reference_costs, cost_ranges, commercial_sensitivity,
                                population_bases, trial_course)
+from .dossier_contract import build_revenue_contract
 
 SCHEMA = "pharmaradar.commercial.preliminary_potential.v1"
 KEYS = ("eligible_patients", "access_fraction", "share_fraction",
@@ -250,12 +251,15 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
     funnel["regimen_exposure"] = regimen
     funnel["scoped_market_funnel"] = scoped_market_funnel(cohort, market_bundle)
     funnel["foreign_price_references"] = foreign_price_references(cohort, market_bundle)
+    revenue_contract = build_revenue_contract(cohort, funnel, anchors)
+    funnel["revenue_contract"] = revenue_contract
     return {"schema": SCHEMA, "status": "partial" if discovery or anchors or context else "insufficient_evidence",
             "scope": {"indication": condition, "anchor_nct": nct}, "inputs": inputs, "calculation": calc,
             "population_context": context, "population_bases": bases, "epidemiology_candidates": candidates,
             "price_anchors": anchors, "source_coverage": coverage,
             "source_market_evidence": source_market,
             "indication_funnel": funnel,
+            "revenue_contract": revenue_contract,
             "sensitivity": sensitivity, "next_action": {"action": action,
                 "basis": "Phase 3 protocol signal; verify actual clinical benefit and territorial rights." if action == "check_license_terms" else
                          "No sufficient commercial inputs for prioritization; collect cohort, access and price evidence.",
