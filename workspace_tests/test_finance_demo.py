@@ -1,4 +1,5 @@
 """Four-route demo acceptance and strict financial-engine null/zero semantics."""
+import json
 import unittest
 from copy import deepcopy
 from io import BytesIO
@@ -95,7 +96,15 @@ class FinanceDemoTest(unittest.TestCase):
             store = SimpleNamespace(home=Path(directory))
             with self.assertRaisesRegex(Problem, "pharmaradar-demo-profile"):
                 task(store, request, SimpleNamespace())
-            (Path(directory) / ".pharmaradar-demo-profile").write_text("synthetic test marker", encoding="utf-8")
+            marker = Path(directory) / ".pharmaradar-demo-profile"
+            marker.write_text("synthetic test marker", encoding="utf-8")
+            with self.assertRaisesRegex(Problem, "pharmaradar-demo-profile"):
+                task(store, request, SimpleNamespace())
+            marker.write_text(json.dumps({
+                "schema": "pharmaradar.demo_profile.v1",
+                "demo_only": True,
+                "created_at": "2026-12-05T00:00:00+00:00",
+            }), encoding="utf-8")
             package = task(store, request, SimpleNamespace())
             self.assertTrue(package["demo_profile"])
             self.assertEqual(len(package["routes"]), 4)
