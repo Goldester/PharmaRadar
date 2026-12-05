@@ -82,6 +82,18 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await expect(protocolSelect).toBeVisible()
   await expect(protocolSelect).toHaveValue("0")
   await expect(protocolSelect.locator("option:checked")).toContainText("NCT99999999")
+  const card = page.getByRole("region", { name: "Коммерческая карточка" })
+  await expect(card).toBeVisible({ timeout: 30_000 })
+  await expect(card.locator("tbody tr").first()).toBeVisible()
+  await expect(card.getByRole("link", { name: "Скачать XLSX (все показания)" })).toBeVisible()
+  await expect(card.getByRole("link", { name: /example\\.invalid/ }).first()).toBeVisible()
+  const cardXlsx = card.getByRole("link", { name: "Скачать XLSX (все показания)" })
+  const [cardDownload] = await Promise.all([
+    page.waitForEvent("download"),
+    cardXlsx.click(),
+  ])
+  expect(cardDownload.suggestedFilename()).toMatch(/\\.xlsx$/i)
+
   const population = page.getByText("Популяция, цены и сценарии").first()
   await population.click()
   await expect(page.getByText("Сценарии выручки за период · не NPV").first()).toBeVisible({ timeout: 30_000 })

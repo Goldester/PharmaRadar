@@ -177,4 +177,19 @@ jobs:
             python tools/accept_sources_live.py --held-out
           else
             python tools/accept_sources_live.py
+      - name: Stage standalone candidate artifact
+        if: always()
+        run: |
+          mkdir -p release-artifacts
+          for file in ../desktop/*.tar.gz ../desktop/*.zip ../desktop/*.sha256; do
+            if test -f "$file"; then cp "$file" release-artifacts/; fi
+          done
+      - name: Upload QA-only standalone candidate and checksum
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pharmaradar-candidate-${{ runner.os }}-${{ github.sha }}
+          path: release-artifacts/*
+          if-no-files-found: warn
+          retention-days: 7
           fi

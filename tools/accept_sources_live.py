@@ -30,8 +30,10 @@ def run(client, *, timeout=150, **operation):
 
 
 def source_states(rows):
-    return [{k: row[k] for k in ("source", "status", "reason", "error", "checked", "total") if k in row}
-            for row in rows]
+    keys = ("source", "status", "url", "query_url", "final_url", "sha256", "retrieved_at",
+            "checked_at", "matched", "checked", "total", "count", "version", "snapshot_date",
+            "scope", "reason", "error")
+    return [{k: row[k] for k in keys if k in row} for row in rows]
 
 
 def guideline_details(page):
@@ -47,7 +49,9 @@ def guideline_details(page):
                                  for r in related),
         candidate_reasons=Counter(r.get("class_context_reason") or r.get("evidence_status") or "unspecified"
                                   for r in candidates),
-        pdf_checks=[dict(edition=(doc.get("locator") or {}).get("code_version"), status=check.get("status"),
+        pdf_checks=[dict(id=doc.get("id"), edition=(doc.get("locator") or {}).get("code_version"),
+                         url=doc.get("url"), status=check.get("status"),
+                         sha256=(check.get("extraction") or {}).get("sha256"),
                          reason=check.get("reason"), class_blocks=(check.get("extraction") or {}).get("class_blocks"))
                     for doc in page.get("documents", []) if (check := doc.get("official_pdf_check"))],
     )
@@ -98,6 +102,9 @@ def therapy_summary(result):
         candidates=[r["code"] for r in resolution.get("candidates", [])],
         classifiers=source_states(resolution.get("classification", {}).get("sources", {}).values()),
         countries=[dict(country=p["country"], status=p["status"], documents=len(p["documents"]),
+                        document_sources=[compact(d, ("id", "title", "url", "status", "edition",
+                            "publication_date", "access", "full_text_status", "full_text_rights_status",
+                            "source_url", "locator")) for d in p.get("documents", [])[:12]],
                         recommendations=len(p["recommendations"]),
                         label_evidence=len(p.get("therapy_evidence", [])),
                         guideline_evidence=len(p.get("guideline_evidence", [])),
@@ -182,8 +189,10 @@ def validate_therapy_summary(label, summary):
         if not row.get("status"):
             raise RuntimeError(f"{label}: {country} has no therapy status")
         sources = row.get("sources") or []
-        if any(not source.get("status") for source in sources):
-            raise RuntimeError(f"{label}: {country} has a source row without status")
+        missing_status = [source for source in sources if not source.get("status")]
+        if missing_status:
+            detail = json.dumps(missing_status, ensure_ascii=False)[:2000]
+            raise RuntimeError(f"{label}: {country} has a source row without status: {detail}")
         guidance = row.get("guidelines") or {}
         evidence = (row.get("documents") or sources or guidance.get("pdf_checks")
                    or row.get("guideline_evidence") or row.get("label_evidence"))
