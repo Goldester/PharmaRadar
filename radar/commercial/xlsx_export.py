@@ -5,12 +5,26 @@ import math
 import re
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 SCENARIO_SCHEMA = "pharmaradar.commercial.scenarios.v1"
 ROUTE_SCHEMA = "pharmaradar.commercial.route_comparison.v1"
 MAX_ROWS = 20000
+ROUTE_NAMES = {
+    "development": "Разработка",
+    "licensing": "Лицензирование",
+    "localization": "Локализация",
+    "rights_acquisition": "Покупка прав",
+}
+SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
+SCENARIO_LABELS = {
+    "pessimistic": "Пессимистичный",
+    "base": "Базовый",
+    "optimistic": "Оптимистичный",
+}
+OWNERS = ("izvarino", "manufacturing_partner")
 
 
 def _json(value):
@@ -80,6 +94,49 @@ def _contracts(result):
     return out
 
 
+def _scenario_revenue_rows(result):
+    rows = []
+    for indication, nct, contract in _contracts(result):
+        for index, group in enumerate(contract.get("reference_scenario_groups") or []):
+            if not isinstance(group, dict):
+                continue
+            group_label = group.get("inn") or group.get("regimen_id") or group.get("basis") or f"group-{index + 1}"
+            for scenario in group.get("scenarios") or []:
+                if not isinstance(scenario, dict):
+                    continue
+                stage = next((item for item in scenario.get("stages") or []
+                              if isinstance(item, dict) and item.get("id") == "manufacturer_revenue"), {})
+                rows.append((
+                    indication, nct, group_label, scenario.get("scenario_id"),
+                    stage.get("value"), stage.get("unit"), stage.get("status"),
+                    stage.get("method") or stage.get("assumption"),
+                    stage.get("source"),
+                ))
+    return rows
+
+
+def _route_matrix_rows(result):
+    if result.get("schema") != ROUTE_SCHEMA:
+        return []
+    routes = result.get("routes") or {}
+    rows = []
+    for route in ("development", "licensing", "localization", "rights_acquisition"):
+        item = routes.get(route) or {}
+        values = []
+        for scenario in SCENARIO_NAMES:
+            perspectives = ((item.get("scenarios") or {}).get(scenario) or {}).get("perspectives") or {}
+            for owner in OWNERS:
+                metric = perspectives.get(owner) or {}
+                values.append(metric.get("expected_npv") if metric.get("status") == "complete" else None)
+        rows.append((ROUTE_NAMES[route], item.get("status"), *values))
+    refusal = result.get("refusal") or {}
+    baseline = refusal.get("expected_npv") if refusal.get("status") == "scenario_assumption" else None
+    rows.append(("Отказ от проекта · no-project baseline", refusal.get("status"),
+                 *[baseline if owner == "izvarino" else None
+                   for _scenario in SCENARIO_NAMES for owner in OWNERS]))
+    return rows
+
+
 def _summary_rows(result, cases):
     rows = [
         ("Статус результата", result.get("status")),
@@ -89,6 +146,18 @@ def _summary_rows(result, cases):
         ("Предупреждение", "Предварительные и сценарные данные не являются подтверждёнными фактами."),
     ]
     for indication, nct, contract in _contracts(result):
+        funnel = contract.get("funnel") or {}
+        scoped = funnel.get("scoped_market") or {}
+        scoped_inputs = scoped.get("inputs") or {}
+        eligible = scoped_inputs.get("eligible") or (funnel.get("actual") or {}).get("inputs", {}).get("eligible_patients") or {}
+        rows.extend([
+            (f"Когорта · определение · {indication}", {
+                "scope": scoped.get("scope") or contract.get("scope"),
+                "eligible_evidence": eligible,
+                "historical_estimates": contract.get("historical_cohort_estimates"),
+            }),
+            (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+        ])
         rows.extend([
             (f"Показание · {indication} · NCT", nct),
             (f"Коммерческий вывод · {indication}", (contract.get("commercial_conclusion") or {}).get("action")),
@@ -106,6 +175,17 @@ def _summary_rows(result, cases):
             (f"Показание · {route or 'маршрут'} · {name}", candidate.get("indication")),
             (f"NCT · {route or 'маршрут'} · {name}", candidate.get("nct")),
         ])
+    for indication, nct, contract in _contracts(result):
+        for revenue in _scenario_revenue_rows({
+            "indication_dossiers": [{"indication": indication, "anchor_nct": nct,
+                                     "commercial_contract": contract}]
+        }):
+            rows.append((
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                revenue[4],
+            ))
+    if result.get("demo_profile") is True:
+        rows.append(("Демо-предупреждение", result.get("demo_disclaimer")))
     if result.get("schema") == ROUTE_SCHEMA:
         rows.extend([
             ("Решение по маршрутам", (result.get("decision") or {}).get("action")),
@@ -279,7 +359,48 @@ def render(result):
     book.properties.title = "PharmaRadar · коммерческое досье"
     book.properties.subject = "Evidence-labelled preliminary and reviewed commercial analysis"
     book.properties.creator = "PharmaRadar"
-    _sheet(book, "Итог", ["Показатель", "Значение"], _summary_rows(result, cases))
+    summary = _sheet(book, "Итог", ["Показатель", "Значение"], _summary_rows(result, cases))
+    revenue_rows = _scenario_revenue_rows(result)
+    if revenue_rows:
+        start = summary.max_row + 2
+        summary.cell(start, 1, "Сценарная выручка из досье · не NPV")
+        headers = ["Показание", "NCT", "Группа / режим", "Сценарий", "Выручка", "Единица",
+                   "Статус", "Метод / допущение", "Источник"]
+        for column, header in enumerate(headers, 1):
+            cell = summary.cell(start + 1, column, header)
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="24445C")
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+        for row_index, row in enumerate(revenue_rows, start + 2):
+            for column, value in enumerate(row, 1):
+                summary.cell(row_index, column, _cell(value))
+        numeric_end = start + 1 + len(revenue_rows)
+        numeric_rows = [
+            row for row in revenue_rows
+            if isinstance(row[4], (int, float)) and not isinstance(row[4], bool)
+        ]
+        if numeric_rows:
+            chart = BarChart()
+            chart.type = "col"
+            chart.style = 10
+            chart.title = "Сценарная выручка досье · не NPV"
+            chart.y_axis.title = "Выручка"
+            chart.x_axis.title = "Сценарий"
+            chart.height = 7
+            chart.width = 15
+            chart.add_data(Reference(summary, min_col=5, min_row=start + 1, max_row=numeric_end),
+                           titles_from_data=True)
+            chart.set_categories(Reference(summary, min_col=4, min_row=start + 2, max_row=numeric_end))
+            summary.add_chart(chart, "K2")
+        summary.auto_filter.ref = summary.dimensions
+    if result.get("schema") == ROUTE_SCHEMA:
+        route_headers = ["Маршрут", "Статус"]
+        for scenario in SCENARIO_NAMES:
+            route_headers.extend([
+                f"{SCENARIO_LABELS[scenario]} · NPV Изварино",
+                f"{SCENARIO_LABELS[scenario]} · NPV производителя",
+            ])
+        _sheet(book, "Матрица маршрутов", route_headers, _route_matrix_rows(result))
     _sheet(book, "Воронка", ["Путь показателя", "Значение", "Единица", "Статус",
         "Дата источника", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска"], _funnel_rows(result))
     _sheet(book, "Сценарии", ["Сценарий / маршрут", "Статус досье", "Владелец", "Статус расчёта",
