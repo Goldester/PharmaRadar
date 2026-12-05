@@ -196,7 +196,7 @@ def _label_token(value):
 def _display_text(value):
     if value in TOKEN_LABELS or value.startswith("pharmaradar.") or re.fullmatch(r"[a-z][a-z0-9_]*", value):
         return _label_token(value)
-    if re.search(r"[a-z][a-z0-9_]*(?:\\[\\d+\\])?\\.[a-z][a-z0-9_]*", value) and "://" not in value:
+    if re.search(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", value) and "://" not in value:
         return re.sub(
             r"(?<![A-Za-z0-9])([a-z][a-z0-9_]*)(?![A-Za-z0-9])",
             lambda match: _label_token(match.group(1)),
