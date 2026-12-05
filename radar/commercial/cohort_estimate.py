@@ -4,6 +4,7 @@ Direct exact counts precede compatible denominator chains. Historical
 reconstructions have their own scope and are never current eligible counts.
 """
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP, ROUND_FLOOR, ROUND_CEILING
+import re
 from datetime import date
 from .market_reference import concept, key
 from .source_market_evidence import AD_STUDY
