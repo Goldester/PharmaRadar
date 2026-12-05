@@ -525,6 +525,7 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
                                  ["age", "subtype", "severity", "treatment_line", "contraindications"],
             "next_action": "Verify the ClinicalTrials.gov eligibility criteria against the source-defined target cohort before promoting the candidate patient count."
         }
+        actual_fields["eligible_patients"] = eligible
     actual_revenue_value = None
     actual_sources = []
     actual_methods = []
