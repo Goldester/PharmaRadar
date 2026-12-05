@@ -436,6 +436,8 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     cohort = cohort if isinstance(cohort, dict) else {}
     funnel = funnel if isinstance(funnel, dict) else {}
     scope = cohort.get("scope") or {}
+    protocol_applicability = cohort.get("protocol_applicability") or scope.get("protocol_applicability") or {}
+    protocol_candidate = cohort.get("protocol_unverified_candidate")
     indication = scope.get("indication")
     country = scope.get("territory") or "RU"
     period = str(scope.get("period")) if scope.get("period") is not None else None
@@ -509,6 +511,19 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
         "manufacturer_net_rub_per_pack": net_price,
     }
     missing = _first_missing(actual_fields)
+    if protocol_applicability and protocol_applicability.get("status") != "verified":
+        protocol_reason = protocol_applicability.get("reason") or "Trial eligibility criteria are not fully matched to the source-defined target cohort."
+        eligible["reason"] = protocol_reason
+        missing = {
+            "field": "protocol_applicability", "stage": "trial_eligibility",
+            "status": "missing", "country": country, "date": period,
+            "source": protocol_applicability.get("source"),
+            "method": protocol_applicability.get("method"),
+            "reason": protocol_reason,
+            "required_evidence": protocol_applicability.get("missing_criteria") or
+                                 ["age", "subtype", "severity", "treatment_line", "contraindications"],
+            "next_action": "Verify the ClinicalTrials.gov eligibility criteria against the source-defined target cohort before promoting the candidate patient count."
+        }
     actual_revenue_value = None
     actual_sources = []
     actual_methods = []
@@ -643,13 +658,15 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
         "schema": DOSSIER_CONTRACT_SCHEMA, "scope": scope,
         "status": "scenario_ready" if scenario_count == 3 else "partial_scenarios" if scenario_count else "partial",
         "actual_estimate": {**actual_fields, "annual_manufacturer_revenue": actual_revenue},
-        "benchmarks": {"registered_ceiling": price_benchmark},
+        "benchmarks": {"registered_ceiling": price_benchmark,
+                       "protocol_unverified_cohort": protocol_candidate},
         "scenario_assumptions": {
             "scenario_order": list(SCENARIO_NAMES),
             "access_basis": access_basis, "share_basis": share_basis,
             "price_basis": price_basis, "eligible_population_basis": eligible_basis,
         },
         "revenue_scenarios": scenarios,
+        "protocol_applicability": protocol_applicability,
         "first_missing_link": missing,
         "usable_in_financial_model": False,
         "limitation": "Preliminary RU full-year-equivalent arithmetic only; scenarios are not observed sales or a staggered launch forecast.",
