@@ -360,7 +360,7 @@ expected=[float(value) for value in json.loads(sys.argv[2])]
 assert actual==expected, (actual,expected)
 # This finance-only packet has no preliminary indication funnel; card/funnel XLSX parity is checked above.
 assert book["Воронка"].max_row==1
-scenarios=[row for row in book["Сценарии"].iter_rows(min_row=2,values_only=True) if row[0]=="Досье · Базовый" and row[2]=="izvarino"]
+scenarios=[row for row in book["Сценарии"].iter_rows(min_row=2,values_only=True) if row[0]=="Досье · Базовый" and row[2]=="Изварино"]
 assert len(scenarios)==1 and math.isclose(scenarios[0][5],12445.454545454544,rel_tol=0,abs_tol=1e-8), scenarios
 gates={row[2]:row[3] for row in book["Подтверждения"].iter_rows(min_row=2,values_only=True) if row[1]=="Базовый"}
 assert gates.get("Идентичность")=="Подтверждено" and gates.get("Коммерческие предпосылки")=="Подтверждено", gates
