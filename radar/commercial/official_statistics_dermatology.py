@@ -31,6 +31,26 @@ CHILD_SOURCE = {
     "rights_status": "limited_factual_observations_only_no_bulk_reuse_asserted",
 }
 
+GUIDELINE_SOURCE = {
+    "provider": "union_pediatricians_russia",
+    "url": "https://www.pediatr-russia.ru/information/events/program/%D0%90%D1%82%D0%94%20%D0%9A%D0%A0-%D0%B4%D0%B5%D1%82%D0%B8_%D0%B2-%D0%9C%D0%97.pdf#page=10",
+    "title": "Клинические рекомендации «Атопический дерматит у детей»",
+    "organization": "Союз педиатров России и соразработчики клинических рекомендаций",
+    "publication_year": None,
+    "checked_on": "2026-12-05",
+    "sha256": None,
+    "source_kind": "secondary_guideline_transcription",
+    "underlying_sources": [
+        "ЦНИИОИЗ Минздрава России: Заболеваемость детского населения России (0–14 лет) в 2024 году, 2025",
+        "ЦНИИОИЗ Минздрава России: Общая заболеваемость детского населения России (0–14 лет) в 2024 году, 2025",
+        "ЦНИИОИЗ Минздрава России: Заболеваемость детского населения России (15–17 лет) в 2024 году, 2025",
+        "ЦНИИОИЗ Минздрава России: Общая заболеваемость детского населения России (15–17 лет) в 2024 году, 2025",
+    ],
+    "source_locator": {"section": "1.3 Эпидемиология", "printed_page": 9, "references": [16, 17, 18, 19]},
+    "provenance": "secondary_transcription_of_federal_statistical_observation",
+    "rights_status": "limited_factual_observations_only_no_bulk_reuse_asserted",
+}
+
 ALIASES = ["атопический дерматит", "atopic dermatitis", "атд"]
 
 
@@ -139,6 +159,45 @@ def records():
                 "Aggregate 0–17 rate overlaps the separately reported 0–14 series; "
                 "do not add the two age groups or derive 15–17 values by subtraction. "
                 "This is not a treatment-eligible cohort."
+            ),
+        ))
+
+    # Secondary guideline values fill prevalence and the 15–17 age band while
+    # the underlying primary statistical collections are not yet indexed here.
+    for population, metric, value, label in (
+        ("Дети 0–14 лет", "registered_total", 1464.9, "prevalence"),
+        ("Подростки 15–17 лет", "registered_total", 1129.0, "prevalence"),
+        ("Подростки 15–17 лет", "first_diagnosis", 364.9, "incidence"),
+    ):
+        out.append(_row(
+            identifier=f"CLINREC-AD-L20-2024:{population}:{metric}",
+            population=population,
+            year=2024,
+            metric=metric,
+            unit="per_100000_population",
+            value=value,
+            source=GUIDELINE_SOURCE,
+            locator={
+                "section": "1.3",
+                "printed_page": 9,
+                "references": [16, 17] if population == "Дети 0–14 лет" else [18, 19],
+                "row": "Российская Федерация",
+                "measure": label,
+                "year": 2024,
+            },
+            denominator_definition=(
+                f"Соответствующее население: {population}; клинические рекомендации "
+                "публикуют показатель на 100 000, абсолютное число не приводится."
+            ),
+            method=(
+                "Secondary transcription from the pediatric clinical recommendation, "
+                "section 1.3, citing Federal Statistical Observation and the listed "
+                "Ministry/TSNIIOIZ statistical collections; underlying collections "
+                "are not yet loaded as primary records in this adapter."
+            ),
+            limitation=(
+                "Secondary source; rate only, no absolute patient count or treatment-eligible "
+                "cohort. Do not combine age bands or infer an unreported age-specific count."
             ),
         ))
 

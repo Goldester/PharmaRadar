@@ -22,10 +22,10 @@ class DermatologyStatisticsWorkspaceTest(unittest.TestCase):
             )
 
         rows = result["official_statistics"]
-        self.assertEqual(len(rows), 8)
+        self.assertEqual(len(rows), 11)
         self.assertTrue(all(x["match_scope"] == "exact_asserted_scope" for x in rows))
         self.assertEqual({x["population"] for x in rows},
-                         {"Взрослое население 18 лет и старше", "Дети 0–17 лет", "Дети 0–14 лет"})
+                         {"Взрослое население 18 лет и старше", "Дети 0–17 лет", "Дети 0–14 лет", "Подростки 15–17 лет"})
         self.assertIsNone(result["eligible_patients"]["value"])
         self.assertIsNone(result["annual_new_starts"]["value"])
         self.assertFalse(result["usable_in_financial_model"])

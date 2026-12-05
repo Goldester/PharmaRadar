@@ -26,6 +26,25 @@ Source: https://vestnikdv.ru/jour/article/view/16795/ru_RU
 DOI: https://doi.org/10.25208/vdv16795
 Locator: Figure 22, printed page 22, row "Российская Федерация".
 
+## 2024 pediatric age bands: secondary guideline extraction
+
+The pediatric clinical recommendation's epidemiology section reports 2024
+Federal Statistical Observation rates:
+- age 0–14: prevalence 1,464.9 per 100,000;
+- age 15–17: prevalence 1,129.0 and first-diagnosis incidence 364.9 per 100,000.
+
+The recommendation cites the Ministry/TSNIIOIZ statistical collections
+references 16–19. These three values are marked as secondary transcriptions;
+the underlying 15–17 and total-morbidity books are not yet loaded as primary
+records in this adapter. No absolute patient counts are inferred.
+
+Source: https://www.pediatr-russia.ru/information/events/program/%D0%90%D1%82%D0%94%20%D0%9A%D0%A0-%D0%B4%D0%B5%D1%82%D0%B8_%D0%B2-%D0%9C%D0%97.pdf#page=10
+Locator: section 1.3, printed page 9, references 16–19.
+
+These 0–14 and 15–17 bands are distinct. Do not add them to the overlapping
+0–17 aggregate series or convert rates to absolute counts without a dated,
+matching age-specific population denominator.
+
 ## Child first diagnoses
 
 The Ministry of Health / TSNIIOIZ statistical collection for children aged
