@@ -1,4 +1,6 @@
 """Regression tests for the evidence hierarchy and scenario range contract."""
+import json
+from pathlib import Path
 import unittest
 
 from radar.commercial.scenario_ranges import (
@@ -230,7 +232,49 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["provenance_tier"], "direct")
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["base"], 125000)
 
-    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
+
+    def test_sourced_ralinepag_fixture_keeps_russian_context_and_access_analogue_distinct(self):
+        path = Path(__file__).resolve().parents[1] / "radar" / "commercial" / "scenario_range_examples.json"
+        fixture = json.loads(path.read_text(encoding="utf-8"))
+        case = fixture["examples"]["ralinepag_pah"]
+        result = build_scenario_ranges(
+            case["scope"], case["direct_inputs"],
+            analog_inputs=case["analog_inputs"],
+            benchmark_inputs=case["benchmark_inputs"],
+            stress_inputs=case["stress_inputs"],
+            route_conditions=case["route_conditions"],
+            as_of=fixture["as_of"],
+        )
+        self.assertEqual(result["input_ranges"]["eligible_patients"]["status"], "missing")
+        self.assertEqual(result["input_ranges"]["access_fraction"]["provenance_tier"], "analog")
+        self.assertEqual(result["input_ranges"]["access_fraction"]["base"], 0.699)
+        self.assertEqual(result["input_ranges"]["share_fraction"]["status"], "missing")
+        self.assertEqual(result["input_ranges"]["duration_months"]["status"], "missing")
+        self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
+        self.assertEqual(case["context_inputs"]["russian_cohort_context"]["value"], 740)
+        self.assertEqual(result["route_conditions"]["localization"]["feasibility"]["status"], "unverified")
+
+    def test_sourced_dupilumab_fixture_rejects_all_age_prevalence_trial_period_and_rejected_price(self):
+        path = Path(__file__).resolve().parents[1] / "radar" / "commercial" / "scenario_range_examples.json"
+        fixture = json.loads(path.read_text(encoding="utf-8"))
+        case = fixture["examples"]["dupilumab_atopic_dermatitis"]
+        result = build_scenario_ranges(
+            case["scope"], case["direct_inputs"],
+            analog_inputs=case["analog_inputs"],
+            benchmark_inputs=case["benchmark_inputs"],
+            stress_inputs=case["stress_inputs"],
+            route_conditions=case["route_conditions"],
+            as_of=fixture["as_of"],
+        )
+        self.assertEqual(result["input_ranges"]["eligible_patients"]["status"], "missing")
+        self.assertEqual(result["input_ranges"]["duration_months"]["status"], "missing")
+        self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
+        self.assertEqual(result["input_ranges"]["access_fraction"]["status"], "missing")
+        self.assertEqual(case["context_inputs"]["russian_disease_prevalence"]["value"], 384.7)
+        self.assertEqual(case["context_inputs"]["trial"]["duration_weeks"], 16)
+        self.assertEqual(case["context_inputs"]["price_request"]["status"], "rejected")
+        self.assertEqual(result["route_conditions"]["licensing"]["feasibility"]["status"], "unverified")
+\n    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
         scope = dict(SCOPE, protocol_applicability={"status": "partial", "missing_criteria": ["age"]})
         result = build_scenario_ranges(
             scope,
