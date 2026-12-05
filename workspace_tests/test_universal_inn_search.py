@@ -1,0 +1,74 @@
+import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from radar.commercial.identity_resolution import resolve_molecule
+from radar.commercial.molecule_dossier import auto_collect_molecule
+
+
+class EmptyChEMBL:
+    def get(self, url):
+        return SimpleNamespace(
+            payload={"molecules": [], "page_meta": {"total_count": 0, "next": None}},
+            reference=lambda: {"url": url, "source_date": "2026-12-05"},
+        )
+
+
+class UniversalInnSearchTests(unittest.TestCase):
+    def resolve(self, query, products=None):
+        return resolve_molecule(
+            EmptyChEMBL(),
+            query,
+            grls_loader=lambda _query, identity_lookup=False: {"products": products or []},
+            crosswalk_path=None,
+        )
+
+    def test_unmapped_russian_inns_still_produce_bounded_clinical_search_terms(self):
+        # Three unrelated therapy areas; no prepared molecule cards, crosswalk
+        # records or ChEMBL exact-name hits are supplied.
+        for inn in ("мацитентан", "канакинумаб", "ралинепаг"):
+            with self.subTest(inn=inn):
+                result = self.resolve(inn, [{"inn": inn, "product": "synthetic GRLS product"}])
+                self.assertEqual(result["status"], "russian_name_candidate")
+                self.assertTrue(result["clinical_search_terms"])
+                self.assertLessEqual(len(result["clinical_search_terms"]), 7)
+                self.assertEqual(result["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
+                self.assertFalse(result["clinical_search_terms_verified"])
+                self.assertEqual(result["russian_inn_candidate"], inn)
+                self.assertEqual(result["russian_inn_basis"], "grls_or_local_crosswalk")
+
+    def test_unknown_russian_name_without_grls_still_runs_search_only(self):
+        result = self.resolve("ксенобромалин")
+        self.assertEqual(result["status"], "unresolved_search_only")
+        self.assertTrue(result["clinical_search_terms"])
+        self.assertEqual(result["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
+        self.assertEqual(result["russian_inn_candidate"], "ксенобромалин")
+        self.assertEqual(result["russian_inn_basis"], "original_query_search_only")
+
+    def test_search_only_identity_reaches_general_dossier_collector(self):
+        identity = self.resolve("мацитентан", [{"inn": "мацитентан"}])
+        with patch(
+            "radar.commercial.molecule_dossier.collect_molecule",
+            return_value={"schema": "pharmaradar.commercial.molecule_dossier.v1",
+                          "status": "preliminary_not_approved", "indication_dossiers": []},
+        ) as collect:
+            result = auto_collect_molecule(
+                object(), "мацитентан", resolver=lambda *_: identity,
+            )
+        collect.assert_called_once()
+        self.assertTrue(result["identity_search_only"])
+        self.assertEqual(result["identity_resolution_status"], "russian_name_candidate")
+        self.assertIn("не подтверждение международной идентичности", result["identity_warning"])
+        self.assertEqual(result["identity_resolution"], identity)
+
+    def test_multiple_russian_registration_candidates_remain_ambiguous(self):
+        result = self.resolve("неоднозначное мно", [
+            {"inn": "вещество-а"}, {"inn": "вещество-б"},
+        ])
+        self.assertEqual(result["status"], "ambiguous")
+        self.assertEqual(result["clinical_search_terms"], [])
+        self.assertEqual(len(result["russian_name_candidates"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()
