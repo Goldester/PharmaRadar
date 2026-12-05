@@ -104,6 +104,31 @@ REGIMENS = {
         ("дапаглифлозин", "tablet", "мг", 10, 364, "adult_10mg_daily", EMA_FORXIGA, "2026-03-12")],
 }
 
+CLINICAL_FILTERS = {
+    "type2 diabetes": [{
+        "inn_aliases": ["дапаглифлозин", "dapagliflozin", "forxiga"],
+        "filters": [
+            {"filter": "age", "description": "Adults and children aged 10 years and above",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "section 4.1"},
+             "method": "EU product-information indication text.",
+             "assumption": "Russian age distribution for E11 is not supplied; this criterion is not applied numerically."},
+            {"filter": "glycemic_control", "description": "Insufficiently controlled type 2 diabetes; adjunct to diet and exercise",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "section 4.1"},
+             "method": "EU product-information indication text.",
+             "assumption": "No national share meeting this criterion is available in the matched denominator."},
+            {"filter": "treatment_line", "description": "Monotherapy when metformin is inappropriate due to intolerance, or add-on to other glucose-lowering therapy",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "section 4.1"},
+             "method": "EU product-information indication text.",
+             "assumption": "Treatment-line and metformin-intolerance prevalence are not jointly quantified for the Russian E11 population."},
+            {"filter": "renal_function", "description": "For T2DM, glucose-lowering efficacy is reduced below GFR 45 mL/min; initiation is not recommended below GFR 25 mL/min",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "sections 4.2 and 4.4"},
+             "method": "EU product-information renal-function guidance.",
+             "assumption": "No same-period Russian joint distribution by E11 and GFR is available; no exclusion fraction is applied."},
+        ],
+    }],
+}
+
+
 def reference_costs(indication, anchors):
     """52-week cost; fractional pack-equivalents separate from whole packs."""
     rows = []
