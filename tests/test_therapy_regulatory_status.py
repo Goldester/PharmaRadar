@@ -29,7 +29,7 @@ class TestTherapyRegulatoryStatus(unittest.TestCase):
         snapshot = {
             "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
             "receipt": "receipt-1", "sha256": "abc", "as_of": "2026-01-01",
-            "products": [{"registration": "LP-001", "product": "Example", "registered": "2024-01-01",
+            "products": [{"inn": "dupilumab", "registration": "LP-001", "product": "Example", "registered": "2024-01-01",
                           "status": "Действующий", "holder": "Holder"}],
             "status_products": [],
         }
