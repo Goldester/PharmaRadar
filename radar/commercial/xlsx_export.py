@@ -122,7 +122,7 @@ def _revenue_contracts(result):
             commercial.get("revenue_contract"),
             commercial_funnel.get("revenue_contract") if isinstance(commercial_funnel, dict) else None,
         )
-        revenue_contract = next((value for value in candidates if isinstance(value, dict)), None)
+        revenue_contract = next((value for value in candidates if isinstance(value, dict) and value), None)
         if revenue_contract is not None:
             scope = revenue_contract.get("scope") or {}
             if not isinstance(scope, dict):
