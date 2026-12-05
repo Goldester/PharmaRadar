@@ -56,6 +56,7 @@ class UniversalInnSearchTests(unittest.TestCase):
                 object(), "мацитентан", resolver=lambda *_: identity,
             )
         collect.assert_called_once()
+        self.assertEqual(collect.call_args.kwargs["ru_inn"], "мацитентан")
         self.assertTrue(result["identity_search_only"])
         self.assertEqual(result["identity_resolution_status"], "russian_name_candidate")
         self.assertIn("не подтверждение международной идентичности", result["identity_warning"])
