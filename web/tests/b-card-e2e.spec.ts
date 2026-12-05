@@ -354,16 +354,16 @@ from openpyxl import load_workbook
 book=load_workbook(sys.argv[1],data_only=True)
 required={"Итог","Воронка","Сценарии","Годовой прогноз","Денежные потоки","Подтверждения"}
 assert required.issubset(book.sheetnames), sorted(required-set(book.sheetnames))
-annual=[row for row in book["Годовой прогноз"].iter_rows(min_row=2,values_only=True) if row[0]=="dossier · base"]
+annual=[row for row in book["Годовой прогноз"].iter_rows(min_row=2,values_only=True) if row[0]=="Досье · Базовый"]
 actual=[float(row[8]) for row in annual if row[8] is not None]
 expected=[float(value) for value in json.loads(sys.argv[2])]
 assert actual==expected, (actual,expected)
 # This finance-only packet has no preliminary indication funnel; card/funnel XLSX parity is checked above.
 assert book["Воронка"].max_row==1
-scenarios=[row for row in book["Сценарии"].iter_rows(min_row=2,values_only=True) if row[0]=="dossier · base" and row[2]=="izvarino"]
+scenarios=[row for row in book["Сценарии"].iter_rows(min_row=2,values_only=True) if row[0]=="Досье · Базовый" and row[2]=="izvarino"]
 assert len(scenarios)==1 and math.isclose(scenarios[0][5],12445.454545454544,rel_tol=0,abs_tol=1e-8), scenarios
-gates={row[2]:row[3] for row in book["Подтверждения"].iter_rows(min_row=2,values_only=True) if row[1]=="base"}
-assert gates.get("identity")=="approved" and gates.get("commercial")=="approved", gates
+gates={row[2]:row[3] for row in book["Подтверждения"].iter_rows(min_row=2,values_only=True) if row[1]=="Базовый"}
+assert gates.get("Идентичность")=="Подтверждено" and gates.get("Коммерческие предпосылки")=="Подтверждено", gates
 print("Ordinary UI/XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals=identity/commercial")
 `,workbook,JSON.stringify(uiRevenue)],{cwd:root,encoding:"utf8"})
   expect(parity).toContain("Ordinary UI/XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals=identity/commercial")
