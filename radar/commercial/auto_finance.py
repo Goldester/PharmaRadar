@@ -211,6 +211,75 @@ def _scenario_rows(contract):
     return output
 
 
+
+def _scenario_input_suggestions(scenario, suggested_kind):
+    source = _mapping(scenario.get("inputs"))
+    eligible = deepcopy(source.get("eligible_patients") or _missing(
+        "patients", "No reviewed source-defined eligible population."
+    ))
+    if eligible.get("unit") == "patients_RU":
+        eligible["unit"] = "patients"
+
+    packs = _mapping(source.get("packs_per_treated_patient_year"))
+    pack_value = _number(packs.get("value"))
+    if pack_value is None:
+        units_per_month = _missing("packs_per_active_patient_month",
+            "No exact pack coefficient that can be divided into monthly dispensing units.")
+    else:
+        units_per_month = {
+            "value": pack_value / 12,
+            "unit": "packs_per_active_patient_month",
+            "status": "scenario",
+            "source": deepcopy(packs.get("source")),
+            "source_date": deepcopy(packs.get("source_date")),
+            "method": "52-week pack equivalents divided by 12 months.",
+            "assumption": "Constant monthly dispensing; no intra-year seasonality. Expert confirmation required.",
+        }
+
+    price = deepcopy(source.get("net_rub_per_pack") or _missing(
+        "RUB_per_pack", "No justified manufacturer-net price per pack."
+    ))
+    if price.get("unit") == "RUB_per_pack_manufacturer_net":
+        price["unit"] = "RUB_per_pack"
+
+    if suggested_kind == "chronic":
+        existing = eligible
+    else:
+        existing = _missing("patients", "No compatible prevalent-patient stock for the selected demand model.")
+
+    missing = []
+    inputs = {
+        "base_year": _missing("year", "Select and approve the first forecast year."),
+        "horizon_years": _missing("years", "Select and approve the forecast horizon."),
+        "existing_eligible": existing,
+        "new_eligible_annual": _missing("patients_per_year",
+            "No source-backed annual new-start cohort; do not infer incidence from prevalence."),
+        "access_fraction": deepcopy(source.get("access_fraction") or _missing(
+            "fraction", "No scenario access input."
+        )),
+        "share_fraction": deepcopy(source.get("share_fraction") or _missing(
+            "fraction", "No scenario prescribing-share input."
+        )),
+        "units_per_month": units_per_month,
+        "duration_months": _missing("months", "Patient-level treatment duration is not established by a 52-week exposure equivalent."),
+        "monthly_discontinuation_fraction": _missing("fraction", "No source-backed monthly discontinuation assumption."),
+        "net_price_per_unit": price,
+        "variable_cost_per_unit": _missing("RUB_per_pack", "No reviewed COGS per dispensing pack."),
+        "royalty_fraction": _missing("fraction", "No reviewed royalty rate."),
+        "fixed_annual_cost": _missing("RUB_per_year", "No reviewed fixed annual cost."),
+    }
+    for field, fact in inputs.items():
+        if not isinstance(fact, dict) or fact.get("value") is None:
+            missing.append(field)
+    return {
+        "suggested_demand_kind": suggested_kind,
+        "inputs": inputs,
+        "missing_inputs": missing,
+        "usable_in_financial_model": False,
+        "limitation": "Prefill suggestions only. The demand model, annual inflow, duration and owner costs require explicit review before the existing patient_forecast engine can run.",
+    }
+
+
 def _foreign_reference_band(foreign):
     observations = []
     for row in _mapping(foreign).get("observations", []) or []:
@@ -380,6 +449,17 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         "No exact registered ceiling for the target presentation.",
     )
     scenario_rows = _scenario_rows(contract)
+    scoped_market = _mapping(funnel.get("scoped_market_funnel"))
+    suggested_kind = (
+        "chronic"
+        if cohort_scope.get("metric") == "eligible_prevalent_patients"
+        and scoped_market.get("basis") == "52_week_equivalents"
+        else None
+    )
+    for scenario_name in SCENARIOS:
+        scenario_rows[scenario_name]["patient_forecast_input_suggestions"] = _scenario_input_suggestions(
+            scenario_rows[scenario_name], suggested_kind
+        )
     price_range = _price_range(facts["manufacturer_net_rub_per_pack"], scenario_rows, ceiling)
 
     foreign = _mapping(funnel.get("foreign_price_references"))
@@ -471,8 +551,9 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         "scenarios": scenario_rows,
         "scenario_basis": deepcopy(contract.get("scenario_assumptions") or {}),
         "multi_year_forecast": {
-            "status": "not_built",
+            "status": "draft_input_mapping" if suggested_kind else "needs_demand_model_selection",
             "demand_kind": None,
+            "suggested_demand_kind": suggested_kind,
             "base_year": None,
             "horizon_years": None,
             "missing_inputs": [
@@ -482,7 +563,11 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
                 "multi-year access and prescribing-share profiles",
                 "manufacturer net price per exact treatment unit",
             ],
-            "note": "The existing patient_forecast engine is the only multi-year calculator; this intake does not substitute fixed 52-week revenue for that forecast.",
+            "scenario_input_suggestions": {
+                name: scenario_rows[name]["patient_forecast_input_suggestions"]
+                for name in SCENARIOS
+            },
+            "note": "The existing patient_forecast engine is the only multi-year calculator; the suggestions are incomplete and do not substitute fixed 52-week revenue for that forecast.",
         },
         "route_readiness": {
             route: {
