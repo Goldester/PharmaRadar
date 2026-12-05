@@ -452,7 +452,8 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
     scoped_market = _mapping(funnel.get("scoped_market_funnel"))
     suggested_kind = (
         "chronic"
-        if cohort_scope.get("metric") == "eligible_prevalent_patients"
+        if scope_ok and protocol_ok
+        and cohort_scope.get("metric") == "eligible_prevalent_patients"
         and scoped_market.get("basis") == "52_week_equivalents"
         else None
     )
