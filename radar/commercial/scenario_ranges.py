@@ -106,10 +106,8 @@ ROUTE_REQUIREMENTS = {
     ),
 }
 
-_ALLOWED_FACT_STATUSES = {
-    "verified", "estimate", "derived_estimate", "benchmark",
-    "reference_only", "observed_not_net", "scenario",
-}
+_DIRECT_FACT_STATUSES = {"verified", "estimate", "derived_estimate", "reference_only", "observed_not_net"}
+_ANALOG_FACT_STATUSES = {"verified", "estimate", "derived_estimate", "reference_only", "observed_not_net"}
 _CONFIDENCE_ORDER = {"high": 4, "medium": 3, "low": 2, "very_low": 1}
 
 
@@ -301,9 +299,9 @@ def _valid_candidate(record, field, unit, target, tier):
     if record.get("unit") != unit:
         return False
     status = record.get("status")
-    if tier == "direct" and status not in _ALLOWED_FACT_STATUSES:
+    if tier == "direct" and status not in _DIRECT_FACT_STATUSES:
         return False
-    if tier == "analog" and status not in _ALLOWED_FACT_STATUSES:
+    if tier == "analog" and status not in _ANALOG_FACT_STATUSES:
         return False
     if tier == "benchmark" and status not in {"benchmark", "reference_only"}:
         return False
