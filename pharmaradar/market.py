@@ -14,29 +14,145 @@ from .packages import digest
 
 
 def pack(text):
+    """Parse a registered presentation only when form, strength and pack count are explicit."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    p = re.sub(r"\s+", " ", text.casefold().replace("ё", "е")).strip()
+    p = re.sub(r"(?<=\d),(?=\d)", ".", p)
     standard = market_reference.normalize_pack(text)
     if standard:
-        return standard
-    p = text.casefold().replace("ё", "е")
+        parsed = dict(standard, pack_text=prices.clean(text), parser="market_reference")
+        # The number before "шт." is the total retail-pack count. A number in
+        # parentheses after "блистеры" is units per blister, never a multiplier.
+        total_match = re.search(r"(\d+(?:\.\d+)?)\s*шт\.?", p)
+        ambiguous_container = re.search(r"(?:банк\w*|флакон\w*)\s*\((\d+)\)", p)
+        if parsed.get("unit") in ("tablet", "capsule") and ambiguous_container and int(ambiguous_container.group(1)) != 1:
+            return None
+        blister_match = re.search(r"(?:блистер\w*|упаковк\w* ячейков\w* контурн\w*|контурн\w* ячейков\w* упаковк\w*)\s*\((\d+)\)", p)
+        if parsed.get("unit") in ("tablet", "capsule") and total_match and blister_match:
+            total = Decimal(total_match.group(1))
+            per_blister = Decimal(blister_match.group(1))
+            if (total <= 0 or per_blister <= 0 or total != total.to_integral_value()
+                    or per_blister != per_blister.to_integral_value() or total % per_blister != 0):
+                return None
+            parsed["units_per_pack"] = int(total)
+            parsed["units_per_blister"] = int(per_blister)
+            parsed["blisters_per_pack"] = int(total / per_blister)
+        return parsed
     p = re.sub(r"(?<=\d),(?=\d)", ".", p)
     m = re.fullmatch(
         r"раствор для подкожного введения,\s*(\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)*)\s*мг(?:/(доза|мл))?,\s*(\d+(?:\.\d+)?)\s*мл\s*[—–-]\s*(шприц-ручк[аи]|шприцы в автоинжекторах|картридж[и]?(?: в шприц-ручках)?)\s*\((\d+)\)\s*[—–-]\s*пачк[аи] картонн(?:ые|ая)(.*)",
         p,
     )
-    if not m or any(Decimal(x) <= 0 for x in (*m[1].split("/"), m[3], m[5])):
-        return None
-    return dict(
-        form=m[4],
-        strength=m[1],
-        strengths=m[1].split("/"),
-        strength_unit=("мг/" + m[2] if m[2] else "мг"),
-        volume_ml=m[3],
-        units_per_pack=int(m[5]),
-        unit=m[4],
-        accessories=m[6].strip(),
-        doses_per_pack=None,
-    )
+    if m and not any(Decimal(x) <= 0 for x in (*m[1].split("/"), m[3], m[5])):
+        return dict(form=m[4], strength=m[1], strengths=m[1].split("/"),
+                    strength_unit=("мг/" + m[2] if m[2] else "мг"),
+                    volume_ml=m[3], units_per_pack=int(m[5]), unit=m[4],
+                    accessories=m[6].strip(), doses_per_pack=None,
+                    pack_text=prices.clean(text), parser="subcutaneous_presentation")
 
+    form_patterns = (
+        ("powder_for_inhalation", r"порош\w*\s+для\s+ингаляц\w*"),
+        ("powder_for_solution", r"порош\w*\s+для\s+приготовлен\w*\s+раствор\w*"),
+        ("solution_for_injection", r"раствор\w*\s+для\s+(?:подкожн\w*|инъекц\w*)"),
+        ("solution_for_infusion", r"раствор\w*\s+для\s+инфуз\w*"),
+        ("oral_solution", r"раствор\w*\s+для\s+приема\s+внутрь"),
+        ("powder_for_oral_use", r"порош\w*\s+для\s+приема\s+внутрь"),
+        ("tablet", r"\bтаблет\w*"),
+        ("capsule", r"\bкапсул\w*"),
+        ("powder", r"\bпорош\w*"),
+        ("solution", r"\bраствор\w*"),
+        ("suspension", r"\bсуспенз\w*"),
+        ("cream", r"\bкрем\w*"),
+        ("ointment", r"\bмаз\w*"),
+        ("gel", r"\bгел\w*"),
+        ("drops", r"\bкапл\w*"),
+        ("spray", r"\bспре[йя]\w*"),
+        ("patch", r"\bпластыр\w*|\bтрансдермальн\w*"),
+        ("suppository", r"\bсуппозитор\w*|\bсвеч\w*"),
+        ("inhalation", r"\bингаляц\w*|\bингалятор\w*"),
+        ("lyophilisate", r"\bлиофилизат\w*"),
+        ("granules", r"\bгранул\w*"),
+        ("syrup", r"\bсироп\w*"),
+        ("implant", r"\bимплант\w*"),
+    )
+    form = next((name for name, pattern in form_patterns if re.search(pattern, p)), None)
+    if not form:
+        return None
+
+    ratio = re.search(r"(\d+(?:\.\d+)?)\s*(мг|мкг|г|ме|ед)\s*/\s*(\d+(?:\.\d+)?)\s*(мл|г|доза|ч|сут)", p)
+    if ratio:
+        strength = ratio.group(1) + "/" + ratio.group(3)
+        strength_unit = ratio.group(2) + "/" + ratio.group(4)
+    else:
+        strength_match = re.search(
+            r"(\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)?)\s*(мг|мкг|г|ме|ед|%)\s*(?:/\s*(мл|г|доза|ч|сут))?",
+            p,
+        )
+        if not strength_match:
+            return None
+        strength = strength_match.group(1)
+        strength_unit = strength_match.group(2) + (("/" + strength_match.group(3)) if strength_match.group(3) else "")
+
+    containers = (
+        ("tablet", r"таблет\w*"), ("capsule", r"капсул\w*"),
+        ("ampoule", r"ампул\w*"), ("vial", r"флакон\w*"),
+        ("syringe", r"шприц(?:-ручк\w*)?"), ("cartridge", r"картридж\w*"),
+        ("sachet", r"саше|пакетик\w*"), ("patch", r"пластыр\w*"),
+        ("inhaler", r"ингалятор\w*"), ("tube", r"туб\w*"),
+        ("suppository", r"суппозитор\w*|свеч\w*"), ("implant", r"имплант\w*"),
+        ("bottle", r"бутыл\w*|флакон\w*"),
+    )
+    unit, unit_pattern = next(
+        ((name, pattern) for name, pattern in containers if re.search(pattern, p)),
+        (None, None),
+    )
+    if unit is None and form in ("tablet", "capsule", "patch", "suppository", "implant"):
+        unit = form
+        unit_pattern = {
+            "tablet": r"таблет\w*", "capsule": r"капсул\w*",
+            "patch": r"пластыр\w*", "suppository": r"суппозитор\w*|свеч\w*",
+            "implant": r"имплант\w*",
+        }[form]
+    if unit is None:
+        return None
+    ambiguous_container = re.search(r"(?:банк\w*|флакон\w*)\s*\((\d+)\)", p)
+    if unit in ("tablet", "capsule") and ambiguous_container and int(ambiguous_container.group(1)) != 1:
+        return None
+
+    count_match = re.search(r"(\d+)\s*(?:" + unit_pattern + r")", p)
+    if count_match:
+        count = int(count_match.group(1))
+    else:
+        count_match = re.search(r"(?:" + unit_pattern + r")\s*\((\d+)\)", p)
+        if count_match:
+            count = int(count_match.group(1))
+        else:
+            count_match = re.search(r"(\d+(?:\.0+)?)\s*шт\.?", p)
+            if count_match:
+                count = int(Decimal(count_match.group(1)))
+            else:
+                count_match = re.search(r"(?:№|#)\s*(\d+)", p)
+                count = int(count_match.group(1)) if count_match else None
+    if not count or count <= 0:
+        return None
+    units_per_blister = blisters_per_pack = None
+    if unit in ("tablet", "capsule") and re.search(r"\d+(?:\.0+)?\s*шт", p):
+        blisters = re.search(r"(?:блистер\w*\s*\((\d+)\)|(\d+)\s*блистер\w*)", p)
+        if blisters:
+            per_blister = int(blisters.group(1) or blisters.group(2))
+            if per_blister <= 0 or count % per_blister:
+                return None
+            units_per_blister = per_blister
+            blisters_per_pack = count // per_blister
+    volume = re.search(r"(\d+(?:\.\d+)?)\s*мл", p)
+    doses = re.search(r"(\d+)\s*доз\w*", p)
+    return dict(form=form, strength=strength, strength_unit=strength_unit,
+                units_per_pack=count, unit=unit,
+                units_per_blister=units_per_blister, blisters_per_pack=blisters_per_pack,
+                volume_ml=volume.group(1) if volume else None,
+                doses_per_pack=int(doses.group(1)) if doses else None,
+                pack_text=prices.clean(text), parser="generic")
 
 def parse(raw, inn, ref):
     try:
@@ -197,6 +313,195 @@ def price_pages(store, net, inn, cache, offline=False):
     return report
 
 
+
+
+
+def _pack_complete(value):
+    if not isinstance(value, dict):
+        return False
+    try:
+        count = int(value.get("units_per_pack") or 0)
+    except (TypeError, ValueError):
+        return False
+    return bool(value.get("form") and value.get("strength") and value.get("strength_unit")
+                and value.get("unit") and count > 0)
+
+
+def _pack_signature(value):
+    return tuple(str(value.get(key) or "").casefold().replace(" ", "")
+                 for key in ("form", "strength", "strength_unit", "units_per_pack",
+                             "unit", "volume_ml", "doses_per_pack",
+                             "units_per_blister", "blisters_per_pack"))
+
+
+
+
+
+def _presentation_match(forms, presentation):
+    values = forms if isinstance(forms, list) else ([forms] if isinstance(forms, str) and forms.strip() else [])
+    if not values:
+        return None
+    return "exact_text" if any(
+        isinstance(value, str) and links.key(value) == links.key(presentation)
+        for value in values
+    ) else "not_established"
+
+
+def _annotate_price_pack_matches(result):
+    """Only parsed, exact-registration packs flow into the existing price-anchor funnel."""
+    all_matches = list(result.get("price_rows_matched_to_grls") or [])
+    exact = []
+    review = []
+    inactive = []
+    options = []
+    grls_pack_fields_available = False
+    for hit in all_matches:
+        price = hit.get("price") or {}
+        grls = hit.get("grls_match") or {}
+        parsed = price.get("parsed_pack") or pack(price.get("presentation"))
+        if parsed:
+            price["parsed_pack"] = parsed
+        grls_forms = grls.get("forms")
+        grls_pack_values = grls_forms if isinstance(grls_forms, list) else ([grls_forms] if isinstance(grls_forms, str) and grls_forms.strip() else [])
+        grls_packs = [pack(value) for value in grls_pack_values]
+        grls_packs = [value for value in grls_packs if _pack_complete(value)]
+        grls_pack_fields_available = grls_pack_fields_available or bool(grls_pack_values)
+        presentation_match = _presentation_match(grls_forms, price.get("presentation"))
+        hit["presentation_match"] = presentation_match
+        if not price.get("active_marker"):
+            status = "inactive_price_row"
+            basis = "Exact INN, registration and parsed package candidate, but the price row is not marked active."
+            reason = "The registered price row is inactive; it is excluded from automatic price anchors."
+        elif not _pack_complete(parsed):
+            status = "needs_manual_review"
+            basis = "Exact INN and GRLS registration candidate; the price-registry presentation did not yield all required package fields."
+            reason = "Form, strength or unit count is missing/ambiguous in the registered presentation. Import the original price-registry HTML and review the row."
+        elif grls_pack_values and grls_packs:
+            if any(_pack_signature(parsed) == _pack_signature(value) for value in grls_packs):
+                if presentation_match == "exact_text":
+                    status = "exact_cross_source_pack_match"
+                    basis = "Exact INN and GRLS registration; the complete package presentation matches in both sources."
+                    reason = "Exact presentation text and structured package attributes agree."
+                else:
+                    status = "structured_match_requires_review"
+                    basis = "Exact INN and registration; normalized form, strength and unit count agree, but the source presentation text is not identical."
+                    reason = "Structured attributes agree, but the financial anchor contract still requires exact source presentation text."
+            else:
+                status = "package_mismatch"
+                basis = "Exact INN and registration, but parsed price-registry package differs from GRLS package fields."
+                reason = "Package form, strength or unit count conflicts with the GRLS record; excluded from automatic price anchors."
+        elif grls_pack_values and presentation_match == "exact_text":
+            status = "exact_registration_pack_parsed"
+            basis = "Exact INN and registration; identical presentation text in the source records and a complete package parse."
+            reason = "The same registered presentation is present in both records; price remains a ceiling benchmark, not net price."
+        elif grls_pack_values:
+            status = "needs_manual_review"
+            basis = "Exact INN and GRLS registration; GRLS package field exists but cannot be parsed consistently."
+            reason = "GRLS package details are present but not machine-readable or do not establish an exact presentation match."
+        else:
+            status = "exact_registration_pack_parsed"
+            basis = ("Exact INN and GRLS registration; form, strength and unit count parsed from the official price-registry presentation. "
+                     "The current GRLS snapshot does not expose package-level fields for an independent cross-check.")
+            reason = "Registered price row is tied to the exact active GRLS registration and its package fields are parsed; this is a ceiling benchmark, not net price."
+        hit["pack_match_status"] = status
+        hit["pack_match_basis"] = basis
+        hit["pack_match_reason"] = reason
+        hit["grls_pack_details_available"] = bool(grls_pack_values)
+        # None explicitly means the current GRLS snapshot has no full presentation field.
+        # The finance contract permits that documented benchmark-only limitation.
+        hit["presentation_match"] = presentation_match
+        price["pack_match_status"] = status
+        price["pack_match_basis"] = basis
+        price["pack_match_reason"] = reason
+        price["value"] = price.get("ceiling_rub_ex_vat")
+        price["unit"] = "one_registered_pack"
+        price["status"] = "benchmark" if status in ("exact_registration_pack_parsed", "exact_cross_source_pack_match") else "needs_review"
+        price["method"] = basis
+        price["source_date"] = price.get("effective_raw")
+        price["locator"] = dict(registry_id=price.get("registry_id"),
+                                registration=grls.get("registration"),
+                                presentation=price.get("presentation"),
+                                record_url=price.get("registry_url"))
+        price["usable_as_target_net_price"] = False
+        options.append(dict(
+            registry_id=price.get("registry_id"), registration=grls.get("registration"),
+            presentation=price.get("presentation"), parsed_pack=parsed,
+            ceiling_rub_ex_vat=price.get("ceiling_rub_ex_vat"),
+            pack_match_status=status, reason=reason,
+            registry_url=price.get("registry_url"),
+        ))
+        if status in ("exact_registration_pack_parsed", "exact_cross_source_pack_match"):
+            exact.append(hit)
+        elif status == "inactive_price_row":
+            inactive.append(hit)
+        else:
+            review.append(hit)
+
+    without_grls = list(result.get("price_rows_without_grls_match") or [])
+    for hit in without_grls:
+        price = hit.get("price") or hit
+        hit["pack_match_status"] = "no_grls_registration_match"
+        hit["pack_match_reason"] = "No exact active GRLS registration match; not eligible for automatic price anchors."
+        price["value"] = price.get("ceiling_rub_ex_vat")
+        price["unit"] = "one_registered_pack"
+        price["status"] = "needs_review"
+        price["method"] = hit["pack_match_reason"]
+        price["source_date"] = price.get("effective_raw")
+        price["locator"] = dict(registry_id=price.get("registry_id"),
+                                registration=price.get("registration"),
+                                presentation=price.get("presentation"),
+                                record_url=price.get("registry_url"))
+        price["usable_as_target_net_price"] = False
+
+    registry = result.get("price_registry") or {}
+    source_status = registry.get("status")
+    source_complete = bool(registry.get("complete"))
+    if exact and not source_complete:
+        summary_status = "partial_source_with_exact_options"
+    elif len(exact) == 1:
+        summary_status = "single_exact_pack_option"
+    elif len(exact) > 1:
+        summary_status = "multiple_exact_pack_options"
+    elif review:
+        summary_status = "needs_manual_review"
+    elif inactive:
+        summary_status = "inactive_price_candidates_only"
+    elif source_status in ("source_unavailable", "source_error", "error", "unavailable_or_blocked",
+                           "personal_only", "ru_inn_required", "partial_or_unknown_total") or not source_complete:
+        summary_status = "source_unavailable_or_import_required"
+    else:
+        summary_status = "no_exact_registration_match"
+    result["price_rows_matched_to_grls"] = exact
+    result["price_rows_needing_pack_review"] = review
+    result["price_rows_inactive"] = inactive
+    result["price_pack_match_summary"] = dict(
+        status=summary_status, source_status=source_status,
+        exact_registration_candidates=len(all_matches), exact_pack_matches=len(exact),
+        needs_manual_review=len(review), inactive_price_rows=len(inactive),
+        without_grls_match=len(without_grls),
+        grls_pack_fields_available=grls_pack_fields_available,
+        options=options,
+        manual_import_path="Sources → Import → prices (official Ministry price-registry HTML)",
+        manual_import_endpoint="/api/source-import?source=prices&consent=true&date=YYYY-MM-DD",
+        source_complete=source_complete,
+        reason=(registry.get("error") or registry.get("reason")
+                or ("Price source is incomplete; the returned exact package options are not an exhaustive registry search." if exact and not source_complete
+                    else "Multiple package options retained; no row is selected arbitrarily." if len(exact) > 1
+                    else "One exact registration-linked package was parsed; price remains a registered ceiling benchmark, not net price." if len(exact) == 1
+                    else "Registration candidates require manual review because form, strength or unit count is incomplete." if review
+                    else "Only inactive price rows match the registration; no automatic price anchor is available." if inactive
+                    else "No exact active GRLS registration match was found in the returned price rows.")),
+    )
+    summary = result.setdefault("summary", {})
+    summary.update(
+        price_rows_exact_registration=len(all_matches),
+        price_rows_exact_pack_matches=len(exact),
+        price_rows_needing_pack_review=len(review),
+        price_rows_inactive=len(inactive),
+        price_rows_without_grls_match=len(without_grls),
+    )
+    return result
+
 def market(store, net, grls, inn, cache, offline=False):
     # No repository defaults: request-scoped dependencies preserve B's exact
     # registration matching, procurement matching and all finance gates.
@@ -209,11 +514,8 @@ def market(store, net, grls, inn, cache, offline=False):
     result["source_scope"] = "Библиотека ГРЛС и ЕИС, запрос по точному МНН в реестре цен"
     for hit in result["price_rows_matched_to_grls"]:
         item = hit["price"]
-        forms = hit["grls_match"]["forms"]
-        hit["presentation_match"] = (
-            "exact_text" if forms and links.key(forms) == links.key(item["presentation"]) else "not_established"
-        )
         hit["brand_match"] = links.key(item["brand"]) == links.key(hit["grls_match"]["product"])
+    _annotate_price_pack_matches(result)
     products = {comp.registration_key(r["registration"]): r for r in result["grls"]["products"]}
     for row in links.records(store, "eis", "procurement"):
         path = library_files.file(store, row)
@@ -234,8 +536,10 @@ def market(store, net, grls, inn, cache, offline=False):
         "Цены · " + inn,
         dict(
             summary=result["summary"],
+            pack_match=result.get("price_pack_match_summary"),
             state=result["price_registry"]["status"],
             first_rows=result["price_registry"]["rows"][:5],
+            matched_pack_options=result.get("price_pack_match_summary", {}).get("options", [])[:5],
         ),
     )
     return result
