@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 
-from platformdirs import user_data_path
+from platformdirs import user_config_path, user_data_path
 
 from . import connections, ingest
 from .jobs import Job
@@ -19,12 +19,17 @@ PROFILE_SCHEMA = "pharmaradar.demo_profile.v1"
 
 
 def _normal_home():
-    configured = os.environ.get("PHARMARADAR_NORMAL_HOME")
+    configured = os.environ.get("PHARMARADAR_NORMAL_HOME") or os.environ.get("PHARMARADAR_HOME")
     if not configured:
-        configured = os.environ.get("PHARMARADAR_HOME")
-        if not configured:
-            configured = str(user_data_path("PharmaRadar", appauthor=False))
-        os.environ["PHARMARADAR_NORMAL_HOME"] = configured
+        # Match the ordinary profile selected in Settings -> Data directory.
+        config_file = user_config_path("PharmaRadar", appauthor=False) / "directory.txt"
+        try:
+            configured = config_file.read_text(encoding="utf-8").strip() or None
+        except OSError:
+            configured = None
+    if not configured:
+        configured = str(user_data_path("PharmaRadar", appauthor=False))
+    os.environ["PHARMARADAR_NORMAL_HOME"] = configured
     return Path(configured).expanduser().resolve()
 
 

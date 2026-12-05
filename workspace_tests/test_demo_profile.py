@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from pharmaradar import connections
-from pharmaradar.demo_profile import DEMO_DIR, DEMO_VERSION, demo_manifest, prepare_demo
+from pharmaradar.demo_profile import DEMO_DIR, DEMO_VERSION, demo_manifest, prepare_demo, _normal_home
 from pharmaradar.jobs import Job
 from pharmaradar.packages import Problem, Store
 from radar.commercial.cohort_evidence import load_bundle
@@ -86,6 +86,19 @@ class DemoDistributionTests(unittest.TestCase):
         self.assertIn("example.invalid", text)
         self.assertIn("DEMO ONLY", text)
         self.assertNotIn("guideline recommendation", text.casefold())
+
+    def test_normal_home_respects_custom_directory_saved_in_settings(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            config = root / "config"
+            config.mkdir()
+            ordinary = root / "custom-ordinary-profile"
+            ordinary.mkdir()
+            (config / "directory.txt").write_text(str(ordinary), encoding="utf-8")
+            with patch.dict(os.environ, {"PHARMARADAR_HOME": "", "PHARMARADAR_NORMAL_HOME": ""}):
+                with patch("pharmaradar.demo_profile.user_config_path", return_value=config):
+                    self.assertEqual(_normal_home(), ordinary.resolve())
+                    self.assertEqual(Path(os.environ["PHARMARADAR_NORMAL_HOME"]), ordinary.resolve())
 
     def test_first_run_uses_existing_importer_and_keeps_normal_profile_isolated(self):
         with tempfile.TemporaryDirectory() as temporary:
