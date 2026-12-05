@@ -159,7 +159,15 @@ class FinanceDemoTest(unittest.TestCase):
         threshold = result["decision"]["break_even"]["development"]
         self.assertEqual(threshold["status"], "blocked")
         self.assertIsNone(threshold.get("break_even_net_price_per_unit"))
-        self.assertIn("patient_forecast.inputs.net_price_per_unit", threshold["blockers"])
+        calculated_case = result["calculations"]["development"]["cases"]["base"]
+        self.assertEqual(
+            calculated_case["patient_forecast"]["input_evidence"]["net_price_per_unit"]["status"],
+            "missing",
+        )
+        self.assertTrue(all(
+            blocker.startswith("cash_flows[patient_forecast_sales_") and blocker.endswith("].amount")
+            for blocker in threshold["blockers"]
+        ))
 
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
         matrix = workbook["Матрица маршрутов"]
