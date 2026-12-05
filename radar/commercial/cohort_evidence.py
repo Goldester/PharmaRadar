@@ -492,9 +492,9 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     target["criteria"] = definition["criteria"]
     target["criteria_applicability"] = criterion_states(definition)
     applicability = assess_protocol_applicability(trial, definition, indication)
+    protocol_date, protocol_date_precision = _source_date_fields(trial.get("source"))
     applicability.update({"unit": "protocol_criteria_match", "country": target.get("territory"),
-                           "date": ((trial.get("source") or {}).get("source_date") or
-                                        (trial.get("source") or {}).get("retrieved_at"))})
+                           "date": protocol_date, "date_precision": protocol_date_precision})
     target["protocol_applicability"] = applicability
     protocol["applicability"] = applicability
     protocol["status"] = "protocol_criteria_" + applicability["status"]
