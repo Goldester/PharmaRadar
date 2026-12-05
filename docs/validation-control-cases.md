@@ -43,3 +43,14 @@ Sources:
 3. Distinguish guideline mention, regulatory registration and commercial availability as three independent statuses.
 4. If only a guideline edition year is known, store that year and leave first documented inclusion date null.
 5. The three molecule examples are not special cases in the production resolver; the same adapters and schemas must work for an unprepared molecule such as mavacamten.
+
+## Therapy-map evidence separation
+
+Each therapy option in the country map carries independent fields:
+
+- \`guideline_mention\`: \`verified\` for reviewed positive/negative recommendation rows, \`benchmark\` for source-backed candidates/extractions awaiting clinical review, and \`missing\` for label-only or absent guideline evidence.
+- \`registration_evidence[]\`: separate per-INN country-registry evidence. A valid active GRLS match is \`verified / registered_active\`; no match in a checked snapshot remains \`missing\`, not a claim of non-registration. An FDA SPL NDA/BLA/ANDA application number is only a \`benchmark\`, not a current approval-status check. JP/CN use locally connected PMDA/CDE registration records when present.
+- \`market_availability[]\`: separate per-INN direct availability evidence. It remains \`missing\` unless a dated sales, stock or distribution source directly supports availability.
+- \`market_signals[]\`: separate evidence such as a Russian registered-price ceiling. These are \`benchmark\` signals and do not establish manufacturer net price, actual sales or current stock.
+
+All per-INN records retain the molecule name, country, date, source and method so combination therapies cannot silently pool registration or availability evidence. Guideline mention, registration and market availability are never inferred from one another.
