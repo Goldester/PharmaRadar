@@ -1,0 +1,41 @@
+name: Two-INN conditional finance QA
+on:
+  pull_request:
+    paths:
+      - "tools/accept_finance_live.py"
+      - "radar/commercial/auto_finance.py"
+      - "radar/commercial/auto_route_draft.py"
+      - "radar/commercial/dossier.py"
+      - "pharmaradar/review_approval.py"
+      - "pharmaradar/commerce.py"
+      - "pharmaradar/api.py"
+      - ".github/workflows/conditional-finance-qa.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  two-inn-qa:
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GIT_LFS_SKIP_SMUDGE: "1"
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          lfs: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.12"
+      - run: python -m pip install '.[test]'
+      - name: Live-source isolated finance QA (not expert approval)
+        run: python -m tools.accept_finance_live --output "$RUNNER_TEMP/finance-qa"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: conditional-finance-QA-ONLY-${{ github.sha }}
+          path: ${{ runner.temp }}/finance-qa/
+          if-no-files-found: warn
+          retention-days: 7
