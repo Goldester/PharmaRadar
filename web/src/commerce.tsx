@@ -52,14 +52,38 @@ function RouteGuide() {
     </section>
   )
 }
-function DemoPackageLoader({ r, id, onLoad }: { r: Obj; id: string; onLoad: (s: string) => void }) {
+function DemoPackageLoader({ id, onLoad }: { id: string; onLoad: (s: string) => void }) {
   const loaded = useRef("")
+  const [loadedId, setLoadedId] = useState("")
+  const [loadError, setLoadError] = useState("")
   useEffect(() => {
+    let active = true
     if (loaded.current === id) return
     loaded.current = id
-    onLoad(JSON.stringify(r, null, 2))
-  }, [id, r])
-  return <p className="caption my-2">Полный демонстрационный пакет загружен в редактор. Перед расчётом проверьте метку demo_profile и условные предпосылки.</p>
+    setLoadedId("")
+    setLoadError("")
+    // Keep the server's original JSON bytes: JSON.stringify in JavaScript turns
+    // integer-valued floats (2.0, 0.0, 1.0) into integers and invalidates approval digests.
+    original(id).then((raw) => {
+      if (!active) return
+      onLoad(raw)
+      setLoadedId(id)
+    }).catch((error: unknown) => {
+      if (!active) return
+      loaded.current = ""
+      setLoadError(error instanceof Error ? error.message : "Не удалось получить исходный JSON.")
+    })
+    return () => { active = false }
+  }, [id, onLoad])
+  return (
+    <p className="caption my-2">
+      {loadError
+        ? "Не удалось загрузить исходный JSON пакета: " + loadError
+        : loadedId === id
+          ? "Полный демонстрационный пакет загружен в редактор. Перед расчётом проверьте метку demo_profile и условные предпосылки."
+          : "Загружаю исходный JSON финансового пакета…"}
+    </p>
+  )
 }
 
 function Prices({data}:{data:Obj}) {
@@ -989,7 +1013,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                   kind: "finance", query: "", operation: "demo-package", demo_profile: true,
                 })}>Загрузить пример</button>
               </div>
-              <Progress state={demo}>{(r, id) => <DemoPackageLoader r={r} id={id} onLoad={edit} />}</Progress>
+              <Progress state={demo}>{(_, id) => <DemoPackageLoader id={id} onLoad={edit} />}</Progress>
             </>
           )}
           <RouteGuide />
