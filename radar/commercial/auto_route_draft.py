@@ -271,3 +271,124 @@ def build_route_draft(packet, *, as_of=None):
             "molecule": candidate.get("label"), "indication": candidate.get("indication"),
             "routes": {route: {"cases": {name: _case(packet, intake, name, index, kind, route, base_year, horizon)
                         for index, name in enumerate(SCENARIOS)}} for route in ROUTES}}
+
+
+def validate_conditional_ledger(case, route, scenario):
+    """Require the signed recurring cost schedule to match the signed demand inputs."""
+    context = _mapping(_mapping(case["candidate"].get("research_context")).get("conditional_model"))
+    if context.get("policy_version") != POLICY or context.get("route") != route or context.get("scenario") != scenario:
+        raise ValueError("Conditional policy, route or scenario mismatch")
+    inputs = case["patient_forecast"]["inputs"]
+    kind = case["candidate"]["review_decisions"]["kind"]
+    annual = calculate_forecast(kind, inputs)["annual_schedule"]
+    model = case["cashflow_model"]
+    if (_v(inputs["base_year"]) != model["base_year"] + 1 or
+            _v(inputs["horizon_years"]) + 1 != model["horizon_years"]):
+        raise ValueError("Conditional forecast and ledger horizons differ; regenerate the draft")
+    events = model["events"]
+    if (len(events) != 1 or events[0].get("id") != "commercial_launch" or
+            events[0].get("year") != 1 or events[0].get("parent_event_id") is not None):
+        raise ValueError("Conditional launch event changed; regenerate the draft")
+    expected = {}
+    def expect(owner, category, year, amount):
+        expected[(owner, category, year)] = amount
+    for row in annual:
+        year = row["year_index"] + 1
+        variable = row["variable_manufacturing_cost"]
+        expect("izvarino", "commercialization", year, row["fixed_annual_cost"])
+        if route == "localization":
+            expect("izvarino", "manufacturing_service", year, variable)
+            expect("manufacturing_partner", "manufacturing_revenue", year, variable)
+            expect("manufacturing_partner", "production_cogs", year,
+                   variable * GRID["partner_cost_fraction"][SCENARIOS.index(scenario)])
+        else:
+            expect("izvarino", "product_cogs", year, variable)
+        if route == "licensing":
+            expect("izvarino", "royalty", year, row["royalty"])
+    recurring = {"product_cogs", "manufacturing_service", "manufacturing_revenue",
+                 "production_cogs", "commercialization", "royalty"}
+    seen = set()
+    for flow in model["cash_flows"]:
+        key = (flow.get("owner"), flow.get("category"), flow.get("year"))
+        if key[1] not in recurring:
+            continue
+        amount = _number(_mapping(flow.get("amount")).get("value"))
+        wanted = expected.get(key)
+        if (key in seen or wanted is None or amount is None or flow.get("conditional_on") != CONDITION
+                or not math.isclose(amount, wanted, rel_tol=1e-9, abs_tol=1e-6)):
+            raise ValueError("Conditional cost ledger no longer matches forecast; regenerate: " + str(key))
+        seen.add(key)
+    if seen != set(expected):
+        raise ValueError("Conditional recurring cost rows are missing; regenerate the draft")
+
+
+def conditional_threshold(calculated):
+    """Analytical threshold for the explicitly linear conditional grid only.
+
+    Hold unit manufacturing cost and discount/event assumptions fixed; royalty
+    scales with price and volume. Cohort sensitivity scales all disjoint
+    population input fields together. Use the engine's actual discounted PVs.
+    """
+    forecast = calculated["patient_forecast"]
+    model = calculated["cashflow_model"]
+    cashflow = calculated["cashflow"]
+    metrics = cashflow["perspectives"]["izvarino"]["metrics"]
+    evidence = forecast["input_evidence"]
+    price = _number(_mapping(evidence.get("net_price_per_unit")).get("value"))
+    royalty_rate = _number(_mapping(evidence.get("royalty_fraction")).get("value"))
+    discount = _number(_mapping(model["discount_rate"].get("izvarino")).get("value"))
+    launch = _number(_mapping(model["events"][0].get("conditional_probability")).get("value"))
+    if any(v is None for v in (price, royalty_rate, discount, launch)) or price <= 0:
+        return None
+    fixed = variable = royalty = sales = units_pv = 0.0
+    for row in forecast["annual_schedule"]:
+        units_pv += row["treatment_units"] * launch / (1 + discount) ** (row["year_index"] + 1)
+    for flow in model["cash_flows"]:
+        if flow.get("owner") != "izvarino":
+            continue
+        value = _number(_mapping(flow.get("amount")).get("value"))
+        condition = flow.get("conditional_on")
+        if value is None or condition not in (None, CONDITION):
+            return None
+        pv = value * (launch if condition else 1) / (1 + discount) ** flow["year"]
+        category = flow["category"]
+        if flow["direction"] == "inflow":
+            if category != "sales_revenue":
+                return None
+            sales += pv
+        elif category in ("product_cogs", "manufacturing_service"):
+            variable += pv
+        elif category == "royalty":
+            royalty += pv
+        elif category in ("regulatory", "clinical_development", "license_upfront", "license_milestone",
+                          "technology_transfer_fee", "rights_acquisition", "acquisition_milestone", "commercialization"):
+            fixed += pv
+        else:
+            return None
+    if (not math.isclose(sales, metrics.get("expected_inflows_pv") or 0, rel_tol=1e-8, abs_tol=1e-5)
+            or not math.isclose(fixed + variable + royalty, metrics.get("expected_outflows_pv") or 0, rel_tol=1e-8, abs_tol=1e-5)
+            or not math.isclose(sales, units_pv * price, rel_tol=1e-8, abs_tol=1e-5)
+            or not math.isclose(royalty, sales * royalty_rate, rel_tol=1e-8, abs_tol=1e-5)):
+        return None
+    net_per_scale = sales - variable - royalty
+    ratio = fixed / net_per_scale if net_per_scale > 0 else None
+    price_threshold = (fixed + variable) / (units_pv * (1 - royalty_rate)) if units_pv > 0 and royalty_rate < 1 else None
+    population = []
+    for field in forecast["metadata"]["population_input_fields"]:
+        value = _number(_mapping(evidence.get(field)).get("value"))
+        if value is not None:
+            population.append(dict(field=field, current_value=value,
+                break_even_value=value * ratio if ratio is not None else None,
+                unit=forecast["metadata"].get("eligible_population_unit", "patients") + ("/year" if field.endswith("_annual") else "")))
+    blockers = [] if ratio is not None else ["No positive unit contribution under this conditional case"]
+    if price_threshold is None:
+        blockers.append("No positive discounted units or royalty rate is 100%")
+    return dict(status="conditional_calculated" if not blockers else "partial",
+        basis="Conditional model: fixed unit cost, royalty proportional to sales, fixed annual and initial costs; launch-weighted PV.",
+        expected_npv=metrics.get("expected_npv"), expected_inflows_pv=sales,
+        expected_outflows_pv=fixed + variable + royalty, npv_basis=metrics.get("npv_basis"),
+        current_net_price_per_unit=price, break_even_net_price_per_unit=price_threshold,
+        price_unit="RUB/scenario_pack_equivalent", cohort_scale_factor=ratio,
+        break_even_population_inputs=population, blockers=blockers,
+        next_action="Verify actual eligible cohort, pack, net price, production terms and rights before using the threshold.",
+        limitation="Stress-test only; not an observed Russian price, actual patient count or feasible contract.")
