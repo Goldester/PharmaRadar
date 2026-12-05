@@ -386,8 +386,8 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
     ad = indication == "atopic dermatitis" and any(key(x) in {"дупилумаб", "dupilumab"} for x in target_names)
     criteria = definition["criteria"] if definition else [
         "Confirm drug-specific market eligibility: age, subtype, severity, treatment line, contraindications.",
-        "Protocol restrictions are shown separately and are not approved market criteria.",
-        "National prevalent eligible patients, not registry participants, diagnoses, episodes or courses."]
+        "Trial eligibility criteria must be matched to the source-defined target cohort before a count is promoted to eligible patients.",
+        "National prevalent eligible patients, not registry participants, trial enrollment, diagnoses, episodes or courses."]
     candidates = []
     for x in list(context) + list(bases):
         candidates.append({"indication": indication, "territory": x.get("geography"),
@@ -401,6 +401,14 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             "metric": "modeled_treated_patients", "unit": f["unit"], "value": f["value"],
             "status": f["status"], "source": f["source"]})
     exact, audit = select_estimate(target, [*direct, *candidates], chains)
+    protocol_applicability = target.get("protocol_applicability") or {}
+    protocol_candidate = exact
+    protocol_verified = (protocol_applicability.get("status") == "verified"
+                         and protocol_applicability.get("match_status") in (None, "verified"))
+    if exact and not protocol_verified:
+        audit.append({"kind": "protocol_applicability", "candidate": protocol_applicability,
+                      "decision": "pending", "reason": "A source-backed cohort count is retained as a benchmark until trial eligibility criteria match the target cohort."})
+        exact = None
     hist = [historical_ad_model()] if ad else []
     historical = normalized_history(row, target_names, bundle, as_of=as_of)
     publications, denominators, publication_audit = published_estimates(bundle, target)
@@ -434,6 +442,14 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
         missing += " Dated product criteria available; verify current edition, then obtain branch-specific counts: " + "; ".join(dict.fromkeys(x for r in criteria_refs for b in r["criteria_branches"] for x in b["missing"])) + "."
     if any(a.get("kind") == "selection" for a in audit):
         missing = "Conflicting scoped counts; reconcile sources without averaging."
+    if protocol_applicability and protocol_applicability.get("status") != "verified":
+        gaps = protocol_applicability.get("missing_criteria") or []
+        conflicts = protocol_applicability.get("mismatches") or []
+        missing = ("Trial eligibility criteria are not fully matched to the source-defined target cohort. "
+                   "Matched: " + ", ".join(protocol_applicability.get("matched_criteria") or []) +
+                   "; missing: " + ", ".join(gaps) +
+                   "; conflicts: " + ", ".join(x.get("field", "") for x in conflicts) +
+                   ". Confirm age, subtype, severity, treatment line and exclusions before using the candidate count.")
     if ad and not definition:
         missing += " Adult moderate/severe AD suitable for dupilumab, not historical systemic-treatment proxy."
     pack = funnel["actual"]["inputs"]["packs_per_treated_patient_year"]
@@ -446,10 +462,22 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             eligible = demand
         else:
             eligible = field(reason="Different demand measure; no conversion to prevalent eligible patients.")
+    protocol_unverified_candidate = None
+    if protocol_candidate and not protocol_verified:
+        protocol_unverified_candidate = {
+            **field(protocol_candidate.get("value"), target["unit"], "benchmark",
+                    protocol_candidate.get("steps"),
+                    "Candidate RU cohort count is not promoted because trial eligibility criteria are not fully matched."),
+            "low": protocol_candidate.get("low"), "high": protocol_candidate.get("high"),
+            "country": target.get("territory"), "date": target.get("period"),
+            "method": protocol_candidate.get("formula"),
+        }
     return {"schema": SCHEMA, "scope": target, "criteria": criteria,
             "criteria_source": definition["source"] if definition else None,
-            "protocol_context": protocol, "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records", "reference_records", "official_statistics_records"}},
-            "status": "scoped_estimate" if exact else "historical_scenario_available" if hist or publications or historical else "denominator_available_missing_filters" if denominators else "missing_eligible_denominator",
+            "protocol_context": protocol, "protocol_applicability": protocol_applicability,
+            "protocol_unverified_candidate": protocol_unverified_candidate,
+            "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records", "reference_records", "official_statistics_records"}},
+            "status": "scoped_estimate" if exact else "protocol_applicability_unverified" if protocol_candidate and not protocol_verified else "historical_scenario_available" if hist or publications or historical else "denominator_available_missing_filters" if denominators else "missing_eligible_denominator",
             "eligible_patients": eligible, "demand_estimate": demand,
             "eligible_estimate": exact, "historical_scenarios": hist, "historical_normalized_estimates": historical,
             "published_cohort_estimates": publications,

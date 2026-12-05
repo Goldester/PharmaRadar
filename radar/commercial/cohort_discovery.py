@@ -7,14 +7,16 @@ from xml.etree import ElementTree as ET
 API = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'
 GROUPS = {
     'epidemiology': ('prevalence', 'incidence', 'epidemiology', 'population-based', 'распространенность', 'заболеваемость'),
-    'clinical_subgroups': ('severity', 'subgroup', 'stage', 'phenotype', 'comorbidity'),
-    'treatment_access': ('treated', 'treatment coverage', 'utilization', 'access to treatment', 'prescribing', 'untreated'),
+    'clinical_subgroups': ('severity', 'subgroup', 'stage', 'phenotype', 'comorbidity', 'тяжесть', 'подгруппа', 'стадия'),
+    'treatment_access': ('treated', 'treatment coverage', 'utilization', 'access to treatment', 'prescribing', 'untreated', 'охват лечением', 'доступность терапии', 'получали лечение'),
 }
-GEO = ('Russia', 'Russian Federation', 'Россия', 'Российская Федерация')
+GEO = ('Russia', 'Russian Federation', 'Russian', 'Россия', 'России', 'Российская Федерация', 'Российской Федерации')
 NUM = r'(?:\d{1,9}(?:[.,]\d{1,6})?)'
 PERCENT = re.compile(r'\b(prevalence|incidence|treatment coverage|proportion of treated patients|proportion of untreated patients|распространенность|заболеваемость)\s*(?:was|were|of|:|=|составила|составил)\s*(' + NUM + r')\s*%', re.I)
 RATE = re.compile(r'\b(incidence(?: rate)?|prevalence)\s*(?:was|of|:|=)\s*(' + NUM + r')\s*(?:per|/)\s*(1[ ,]?000|100[ ,]?000)\s*(person[- ]years?|persons?|population|people)\b', re.I)
 PAIR = re.compile(r'\b(\d{1,9})\s+(?:of|out of)\s+(\d{1,9})\s+(?:participants|respondents|patients|subjects)\b', re.I)
+COUNT = re.compile(r'\b(?:registered|diagnosed|incident|prevalent|eligible|treated)\s+(?:cases|patients)\s*(?:numbered|count\s*(?:was|:|=))\s*(\d{1,3}(?:[ ,]\d{3})+|\d{1,9})\b(?![.,]\d|\s*(?:%|/|per\b|of\b|out of\b|years?\b|months?\b))', re.I)
+RU_COUNT = re.compile(r'\b(?:число|количество)\s+(?:зарегистрированных|диагностированных|больных|пациентов|случаев)\s*(?:составило|составил|равно|:|=)\s*(\d{1,3}(?:[ \u00a0]\d{3})+|\d{1,9})\b(?![.,]\d|\s*(?:%|/|на\s+\d+|в\s+год|за\s+год))', re.I)
 INTERNAL = re.compile(r'\b(?:M|ct)-[a-f0-9]{16,}\b', re.I)
 
 
@@ -68,13 +70,15 @@ def extract(root, source, names):
         if not any(re.search(r'(?<!\w)' + re.escape(n) + r'(?!\w)', body, re.I) for n in names):
             continue
         anchor = sha256(body.encode()).hexdigest()
-        for pattern in (PERCENT, RATE, PAIR):
+        for pattern in (PERCENT, RATE, PAIR, COUNT, RU_COUNT):
             for m in pattern.finditer(body):
                 if pattern is PAIR:
                     n, d = map(int, m.groups())
                     if not 0 <= n <= d or not d:
                         continue
                     fields = dict(metric_hint='sample_ratio', raw_value=None, unit_hint=None, numerator_candidate=n, denominator_candidate=d)
+                elif pattern in (COUNT, RU_COUNT):
+                    fields = dict(metric_hint='reported_count', raw_value=m[1], unit_hint='persons_or_cases_unverified', numerator_candidate=None, denominator_candidate=None)
                 else:
                     v = m[2].replace(',', '.')
                     if pattern is PERCENT:
@@ -115,7 +119,7 @@ def discover(client, condition, *, aliases=(), article_loader=None, page_size=20
             if type(hits) is not int or hits < 0 or not isinstance(records, list) or len(records) > page_size or hits < len(records) or (hits and not records):
                 raise ValueError('invalid search response')
             receipt.update(status='found' if records else 'not_found_in_checked_search', hit_count=hits,
-                           scanned=len(records), source=snap.reference())
+                           scanned=len(records), truncated=hits>len(records), source=snap.reference())
             for a in records:
                 if not isinstance(a, dict) or not re.fullmatch(r'\d+', str(a.get('pmid', ''))):
                     continue
@@ -152,5 +156,13 @@ def discover(client, condition, *, aliases=(), article_loader=None, page_size=20
     elif states == {'not_found_in_checked_search'}:
         out['status'] = 'not_found_in_checked_search'
     out['full_text_attempts'] = attempts
+    out['coverage_summary'] = dict(
+        metadata_documents=len(out['documents']),
+        permitted_full_texts=sum(d['full_text_status']=='checked_permitted_article' for d in out['documents']),
+        rights_or_access_blocked=sum(d['full_text_status']=='unavailable_or_rights_unconfirmed' for d in out['documents']),
+        full_text_not_checked=sum(d['full_text_status']=='not_checked' for d in out['documents']),
+        numeric_candidates=len(out['candidates']), full_text_enabled=article_loader is not None,
+        truncated_queries=sum(bool(s.get('truncated')) for s in out['searches']),
+        unavailable_queries=sum(s['status']=='source_unavailable' for s in out['searches']))
     out['gap_reason'] = 'Verify geography, cohort, observation period, denominator and endpoint; no national or drug-specific estimate inferred.'
     return out

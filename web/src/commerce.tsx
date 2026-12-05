@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react"
+import { PreliminaryCard } from "./preliminary-card"
+import { ReviewForms } from "./review-forms"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, request, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -54,10 +56,10 @@ function RouteGuide() {
 }
 function DemoPackageLoader({ id, onLoad }: { id: string; onLoad: (s: string) => void }) {
   const loaded = useRef("")
-  const onLoadRef = useRef(onLoad)
-  onLoadRef.current = onLoad
   const [loadedId, setLoadedId] = useState("")
   const [loadError, setLoadError] = useState("")
+  const onLoadRef = useRef(onLoad)
+  onLoadRef.current = onLoad
   useEffect(() => {
     let active = true
     if (loaded.current === id) return
@@ -321,6 +323,7 @@ function Draft({
   const row = rows[index]
   const choice = r.status === "identity_resolution_required"
   const identity = object(r.identity_resolution)
+  const identityChoices = array(identity.identity_choices).map(object)
   const alternative = object(row?.therapeutic_alternatives)
   const candidates = array(alternative.candidates).map(object)
   return (
@@ -352,6 +355,8 @@ function Draft({
         </>
       )}
       <Evidence label="Идентификация и синонимы" value={r.identity_resolution} open={choice} />
+      {r.identity_search_only && <div className="notice my-3"><strong>Клинический поиск выполнен по непроверенным поисковым подсказкам</strong><p className="caption">{str(r.identity_warning, "Транслитерация — поисковая подсказка, а не подтверждение идентичности. Протоколы и показания предварительные; требуется проверка вещества.")}</p></div>}
+      {r.identity_search_only && identityChoices.length > 0 && <div className="my-3"><p className="caption">Варианты внешней идентификации · выбери только если узнаёшь вещество; после выбора поиск будет повторён по его идентификатору.</p><div className="actions">{identityChoices.map((c,i)=><button className="btn" key={i} onClick={()=>{update({q:str(c.chembl_id || c.preferred_name)});document.getElementById("draft-query")?.focus()}}>{str(c.preferred_name || c.chembl_id)} {str(c.chembl_id,"")}</button>)}</div></div>}
       {!!identity.molecule_id && <p className="caption">Каталог · {str(identity.catalog)} · {str(identity.molecule_id)} · протоколов {array(identity.local_studies).length}</p>}
       {identity.russian_inn_basis==="transliteration_search_only" && <p className="caption">Русское написание для поиска предположительное. Совпадение с российским МНН не подтверждено.</p>}
       {typeof identity.reason==="string" && <p>{identity.reason}</p>}
@@ -452,6 +457,7 @@ function Draft({
           </div>
         </div>
       )}
+      {!choice && <PreliminaryCard id={id} index={row ? index : 0} />}
       <Evidence label="Полное досье и источники" value={r} />
     </>
   )
@@ -1088,6 +1094,11 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             disabled={busy}
             onChange={(e) => edit(e.target.value)}
           />
+          <ReviewForms text={text} disabled={busy || finance.busy} submit={(gate, record) => void run(async () => {
+            const packet = JSON.parse(text)
+            const result = await request<Obj>("review-approval", "POST", { packet, gate, record })
+            edit(JSON.stringify(result, null, 2))
+          })} />
           <p className="caption mt-1">
             Перед закрытием или перезагрузкой страницы сохрани правки в файл. Браузер не записывает их на диск
             автоматически.
