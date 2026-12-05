@@ -340,6 +340,7 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   expect(await table.locator("tbody tr").count()).toBe(3)
   expect(await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))).toEqual(["7800","6600","0"])
   await expect(page.getByRole("heading",{name:"Изварино Фарма"})).toBeVisible()
+  await expect(page.getByText(/12[\\s\\u00a0]?445,45/)).toBeVisible()
   const uiRevenue=await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))
   const financeXlsx=page.getByRole("link",{name:"Скачать XLSX"}).last()
   await expect(financeXlsx).toBeVisible()
@@ -348,21 +349,27 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   const workbook=info.outputPath("ordinary-finance.xlsx")
   await financeDownload.saveAs(workbook)
   const parity=execFileSync(python,["-c",String.raw`
-import json,sys
+import json,math,sys
 from openpyxl import load_workbook
 book=load_workbook(sys.argv[1],data_only=True)
 required={"Итог","Воронка","Сценарии","Годовой прогноз","Денежные потоки","Подтверждения"}
 assert required.issubset(book.sheetnames), sorted(required-set(book.sheetnames))
-actual=[float(row[8]) for row in book["Годовой прогноз"].iter_rows(min_row=2,values_only=True) if row[8] is not None]
+annual=[row for row in book["Годовой прогноз"].iter_rows(min_row=2,values_only=True) if row[0]=="dossier · base"]
+actual=[float(row[8]) for row in annual if row[8] is not None]
 expected=[float(value) for value in json.loads(sys.argv[2])]
 assert actual==expected, (actual,expected)
 assert book["Воронка"].max_row>1
-print("Ordinary UI/XLSX parity:",actual)
+scenarios=[row for row in book["Сценарии"].iter_rows(min_row=2,values_only=True) if row[0]=="dossier · base" and row[2]=="izvarino"]
+assert len(scenarios)==1 and math.isclose(scenarios[0][5],12445.454545454544,rel_tol=0,abs_tol=1e-8), scenarios
+gates={row[2]:row[3] for row in book["Подтверждения"].iter_rows(min_row=2,values_only=True) if row[1]=="base"}
+assert gates.get("identity")=="approved" and gates.get("commercial")=="approved", gates
+print("Ordinary UI/XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals=identity/commercial")
 `,workbook,JSON.stringify(uiRevenue)],{cwd:root,encoding:"utf8"})
-  expect(parity).toContain("Ordinary UI/XLSX parity:")
+  expect(parity).toContain("Ordinary UI/XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals=identity/commercial")
   // A later edit cannot silently reuse the old signed financial inputs.
   await fill("Цена нетто за единицу терапии · значение","20")
   await expect(page.getByRole("heading",{name:"Пациенты и выручка"})).toHaveCount(0)
+  await expect(page.getByRole("link",{name:"Скачать XLSX",exact:true})).toHaveCount(0)
   await expect(page.getByText("Предыдущий расчёт относится к прежним предпосылкам.",{exact:false})).toBeVisible()
   await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
   await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.review.status).toBe("pending")
