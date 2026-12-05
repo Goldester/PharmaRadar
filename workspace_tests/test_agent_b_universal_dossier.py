@@ -230,6 +230,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
             [{"doc_id": doc["id"], "polarity": "positive"}],
         )
         self.assertEqual(year_only["edition_date"], "2024")
+        self.assertEqual(year_only["edition_status"], "verified")
         self.assertEqual(year_only["edition_precision"], "year")
         self.assertIsNone(year_only["first_documented_inclusion_date"])
         self.assertEqual(year_only["first_documented_inclusion_status"], "missing")
