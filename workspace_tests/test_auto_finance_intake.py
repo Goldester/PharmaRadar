@@ -160,7 +160,10 @@ def _draft(*, cohort=True, scope_territory="RU", scenarios=True, price=True):
         "source_market_evidence": source_market,
         "indication_funnel": {
             "cohort_estimate": cohort_estimate,
-            "scoped_market_funnel": {"status": "conditional_estimate" if cohort else "partial"},
+            "scoped_market_funnel": {
+                "status": "conditional_estimate" if cohort else "partial",
+                "basis": "52_week_equivalents",
+            },
             "foreign_price_references": foreign,
             "prices": {"comparator": {"observations": [{"comparator_inn": "Russian analog", "status": "reference_only"}]}},
             "regimen_exposure": {"status": "review_required", "usable_in_financial_model": False},
@@ -217,6 +220,8 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertIsNone(intake["no_project_baseline"]["expected_npv"])
         self.assertIsNone(intake["decision"]["first_route_to_study"])
         self.assertEqual(intake["decision"]["action"], "defer_until_ru_eligible_cohort_and_protocol_match")
+        self.assertIsNone(intake["multi_year_forecast"]["suggested_demand_kind"])
+        self.assertIsNone(intake["scenarios"]["base"]["patient_forecast_input_suggestions"]["inputs"]["existing_eligible"]["value"])
 
     def test_three_scenario_inputs_and_price_range_keep_scenario_status(self):
         intake = build_auto_finance_intake(_draft(), INDICATION, NCT, as_of="2026-12-05")
@@ -233,6 +238,12 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual((price["low"], price["base"], price["high"]), (500, 700, 900))
         self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
         self.assertEqual(intake["npv"]["status"], "not_calculated")
+        self.assertEqual(intake["multi_year_forecast"]["suggested_demand_kind"], "chronic")
+        base_inputs = intake["scenarios"]["base"]["patient_forecast_input_suggestions"]["inputs"]
+        self.assertEqual(base_inputs["units_per_month"]["value"], 1)
+        self.assertEqual(base_inputs["existing_eligible"]["value"], 1000)
+        self.assertIsNone(base_inputs["new_eligible_annual"]["value"])
+        self.assertIsNone(base_inputs["duration_months"]["value"])
 
     def test_incompatible_geography_does_not_promote_a_cohort(self):
         intake = build_auto_finance_intake(
