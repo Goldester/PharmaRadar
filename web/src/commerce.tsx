@@ -149,6 +149,74 @@ function XlsxDownload({ id }: { id: string }) {
   )
 }
 
+function revenueFact(raw: unknown) {
+  const fact = object(raw)
+  if (fact.value === null || fact.value === undefined) return "н/д"
+  const unit = str(fact.unit, "")
+  return (typeof fact.value === "number" ? number(fact.value) : str(fact.value)) + (unit ? " " + unit : "")
+}
+function RevenueContractSummary({ value }: { value: unknown }) {
+  const contract = object(value)
+  if (!Object.keys(contract).length) return null
+  const actual = object(contract.actual_estimate)
+  const benchmark = object(object(contract.benchmarks).registered_ceiling)
+  const scenarios = array(contract.revenue_scenarios).map(object)
+  const missing = object(contract.first_missing_link)
+  const facts = [
+    ["Доступная когорта", actual.eligible_patients],
+    ["Доля доступа", actual.access_fraction],
+    ["Доля охвата", actual.share_fraction],
+    ["Упаковок на пациента в год", actual.packs_per_treated_patient_year],
+    ["Цена производителя нетто", actual.manufacturer_net_rub_per_pack],
+    ["Фактическая годовая выручка", actual.annual_manufacturer_revenue],
+  ] as const
+  return (
+    <section className="line mt-3">
+      <h3>Выручка коммерческого досье · не NPV</h3>
+      <p className="caption my-2">
+        Фактические входы, зарегистрированный ценовой benchmark и сценарии показаны раздельно.
+        52-week equivalent не является прогнозом запуска или денежным потоком финансового маршрута.
+      </p>
+      <div className="scrollTable">
+        <table>
+          <thead><tr><th>Фактический показатель</th><th>Значение</th><th>Статус</th></tr></thead>
+          <tbody>{facts.map(([label, raw]) => {
+            const fact = object(raw)
+            return <tr key={label}><td>{label}</td><td>{revenueFact(raw)}</td><td>{str(fact.status)}</td></tr>
+          })}</tbody>
+        </table>
+      </div>
+      <p className="caption mt-2">Benchmark · зарегистрированный ceiling: {revenueFact(benchmark)} · {str(benchmark.status)}</p>
+      <h4 className="mt-3">Три сценария годовой выручки · не NPV</h4>
+      <div className="scrollTable">
+        <table>
+          <thead><tr><th>Сценарий</th><th>Выручка производителя</th><th>Статус</th><th>Блокирует</th></tr></thead>
+          <tbody>{scenarios.map((scenario, i) => {
+            const revenue = object(scenario.manufacturer_revenue)
+            return <tr key={str(scenario.scenario_id, String(i))}>
+              <td>{str(scenario.scenario_id)}</td>
+              <td>{revenueFact(revenue)}</td>
+              <td>{str(revenue.status || scenario.status)}</td>
+              <td>{array(scenario.blocked_by).map(String).join(", ") || str(scenario.first_blocked_stage, "—")}</td>
+            </tr>
+          })}</tbody>
+        </table>
+      </div>
+      {missing.field && (
+        <div className="notice mt-3">
+          <strong>Первый недостающий элемент: {str(missing.field)} · {str(missing.stage)}</strong>
+          <p className="caption my-1">Требуемое доказательство: {str(missing.required_evidence)}</p>
+          <p className="caption">Следующее действие: {str(missing.next_action)}</p>
+        </div>
+      )}
+      {contract.usable_in_financial_model === false && (
+        <p className="caption mt-2">Эти сценарии не передаются в NPV. Для финансового решения нужны отдельно подтверждённые денежные потоки и два SHA-256 подтверждения.</p>
+      )}
+      <Evidence label="Источники, даты, локаторы, допущения и пробелы revenue_contract" value={contract} />
+    </section>
+  )
+}
+
 function Draft({
   r,
   id,
@@ -267,6 +335,11 @@ function Draft({
                     Ценовой ориентир для другой упаковки или препарата не задаёт цену нетто. Когорты разных
                     показаний не суммируются.
                   </p>
+                  {(() => {
+                    const preliminary = object(row.preliminary_potential)
+                    const revenueContract = preliminary.revenue_contract || object(preliminary.funnel).revenue_contract
+                    return <RevenueContractSummary value={revenueContract} />
+                  })()}
                   <Tree value={row.preliminary_potential} />
                 </Fold>
               </>
