@@ -813,7 +813,7 @@ function FinanceReport({ r }: { r: Obj }) {
               })}</tbody>
             </table>
           </div>
-          {r.conditional_policy&&<section className="notice my-4">
+          {r.conditional_policy==="pharmaradar.conditional_stress_grid.v1"&&<section className="notice my-4">
             <h3>Условный экономический приоритет · не подтверждение реализуемости</h3>
             <p>{str(r.conditional_notice)}</p>
             <div className="scrollTable"><table><thead><tr><th>Сценарий</th><th>Максимальный условный NPV</th><th>NPV Изварино</th><th>Блокеры</th></tr></thead><tbody>{scenarioNames.map(name=>{
