@@ -74,7 +74,7 @@ def therapy_detail(result):
             documents=[
                 compact(row, (
                     "id", "title", "edition", "publication_date", "source_date", "checked_on",
-                    "url", "status", "access", "document_type", "coverage", "scope", "pmid", "pmcid",
+                    "url", "status", "access", "document_type", "coverage", "scope", "pmid", "pmcid", "doi", "rights_url", "full_text_source",
                     "source_status", "rights_status", "license_url", "match_scope",
                     "full_text_status", "full_text_url", "full_text_sha256",
                     "full_text_license", "full_text_rights_status", "full_text_error",

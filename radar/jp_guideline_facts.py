@@ -126,7 +126,7 @@ def checked_facts(selected):
     )
     doc = dict(
         id=DOC_ID, country='JP', organization='Japanese Society of Nephrology', title=TITLE,
-        edition='2023', publication_date='2024-05-07', url=URL, license=LICENSE,
+        edition='2023', publication_date='2024-06', source_date='2024-05-07', url=URL, license=LICENSE,
         license_url=LICENSE, doi=attribution['doi'], pmid=attribution['pmid'], pmcid=attribution['pmcid'],
         authors=attribution['author'], attribution=attribution,
         access='public_full_text_repository_cc_by', status='needs_manual_review', coverage='partial',
