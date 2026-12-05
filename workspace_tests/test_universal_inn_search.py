@@ -67,6 +67,13 @@ class UniversalInnSearchTests(unittest.TestCase):
         self.assertIn("не подтверждение международной идентичности", result["identity_warning"])
         self.assertEqual(result["identity_resolution"], identity)
 
+    def test_unavailable_chembl_identifier_remains_a_search_hint(self):
+        result = self.resolve("CHEMBL1234567")
+        self.assertEqual(result["status"], "unresolved")
+        self.assertEqual(result["clinical_search_terms"], ["CHEMBL1234567"])
+        self.assertEqual(result["clinical_search_terms_basis"], "unverified_search_hints")
+        self.assertFalse(result["clinical_search_terms_verified"])
+
     def test_unknown_russian_query_is_forwarded_to_ru_market_search_without_grls(self):
         identity = self.resolve("ксенобромалин")
         with patch(
