@@ -3,13 +3,13 @@ from types import SimpleNamespace
 from radar.commercial.identity_resolution import NCT_ID, resolve_molecule, resolve_trial_identifier
 
 
-def client_for(interventions, nct="NCT05929066"):
+def client_for(interventions, nct="NCT05929066", conditions=None, eligibility=None):
     protocol = {
         "identificationModule": {"nctId": nct, "briefTitle": "Study title"},
-        "conditionsModule": {"conditions": ["Obesity"]},
+        "conditionsModule": {"conditions": conditions or ["Obesity"]},
         "designModule": {"phases": ["PHASE3"]},
         "statusModule": {"overallStatus": "COMPLETED"},
-        "eligibilityModule": {"eligibilityCriteria": "Adults meeting protocol criteria.",
+        "eligibilityModule": {"eligibilityCriteria": eligibility or "Adults meeting protocol criteria.",
                               "minimumAge": "18 Years", "maximumAge": None, "sex": "ALL"},
         "armsInterventionsModule": {"interventions": interventions},
     }
@@ -82,7 +82,9 @@ def test_unprepared_molecule_mavacamten_uses_the_same_generic_identifier_path():
     result = resolve_trial_identifier(client_for([
         {"type": "DRUG", "name": "Mavacamten"},
         {"type": "DRUG", "name": "Placebo"},
-    ], nct="NCT04349072"), "NCT04349072")
+    ], nct="NCT04349072", conditions=["Obstructive hypertrophic cardiomyopathy"],
+       eligibility="Adults with symptomatic obstructive hypertrophic cardiomyopathy eligible for septal reduction therapy. Exclusion Criteria: protocol exclusions."),
+       "NCT04349072")
     assert result["status"] == "unique_source_candidate"
     assert result["clinical_search_terms"] == ["Mavacamten"]
     assert result["registry"]["nct"] == "NCT04349072"
@@ -103,3 +105,16 @@ def test_unmapped_research_code_is_forwarded_as_literal_registry_search():
     assert result["status"] == "literal_registry_search_only"
     assert result["clinical_search_terms"] == ["LY3437943"]
     assert result["search_query"] == "LY3437943"
+
+
+def test_dupilumab_atopic_dermatitis_uses_exact_applicable_nct():
+    result = resolve_trial_identifier(client_for([
+        {"type": "BIOLOGICAL", "name": "Dupilumab"},
+        {"type": "BIOLOGICAL", "name": "Placebo"},
+    ], nct="NCT01859988", conditions=["Atopic dermatitis"],
+       eligibility="Adults with moderate-to-severe atopic dermatitis and inadequate response to topical treatment. Exclusion Criteria: protocol exclusions."),
+       "NCT01859988")
+    assert result["status"] == "unique_source_candidate"
+    assert result["clinical_search_terms"] == ["Dupilumab"]
+    assert result["registry"]["nct"] == "NCT01859988"
+    assert result["registry"]["conditions"] == ["Atopic dermatitis"]
