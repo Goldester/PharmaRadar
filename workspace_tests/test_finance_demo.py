@@ -135,6 +135,13 @@ class FinanceDemoTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "demo_profile"):
             build_route_comparison(build_demo_package())
 
+
+    def test_demo_case_approvals_cannot_be_smuggled_by_removing_envelope_flag(self):
+        package = build_demo_package()
+        package.pop("demo_profile")
+        with self.assertRaisesRegex(ValueError, "demo_profile"):
+            build_route_comparison(package)
+
     def test_changed_document_invalidates_financial_approval_digest(self):
         package = build_demo_package()
         case = package["routes"]["localization"]["cases"]["base"]
