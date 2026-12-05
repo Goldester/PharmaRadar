@@ -17,6 +17,7 @@ ROUTE_NAMES = {
     "licensing": "Лицензирование",
     "localization": "Локализация",
     "rights_acquisition": "Покупка прав",
+    "no_project": "Отказ / no-project",
 }
 SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
 SCENARIO_LABELS = {
@@ -364,7 +365,7 @@ def _decision_rows(result):
     currency = (result.get("basis") or {}).get("currency")
     sensitivity = decision.get("sensitivity_drivers") or {}
     rows = []
-    for route in ("development", "licensing", "localization", "rights_acquisition"):
+    for route in ("development", "licensing", "localization", "rights_acquisition", "no_project"):
         item = break_even.get(route) or {"status": "not_modelled"}
         populations = item.get("break_even_population_inputs") or [{}]
         for population in populations:

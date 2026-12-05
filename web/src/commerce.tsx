@@ -732,6 +732,7 @@ function FinanceReport({ r }: { r: Obj }) {
       licensing: "Лицензирование",
       localization: "Локализация",
       rights_acquisition: "Покупка прав",
+      no_project: "Отказ / no-project",
     }
     const scenarioNames = ["pessimistic", "base", "optimistic"]
     const scenarioLabels: Record<string, string> = {

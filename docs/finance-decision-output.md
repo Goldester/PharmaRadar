@@ -6,7 +6,7 @@ This page documents the decision fields returned by `pharmaradar.commercial.rout
 
 `decision.first_route_to_study` is the highest-ranked route in the base case among routes with reviewed-positive feasibility and a complete Izvarino cash-flow perspective. The ranking uses Izvarino NPV only; the manufacturing partner remains a separate perspective and its NPV is never added to Izvarino's.
 
-Localization is not eligible to lead the study priority unless its manufacturing-partner cash-flow perspective is complete. A route may still show its available company-side calculation while its blockers remain visible in `decision.route_blockers`.
+Localization is not eligible to lead the study priority unless its manufacturing-partner cash-flow perspective is complete. A route may still show its available company-side calculation while its blockers remain visible in `decision.route_blockers`. When an explicitly confirmed no-project baseline is present and no route has positive incremental NPV over it, `decision.first_route_to_study` is `no_project`.
 
 `decision.scenario_priority` gives the first-ranked route separately for pessimistic, base and optimistic cases. `decision.sensitivity_drivers` lists the reviewed inputs and cash-flow assumptions that actually vary across those cases. A scenario envelope is not a probability distribution and its cases are not weighted.
 
@@ -21,7 +21,7 @@ For the supported linear case:
 
 The cohort factor is applied separately to every population input named by the patient-forecast contract, preserving stock versus annual-flow units. The resulting price and cohort values are thresholds for NPV = 0 in the recorded company ledger.
 
-If variable manufacturing cost, royalties or fixed operating costs are missing or supplied but not posted to the owner ledger, the result is marked `lower_bound`. If COGS, royalty, manufacturing-service, commercialization, working-capital or tax cash flows exist without a scaling relationship, no price/cohort threshold is invented. Per-SKU price bases also remain blocked until the per-presentation allocation can be linked to route-level cash flows.
+An explicitly supplied zero net price is retained as zero and blocks threshold calculation as a zero sales baseline; it is not treated as a missing value. If variable manufacturing cost, royalties or fixed operating costs are missing or supplied but not posted to the owner ledger, the result is marked `lower_bound`. If COGS, royalty, manufacturing-service, commercialization, working-capital or tax cash flows exist without a scaling relationship, no price/cohort threshold is invented. Per-SKU price bases also remain blocked until the per-presentation allocation can be linked to route-level cash flows.
 
 The `blockers` and `next_action` fields identify what an analyst must supply before a full commercial margin can be accepted.
 

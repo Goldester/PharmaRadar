@@ -830,6 +830,33 @@ class FinanceTest(unittest.TestCase):
         self.assertTrue(threshold["blockers"])
         self.assertEqual(out["decision"]["route_blockers"]["development"]["status"], "blocked")
 
+
+    def test_explicit_zero_price_and_no_project_baseline_are_preserved(self):
+        options = dict(development=self.route_cases("development", "own_development"))
+        for case in options["development"]["cases"].values():
+            case["patient_forecast"]["inputs"]["net_price_per_unit"] = scenario(
+                0, "Explicit zero net price; do not treat as missing."
+            )
+            _refresh_hashes(case)
+        out = dossier.build_route_comparison(dict(
+            schema=dossier.ROUTE_COMPARISON_SCHEMA,
+            routes=options,
+            refusal=dict(
+                basis="incremental_no_project",
+                no_incremental_obligations=True,
+                rationale="No incremental commitments are confirmed in this synthetic test.",
+            ),
+        ))
+        self.assertEqual(out["decision"]["first_route_to_study"], "no_project")
+        self.assertEqual(out["decision"]["scenario_priority"]["base"], "no_project")
+        self.assertEqual(out["decision"]["first_route_expected_npv_basis"], "explicit_no_project_baseline")
+        threshold = out["decision"]["break_even"]["development"]
+        self.assertEqual(threshold["status"], "not_calculated")
+        self.assertEqual(threshold["current_net_price_per_unit"], 0)
+        self.assertIsNone(threshold.get("break_even_net_price_per_unit"))
+        self.assertTrue(any("explicitly zero" in blocker for blocker in threshold["blockers"]))
+        self.assertEqual(out["decision"]["break_even"]["no_project"]["status"], "not_applicable")
+
     def test_route_comparison_rejects_label_and_incomparable_rate(self):
         options = dict(development=self.route_cases("development", "license_in"))
         with self.assertRaisesRegex(ValueError, "Route label"):

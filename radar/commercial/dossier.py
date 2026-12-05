@@ -1152,6 +1152,28 @@ def _break_even_thresholds(case):
                       + ", ".join(sorted({str(flow.get("category")) for flow in variable_flows}))],
             next_action="Model the cost-to-volume or royalty relationship explicitly before deriving a price/cohort break-even point.",
         )
+    forecast = case.get("patient_forecast") or {}
+    evidence = forecast.get("input_evidence") or {}
+    price = _evidence_number(evidence.get("net_price_per_unit"))
+    if price is None:
+        return dict(
+            status="blocked", expected_npv=metrics.get("expected_npv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["patient_forecast.inputs.net_price_per_unit"],
+            next_action="Obtain and review the manufacturer net price per treatment unit; gross list price is not a substitute.",
+        )
+    if price == 0:
+        return dict(
+            status="not_calculated", current_net_price_per_unit=0,
+            expected_npv=metrics.get("expected_npv"),
+            expected_inflows_pv=metrics.get("expected_inflows_pv"),
+            expected_outflows_pv=metrics.get("expected_outflows_pv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["Net price is explicitly zero; there is no positive sales baseline to scale."],
+            next_action="Confirm whether zero is the intended net price. If not, obtain a reviewed positive net price before deriving a price or cohort threshold.",
+        )
     inflows_pv, outflows_pv = metrics.get("expected_inflows_pv"), metrics.get("expected_outflows_pv")
     if (isinstance(inflows_pv, bool) or not isinstance(inflows_pv, (int, float)) or
             not math.isfinite(inflows_pv) or inflows_pv <= 0 or
@@ -1159,27 +1181,18 @@ def _break_even_thresholds(case):
             not math.isfinite(outflows_pv) or outflows_pv < 0):
         return dict(
             status="blocked", expected_npv=metrics.get("expected_npv"),
-            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
-            npv_basis=metrics.get("npv_basis"),
-            blockers=["Positive sales PV and a complete company outflow PV are required."],
-            next_action="Resolve the missing price, cohort, event probabilities or owner cash-flow amounts.",
-        )
-    forecast = case.get("patient_forecast") or {}
-    evidence = forecast.get("input_evidence") or {}
-    price = _evidence_number(evidence.get("net_price_per_unit"))
-    if price is None or price <= 0:
-        return dict(
-            status="blocked", expected_npv=metrics.get("expected_npv"),
             expected_inflows_pv=inflows_pv, expected_outflows_pv=outflows_pv,
             probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
             npv_basis=metrics.get("npv_basis"),
-            blockers=["patient_forecast.inputs.net_price_per_unit"],
-            next_action="Obtain and review the manufacturer net price per treatment unit; gross list price is not a substitute.",
+            blockers=["Positive sales PV and a complete company outflow PV are required."],
+            next_action="Resolve the missing cohort, event probabilities or owner cash-flow amounts.",
         )
     ratio = outflows_pv / inflows_pv
     metadata = forecast.get("metadata") or {}
     population_fields = metadata.get("population_input_fields") or []
     population_rows, missing_population = [], []
+    if not population_fields:
+        missing_population.append("patient_forecast.metadata.population_input_fields")
     population_unit = metadata.get("eligible_population_unit") or "eligible units"
     for field in population_fields:
         value = _evidence_number(evidence.get(field))
@@ -1221,8 +1234,9 @@ def _break_even_thresholds(case):
     )
 
 
-def _decision_comparables(ranking, rows, scenario_name):
+def _decision_comparables(ranking, rows, scenario_name, baseline):
     comparable, excluded = [], []
+    baseline_available = isinstance(baseline, dict) and baseline.get("expected_npv") is not None
     for item in ranking.get("comparable") or []:
         route = item["route"]
         scenario = (rows.get(route) or {}).get("scenarios", {}).get(scenario_name) or {}
@@ -1230,6 +1244,11 @@ def _decision_comparables(ranking, rows, scenario_name):
         if route == "localization" and partner.get("status") != "complete":
             excluded.append(dict(route=route, reason="manufacturing_partner_" + str(partner.get("status", "not_modelled"))))
             continue
+        if baseline_available:
+            delta = item.get("delta_to_no_project")
+            if delta is None or delta <= 0:
+                excluded.append(dict(route=route, reason="does_not_beat_explicit_no_project_baseline"))
+                continue
         comparable.append(item)
     return comparable, excluded
 
@@ -1382,11 +1401,18 @@ def build_route_comparison(payload, *, allow_demo=False):
     }
     scenario_priority, priority_exclusions, study_order = {}, {}, []
     for name in SCENARIO_NAMES:
-        comparable, excluded = _decision_comparables(rankings[name]["izvarino"], rows, name)
-        scenario_priority[name] = comparable[0]["route"] if comparable else None
+        comparable, excluded = _decision_comparables(rankings[name]["izvarino"], rows, name, baseline)
+        if comparable:
+            scenario_priority[name] = comparable[0]["route"]
+        elif baseline.get("expected_npv") is not None:
+            scenario_priority[name] = "no_project"
+        else:
+            scenario_priority[name] = None
         priority_exclusions[name] = excluded
         if name == "base":
             study_order = comparable
+    if not study_order and baseline.get("expected_npv") is not None:
+        study_order = [dict(route="no_project", expected_npv=baseline["expected_npv"], delta_to_no_project=0)]
     first_route = scenario_priority.get("base")
     break_even = {
         route: _break_even_thresholds(calculations[route]["cases"]["base"])
@@ -1396,7 +1422,13 @@ def build_route_comparison(payload, *, allow_demo=False):
         if route not in break_even:
             break_even[route] = dict(status="not_modelled", blockers=[row.get("reason") or "Route packet not supplied"],
                                      next_action="Supply the complete route packet and its two current approvals.")
+    if baseline.get("expected_npv") is not None:
+        break_even["no_project"] = dict(status="not_applicable", expected_npv=baseline["expected_npv"],
+                                        blockers=[], next_action="Confirm that no incremental obligations remain.")
     route_blockers = _route_blockers(rows)
+    if baseline.get("expected_npv") is not None:
+        route_blockers["no_project"] = dict(status="available", blockers=[],
+                                            next_action="Confirm that no incremental obligations remain.")
     winners = [route for route in scenario_priority.values() if route]
     distinct_winners = set(winners)
     if not winners:
@@ -1412,6 +1444,10 @@ def build_route_comparison(payload, *, allow_demo=False):
         first_metric = {}
         first_route_reason = "No route has both positive feasibility and a complete company-side base-case cash-flow result."
         next_action = "Resolve route evidence, net price, owner costs, discount rate and missing cash-flow amounts before assigning a study priority."
+    elif first_route == "no_project":
+        first_metric = {"expected_npv": baseline.get("expected_npv")}
+        first_route_reason = "No route beats the explicitly confirmed no-project baseline in the base case; study refusal/no-project first."
+        next_action = "Confirm that no incremental obligations remain and revisit routes only when rights, price, cohort or cost evidence changes."
     else:
         first_metric = next((item for item in study_order if item["route"] == first_route), {})
         first_route_reason = (
@@ -1429,6 +1465,7 @@ def build_route_comparison(payload, *, allow_demo=False):
         first_route_to_study=first_route,
         first_route_expected_npv=first_metric.get("expected_npv") if first_route else None,
         first_route_expected_npv_basis=(
+            "explicit_no_project_baseline" if first_route == "no_project" else
             (calculations[first_route]["cases"]["base"]["cashflow"]["perspectives"]["izvarino"]["metrics"] or {}).get("npv_basis")
             if first_route else None
         ),
