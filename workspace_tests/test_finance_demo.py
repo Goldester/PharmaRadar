@@ -1,0 +1,131 @@
+"""Four-route demo acceptance and strict financial-engine null/zero semantics."""
+import unittest
+from copy import deepcopy
+
+from radar.commercial.cashflow_engine import calculate
+from radar.commercial.demo_finance import build_demo_package
+from radar.commercial.dossier import build_dossier, build_route_comparison
+
+
+class FinanceDemoTest(unittest.TestCase):
+    def test_all_four_routes_and_three_scenarios_use_real_engine(self):
+        package = build_demo_package()
+        result = build_route_comparison(package, allow_demo=True)
+        self.assertEqual(set(result["routes"]), {
+            "development", "licensing", "localization", "rights_acquisition",
+        })
+        for route in result["routes"].values():
+            self.assertEqual(route["status"], "modelled")
+            self.assertEqual(set(route["scenarios"]), {"pessimistic", "base", "optimistic"})
+        for route in result["calculations"].values():
+            self.assertEqual(route["status"], "reviewed_scenarios")
+            for case in route["cases"].values():
+                self.assertEqual(case["status"], "complete")
+                self.assertEqual(case["candidate"]["identity_review"]["status"], "approved")
+                self.assertEqual(case["candidate"]["review"]["status"], "approved")
+
+        local = result["routes"]["localization"]["scenarios"]["base"]["perspectives"]
+        rights = result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]
+        self.assertEqual(local["izvarino"]["expected_npv"], 2_370_000)
+        self.assertEqual(rights["izvarino"]["expected_npv"], 400_000)
+        self.assertEqual(local["manufacturing_partner"]["expected_npv"], 45_000)
+
+        localization_case = result["calculations"]["localization"]["cases"]["base"]
+        categories = {
+            (row["owner"], row["category"])
+            for row in localization_case["cashflow_model"]["cash_flows"]
+        }
+        self.assertIn(("izvarino", "technology_transfer_fee"), categories)
+        self.assertIn(("manufacturing_partner", "technology_transfer_revenue"), categories)
+        self.assertIn(("manufacturing_partner", "capex"), categories)
+        self.assertIn(("manufacturing_partner", "production_cogs"), categories)
+        self.assertEqual(len(localization_case["cashflow"]["internal_transfers"]), 2)
+
+        rights_case = result["calculations"]["rights_acquisition"]["cases"]["base"]
+        rights_rows = {
+            row["category"]: row["amount"]["value"]
+            for row in rights_case["cashflow_model"]["cash_flows"]
+            if row["owner"] == "izvarino"
+        }
+        self.assertEqual(rights_rows["rights_acquisition"], 1_700_000)
+        self.assertEqual(rights_rows["acquisition_milestone"], 400_000)
+
+    def test_demo_approvals_are_rejected_outside_demo_profile(self):
+        with self.assertRaisesRegex(ValueError, "demo_profile"):
+            build_route_comparison(build_demo_package())
+
+    def test_changed_document_invalidates_financial_approval_digest(self):
+        package = build_demo_package()
+        case = package["routes"]["localization"]["cases"]["base"]
+        case["patient_forecast"]["inputs"]["net_price_per_unit"]["value"] += 1
+        with self.assertRaisesRegex(ValueError, "approval|approved_input_sha256|both current approvals"):
+            build_dossier(case, allow_demo=True)
+
+    def test_missing_inputs_remain_null_and_block_npv(self):
+        missing = {"value": None, "status": "missing", "missing_reason": "not supplied"}
+        model = {
+            "currency": "RUB",
+            "base_year": 2027,
+            "horizon_years": 1,
+            "money_basis": "nominal",
+            "discount_rate_basis": "nominal",
+            "tax_treatment": {"izvarino": "pre_tax", "manufacturing_partner": "pre_tax"},
+            "discount_rate": {"izvarino": deepcopy(missing), "manufacturing_partner": deepcopy(missing)},
+            "routes": {"izvarino": "own_development", "manufacturing_partner": None},
+            "events": [],
+            "cash_flows": [{
+                "id": "missing_development_budget",
+                "owner": "izvarino",
+                "category": "clinical_development",
+                "year": 0,
+                "direction": "outflow",
+                "amount": deepcopy(missing),
+                "currency": "RUB",
+                "conditional_on": None,
+                "internal_transfer": False,
+                "transaction_id": None,
+            }],
+        }
+        result = calculate(model)
+        company = result["perspectives"]["izvarino"]
+        self.assertEqual(company["status"], "incomplete")
+        self.assertIsNone(company["metrics"]["expected_npv"])
+        self.assertIn("cash_flows[missing_development_budget].amount", company["missing_inputs"])
+        self.assertIn("discount_rate.izvarino", company["missing_inputs"])
+
+    def test_zero_is_a_real_numeric_value_not_missing(self):
+        model = {
+            "currency": "RUB",
+            "base_year": 2027,
+            "horizon_years": 1,
+            "money_basis": "nominal",
+            "discount_rate_basis": "nominal",
+            "tax_treatment": {"izvarino": "pre_tax", "manufacturing_partner": "pre_tax"},
+            "discount_rate": {
+                "izvarino": {"value": 0, "status": "scenario", "assumption": "zero-rate test"},
+                "manufacturing_partner": {"value": 0, "status": "scenario", "assumption": "zero-rate test"},
+            },
+            "routes": {"izvarino": "own_development", "manufacturing_partner": None},
+            "events": [],
+            "cash_flows": [{
+                "id": "zero_development_cost",
+                "owner": "izvarino",
+                "category": "clinical_development",
+                "year": 0,
+                "direction": "outflow",
+                "amount": {"value": 0, "status": "scenario", "assumption": "explicit zero"},
+                "currency": "RUB",
+                "conditional_on": None,
+                "internal_transfer": False,
+                "transaction_id": None,
+            }],
+        }
+        result = calculate(model)
+        company = result["perspectives"]["izvarino"]
+        self.assertEqual(company["status"], "complete")
+        self.assertEqual(company["metrics"]["expected_npv"], 0)
+        self.assertIsNone(company["missing_inputs"] if "missing_inputs" in company else None)
+
+
+if __name__ == "__main__":
+    unittest.main()
