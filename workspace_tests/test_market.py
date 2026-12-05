@@ -90,6 +90,7 @@ class MarketModelPartialInputsTest(unittest.TestCase):
         }
         result = calculate("chronic", inputs)
         self.assertEqual(result["missing"], [])
+        self.assertEqual(result["missing_optional"], list(self.COSTS))
         self.assertEqual(result["eligible_annual"], 120)
         self.assertEqual(result["starts_annual"], 30)
         self.assertEqual(result["revenue_annual"], 30000)
