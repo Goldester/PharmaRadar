@@ -244,10 +244,8 @@ test("structured assumptions preserve identity and invalidate only commercial ap
 })
 
 
-test("ordinary README process: upload pending packet, fill forms, approve, calculate and reject stale finance",async({page})=>{
-  const normal=process.env.PHARMARADAR_ZIP_URL
-  test.skip(!normal,"Run tools/b_acceptance_zip.py for ordinary launch acceptance")
-  await page.goto(normal+"/#commercial?tab=1")
+test("ordinary profile UI: two confirmations, financial XLSX parity and stale input",async({page},info)=>{
+  await page.goto(url+"/#commercial?tab=1")
   const nct="NCT00000001", label="Synthetic only", indication="Synthetic condition"
   // Fabricated source receipts are deliberately test-only and never stored in
   // the distributable profile or represented as evidence for a real molecule.
@@ -339,9 +337,32 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   expect(await table.locator("tbody tr").count()).toBe(3)
   expect(await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))).toEqual(["7800","6600","0"])
   await expect(page.getByRole("heading",{name:"Изварино Фарма"})).toBeVisible()
+  await expect(page.getByText(/12[\s\u00a0]?445,45/)).toBeVisible()
+  const pendingDownload=page.waitForEvent("download")
+  await page.getByRole("link",{name:"Скачать XLSX",exact:true}).click()
+  const download=await pendingDownload
+  expect(download.suggestedFilename()).toMatch(/\.xlsx$/)
+  const workbookPath=info.outputPath("finance-result.xlsx")
+  await download.saveAs(workbookPath)
+  const checker=[
+    "from openpyxl import load_workbook",
+    "import math,sys",
+    "book=load_workbook(sys.argv[1],data_only=True)",
+    "annual=[r for r in book['Годовой прогноз'].iter_rows(min_row=2,values_only=True) if r[0]=='dossier · base']",
+    "revenues=[r[8] for r in annual]",
+    "assert revenues == [7800,6600,0], revenues",
+    "scenarios=[r for r in book['Сценарии'].iter_rows(min_row=2,values_only=True) if r[0]=='dossier · base' and r[2]=='izvarino']",
+    "assert len(scenarios)==1 and math.isclose(scenarios[0][5],12445.454545454544,rel_tol=0,abs_tol=1e-8), scenarios",
+    "gates={r[2]:r[3] for r in book['Подтверждения'].iter_rows(min_row=2,values_only=True) if r[1]=='base'}",
+    "assert gates.get('identity')=='approved' and gates.get('commercial')=='approved', gates",
+    "print('Finance XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals=identity/commercial')",
+  ].join('\n')
+  const workbookCheck=execFileSync(python,["-c",checker,workbookPath],{cwd:root,encoding:"utf8"})
+  expect(workbookCheck).toContain("Finance XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals=identity/commercial")
   // A later edit cannot silently reuse the old signed financial inputs.
   await fill("Цена нетто за единицу терапии · значение","20")
   await expect(page.getByRole("heading",{name:"Пациенты и выручка"})).toHaveCount(0)
+  await expect(page.getByRole("link",{name:"Скачать XLSX",exact:true})).toHaveCount(0)
   await expect(page.getByText("Предыдущий расчёт относится к прежним предпосылкам.",{exact:false})).toBeVisible()
   await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
   await expect.poll(async()=>JSON.parse(await editor.inputValue()).candidate.review.status).toBe("pending")
