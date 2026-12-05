@@ -185,6 +185,22 @@ function RevenueContractSummary({ value }: { value: unknown }) {
     optimistic: "Оптимистичный",
   }
   const missing = object(contract.first_missing_link)
+  const missingFieldLabels: Record<string, string> = {
+    protocol_applicability: "Применимость критериев исследования к целевой когорте",
+    eligible_patients: "Численность целевой когорты",
+    access_fraction: "Доля пациентов с доступом к терапии",
+    share_fraction: "Доля охвата среди доступных пациентов",
+    packs_per_treated_patient_year: "Количество упаковок на пациента за период",
+    manufacturer_net_rub_per_pack: "Чистая цена производителя за упаковку",
+  }
+  const missingStageLabels: Record<string, string> = {
+    trial_eligibility: "Проверка критериев исследования",
+    eligible_cohort: "Подтверждение когорты",
+    market_access: "Доступ к терапии",
+    market_share: "Охват лечением",
+    regimen_exposure: "Потребление терапии",
+    manufacturer_price: "Цена производителя",
+  }
   const facts = [
     ["Доступная когорта", actual.eligible_patients],
     ["Доля доступа", actual.access_fraction],
@@ -228,7 +244,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
       </div>
       {Boolean(missing.field) && (
         <div className="notice mt-3">
-          <strong>Первый недостающий элемент: {str(missing.field)} · {str(missing.stage)}</strong>
+          <strong>Первый недостающий элемент: {missingFieldLabels[str(missing.field)] || str(missing.field)} · {missingStageLabels[str(missing.stage)] || str(missing.stage)}</strong>
           <p className="caption my-1">Требуемое доказательство: {str(missing.required_evidence)}</p>
           <p className="caption">Следующее действие: {str(missing.next_action)}</p>
         </div>
