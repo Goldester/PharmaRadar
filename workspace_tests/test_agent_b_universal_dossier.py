@@ -610,6 +610,24 @@ class AgentBUniversalDossierTests(unittest.TestCase):
 
 
 
+    def test_supported_cohort_range_runs_three_scenarios_without_an_actual_point(self):
+        cohort = _cohort()
+        cohort["eligible_estimate"].update(value=None, low=80, high=120)
+        result = build_revenue_contract(cohort, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        scenarios = result["revenue_scenarios"]
+        self.assertEqual([row["inputs"]["eligible_patients"]["value"] for row in scenarios], [80, 100, 120])
+        self.assertTrue(all(row["inputs"]["eligible_patients"]["status"] == "scenario" for row in scenarios))
+        self.assertTrue(all(row["manufacturer_revenue"]["value"] > 0 for row in scenarios))
+
+    def test_cohort_range_without_protocol_match_does_not_fuel_scenarios(self):
+        cohort = _cohort()
+        cohort["eligible_estimate"].update(value=None, low=80, high=120)
+        cohort.pop("protocol_applicability")
+        result = build_revenue_contract(cohort, _funnel(), [_anchor()])
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertTrue(all(row["manufacturer_revenue"]["value"] is None for row in result["revenue_scenarios"]))
+
     def test_protocol_is_not_reported_as_first_missing_without_a_cohort_candidate(self):
         co = _cohort()
         co["eligible_estimate"] = None
