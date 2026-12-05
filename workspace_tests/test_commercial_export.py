@@ -428,10 +428,18 @@ class CommercialExportTest(unittest.TestCase):
         self.assertIn("Чистая цена производителя за упаковку", summary_text)
         self.assertIn("пациентов (Россия)", summary_text)
         self.assertIn("Ориентир · не подтверждённый факт", summary_text)
+        self.assertIn("Коммерческий вывод", summary_text)
+        self.assertIn("Следующее действие", summary_text)
         self.assertTrue(any(
             row[0].startswith("Когорта · численность целевой группы") and "пациентов (Россия)" in row[0]
             for row in summary
         ))
+        for sheet in workbook.worksheets:
+            for row in sheet.iter_rows(values_only=True):
+                for value in row:
+                    if isinstance(value, str):
+                        self.assertFalse(value.lstrip().startswith("{"))
+                        self.assertFalse(value.lstrip().startswith("["))
         funnel = workbook["Воронка"]
         self.assertEqual(funnel["C2"].value, "пациентов (Россия)")
         self.assertEqual(funnel["D2"].value, "Оценка")
