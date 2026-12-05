@@ -106,7 +106,8 @@ def test_protocol_criteria_gaps_remain_partial(tmp_path):
         row, ["dupilumab"], {"records": visible["records"]}, as_of=date(2026, 12, 5)
     )
     assert definition is not None
-    assert scope["protocol_applicability"]["status"] == "partial"
+    assert scope["protocol_applicability"]["status"] == "missing"
+    assert scope["protocol_applicability"]["match_status"] == "partial"
     assert "severity" in scope["protocol_applicability"]["missing_criteria"]
 
 
@@ -132,4 +133,4 @@ def test_cohort_estimate_withholds_chain_until_protocol_criteria_verified(tmp_pa
     assert result["status"] == "protocol_applicability_unverified"
     assert result["eligible_estimate"] is None
     assert result["protocol_unverified_candidate"]["value"] == 800
-    assert result["protocol_applicability"]["status"] == "partial"
+    assert result["protocol_applicability"]["status"] == "missing"

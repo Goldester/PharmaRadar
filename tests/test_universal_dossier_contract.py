@@ -154,7 +154,7 @@ def test_protocol_applicability_is_first_missing_link_and_blocks_candidate_count
     co = cohort()
     co["eligible_estimate"] = candidate
     co["protocol_applicability"] = {
-        "status": "partial", "matched_criteria": ["age", "subtype"],
+        "status": "missing", "match_status": "partial", "matched_criteria": ["age", "subtype"],
         "missing_criteria": ["severity", "treatment_line", "contraindications"],
         "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
         "method": "Conservative protocol criteria comparison.",
