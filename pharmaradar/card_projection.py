@@ -157,7 +157,10 @@ def project(dossier, ranking_context=None):
                 range_rows(group+' · входы / диапазон',key,fact,path+'/inputs/'+key,scope)
             for key,fact in obj(case.get('independent_coefficients')).items(): add(group+' · коэффициенты',key,fact,path+'/independent_coefficients/'+key,scope)
         p=obj(row.get('preliminary_potential')); f=obj(p.get('indication_funnel')); scope=obj(f.get('scope'))
-        valid=(f.get('schema')==SCHEMA and f.get('usable_in_financial_model') is False and scope.get('indication')==indication and scope.get('anchor_nct')==nct)
+        valid=(f.get('schema')==SCHEMA and f.get('usable_in_financial_model') is False
+               and concept(scope.get('indication')) == concept(indication)
+               and bool(scope.get('anchor_nct')) and bool(nct)
+               and str(scope.get('anchor_nct')).strip().upper() == str(nct).strip().upper())
         fp=root+'/preliminary_potential/indication_funnel'
         chain('Фактическая / предварительная воронка',f.get('actual') if valid else {},fp+'/actual',scope if valid else {})
         if valid:
