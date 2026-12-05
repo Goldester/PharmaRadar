@@ -231,11 +231,11 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             if crosswalk_path is not None and Path(crosswalk_path).exists()
             else ([], crosswalk_receipt))
     except (OSError, ValueError, TypeError) as exc:
-        return {"schema": "pharmaradar.commercial.identity_resolution.v1", "query": query,
-                "status": "crosswalk_invalid", "review_status": "pending",
-                "clinical_search_terms": [], "russian_inn_candidate": None,
-                "russian_name_candidates": russian, "grls": grls,
-                "errors": [{"source": "local_russian_inn_crosswalk", "error": str(exc)}]}
+        # A corrupt optional local crosswalk must be visible, but must not stop
+        # independent ChEMBL and clinical-registry search for an arbitrary INN.
+        crosswalk_records = []
+        crosswalk_receipt = {"status": "invalid"}
+        errors.append({"source": "local_russian_inn_crosswalk", "error": str(exc)})
     crosswalks = _crosswalk_matches(query, russian, crosswalk_records)
 
     # A Latin query can still retrieve its Russian registration snapshot through
@@ -269,7 +269,9 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             status = "crosswalk_candidate_source_unavailable"
             terms = [mapping["international_inn"]]
         else:
-            status, terms = "crosswalk_conflict", []
+            status, terms = "crosswalk_conflict", (
+                transliteration_variants(query)[:7] if CYRILLIC.search(query) else []
+            )
             errors.append({"source": "ChEMBL", "query": mapping["chembl_id"],
                            "error": "ChEMBL ID did not confirm the crosswalk's international INN"})
         if not russian:
@@ -328,7 +330,8 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             "clinical_search_terms_basis": (
                 "unverified_transliteration_search_hints"
                 if (CYRILLIC.search(query) and terms and
-                    status in {"russian_name_candidate", "unresolved", "truncated_search_requires_review"})
+                    status in {"russian_name_candidate", "unresolved", "truncated_search_requires_review",
+                               "crosswalk_conflict"})
                 else "unverified_search_hints"
                 if status in {"truncated_search_requires_review", "literal_registry_search_only",
                               "crosswalk_candidate_source_unavailable"}
