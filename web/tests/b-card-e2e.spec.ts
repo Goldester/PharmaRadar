@@ -344,7 +344,7 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   const financeXlsx=page.getByRole("link",{name:"Скачать XLSX"}).last()
   await expect(financeXlsx).toBeVisible()
   const [financeDownload]=await Promise.all([page.waitForEvent("download"),financeXlsx.click()])
-  expect(financeDownload.suggestedFilename()).toMatch(/\\.xlsx$/i)
+  expect(financeDownload.suggestedFilename()).toMatch(/\.xlsx$/i)
   const workbook=info.outputPath("ordinary-finance.xlsx")
   await financeDownload.saveAs(workbook)
   const parity=execFileSync(python,["-c",String.raw`
