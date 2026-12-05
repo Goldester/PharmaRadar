@@ -15,7 +15,7 @@ from pharmaradar import modelpack
 
 MODULES = {
     "pharmaradar": "__main__ api catalog analysis asia_sources card_projection commercial_batch commerce connections demo_profile grls_archive market guidelines network ru_sources therapy library_files credentials ct_delta engine ingest ingest_files inspector jobs labels lineage packages pipeline projection refresh review_approval scoring september setup supplement training transfer",
-    "radar": "asia_catalog_probe authorized_asia guideline_discovery icd_reference jp_guideline_facts cn_guideline_facts oa_guideline_rights ru_access ru_class_directives ru_directive_names ru_directive_scope ru_guideline_discovery ru_guideline_extract ru_pdf_identity ru_registration ru_source_contract source_profile therapy_discovery therapy_map va_guidelines",
+    "radar": "asia_catalog_probe authorized_asia guideline_discovery icd_reference jp_guideline_facts cn_guideline_facts ru_guideline_facts us_guideline_facts oa_guideline_rights ru_access ru_class_directives ru_directive_names ru_directive_scope ru_guideline_discovery ru_guideline_extract ru_pdf_identity ru_registration ru_source_contract source_profile therapy_discovery therapy_map va_guidelines",
     "radar/editions": "locking registry_cards release_history",
     "radar/registries": "pmda_library regulatory_refresh regulatory_refresh_fetch",
     "radar/evidence": "indication_context source_library stop_reasons",

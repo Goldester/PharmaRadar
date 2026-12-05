@@ -19,7 +19,7 @@ from .network import Client, Network, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
 from radar.oa_guideline_rights import checked_article
-from radar import va_guidelines, jp_guideline_facts, cn_guideline_facts
+from radar import va_guidelines, jp_guideline_facts, cn_guideline_facts, ru_guideline_facts, us_guideline_facts
 
 INPUTS = [
     *library.COUNTRY,
@@ -587,7 +587,7 @@ def read_index(store):
 
 def cache_version(store):
     has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
-    return "official-asia-v8:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    return "official-asia-v9:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
 
 
 def population_context(store, net, selected):
@@ -642,10 +642,31 @@ def build(store, request, job):
     personal(store, code, pages)
     # Edition facts are independent of language resolution and network success.
     # Keep them separate from the old reviewed map and never promote to approval.
-    for country, source in (("US", va_guidelines), ("JP", jp_guideline_facts), ("CN", cn_guideline_facts)):
+    for country, source in (
+        ("RU", ru_guideline_facts),
+        ("US", va_guidelines),
+        ("US", us_guideline_facts),
+        ("JP", jp_guideline_facts),
+        ("CN", cn_guideline_facts),
+    ):
         docs, rows = source.checked_facts(s)
         pages[country]["documents"].extend(docs)
         pages[country].setdefault("guideline_evidence", []).extend(rows)
+        if docs:
+            pages[country].setdefault("discovery", {}).setdefault("sources", []).append(
+                dict(
+                    source=getattr(source, "SOURCE_NAME", source.__name__),
+                    status="found" if rows else "found_metadata_only",
+                    checked=len(docs), matched=len(docs), total=len(docs),
+                    query_url=docs[0].get("url"),
+                    reason="Manual source check of document metadata; clinical review/currentness not established",
+                    source_receipt=dict(
+                        checked_on=docs[0].get("checked_on"),
+                        access=docs[0].get("access"),
+                        metadata_only=not bool(rows),
+                    ),
+                )
+            )
     def russian_guidelines():
         from radar.ru_directive_names import NameIndex
         en, ru, sources = load_reference()
