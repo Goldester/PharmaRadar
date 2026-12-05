@@ -115,9 +115,15 @@ def task(store, request, job):
     if kind == "finance":
         from radar.commercial.dossier import build_dossier, build_scenarios, build_route_comparison
 
+        demo_home = getattr(store, "home", None)
+        active_demo_profile = bool(
+            demo_home is not None and (demo_home / ".pharmaradar-demo-profile").is_file()
+        )
+        if request.demo_profile and not active_demo_profile:
+            raise Problem("Демо-подтверждения доступны только в изолированном профиле с маркером .pharmaradar-demo-profile.")
         if request.operation == "demo-package":
-            if not request.demo_profile:
-                raise Problem("Демонстрационный пакет доступен только в демопрофиле.")
+            if not request.demo_profile or not active_demo_profile:
+                raise Problem("Демонстрационный пакет доступен только в изолированном демопрофиле.")
             from radar.commercial.demo_finance import build_demo_package
             return build_demo_package()
 
@@ -130,15 +136,15 @@ def task(store, request, job):
             location = f" (строка {line}, столбец {column})" if line is not None else ""
             raise Problem("JSON не прошёл серверный разбор" + location + ": " + detail) from None
 
-        if isinstance(packet, dict) and packet.get("demo_profile") and not request.demo_profile:
-            raise Problem("Демо-подтверждения недействительны вне демопрофиля. Загрузи рабочий пакет с двумя экспертными проверками.")
-        if request.demo_profile and (not isinstance(packet, dict) or packet.get("demo_profile") is not True):
-            raise Problem("В демопрофиле ожидается пакет с явной меткой demo_profile=true.")
+        if isinstance(packet, dict) and packet.get("demo_profile") is True and not (request.demo_profile and active_demo_profile):
+            raise Problem("Демо-подтверждения недействительны вне изолированного демопрофиля. Загрузи рабочий пакет с двумя экспертными проверками.")
+        if request.demo_profile and (not active_demo_profile or not isinstance(packet, dict) or packet.get("demo_profile") is not True):
+            raise Problem("В демопрофиле ожидается пакет с явной меткой demo_profile=true и активным маркером профиля.")
 
         job.progress("Проверяю подтверждения и финансовые предпосылки")
         try:
             if request.operation == "scenarios":
-                return build_scenarios(packet, allow_demo=request.demo_profile)
+                return build_scenarios(packet, allow_demo=(request.demo_profile and active_demo_profile))
             if request.operation == "route-comparison":
                 return build_route_comparison(packet, allow_demo=request.demo_profile)
             return build_dossier(packet, allow_demo=request.demo_profile)
