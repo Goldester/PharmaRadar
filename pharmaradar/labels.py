@@ -98,10 +98,10 @@ def _aggregate_dailymed_status(targets, receipts, records, inputs):
     statuses = {str(item.get("status") or "") for item in receipts}
     checked = "checked" in statuses
     unavailable = "source_unavailable" in statuses
-    if records:
-        return "found"
     if checked and unavailable:
         return "partial"
+    if records:
+        return "found"
     if checked:
         return "not_found_in_checked_search"
     if unavailable and inputs:

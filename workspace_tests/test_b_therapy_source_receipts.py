@@ -73,6 +73,15 @@ class DailyMedAggregateReceiptTests(unittest.TestCase):
         receipt = self.discover(["osimertinib", "macitentan"], unavailable={"macitentan"})
         self.assertEqual(receipt["status"], "partial")
 
+    def test_mixed_receipts_remain_partial_even_when_one_target_matches(self):
+        status = labels._aggregate_dailymed_status(
+            ["osimertinib", "macitentan"],
+            [{"status": "checked"}, {"status": "source_unavailable"}],
+            [{"indication": "synthetic match"}],
+            [],
+        )
+        self.assertEqual(status, "partial")
+
     def test_all_unavailable_targets_are_source_unavailable(self):
         receipt = self.discover(["osimertinib"], unavailable={"osimertinib"})
         self.assertEqual(receipt["status"], "source_unavailable")
