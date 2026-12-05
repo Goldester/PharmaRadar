@@ -7,7 +7,7 @@ from openpyxl import load_workbook
 
 from radar.commercial.cashflow_engine import calculate
 from radar.commercial.demo_finance import build_demo_package
-from radar.commercial.dossier import build_dossier, build_route_comparison
+from radar.commercial.dossier import candidate_approval_digest, build_dossier, build_route_comparison
 from radar.commercial.xlsx_export import render
 
 
@@ -113,6 +113,26 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertIsNone(company["metrics"]["expected_npv"])
         self.assertIn("cash_flows[missing_development_budget].amount", company["missing_inputs"])
         self.assertIn("discount_rate.izvarino", company["missing_inputs"])
+
+
+    def test_empty_financial_inputs_return_partial_without_inventing_npv(self):
+        package = build_demo_package()
+        case = package["routes"]["development"]["cases"]["base"]
+        case["patient_forecast"]["inputs"]["base_year"] = {"value": None, "status": "missing"}
+        case["patient_forecast"]["inputs"]["horizon_years"] = {"value": None, "status": "missing"}
+        case["integration"] = {
+            "currency": None, "treatment_unit": None, "price_basis": None, "launch_event_id": None,
+        }
+        case["cashflow_model"] = {}
+        case["cashflow_coverage"] = {}
+        case["candidate"]["review"]["approved_input_sha256"] = candidate_approval_digest(case)
+        result = build_dossier(case, allow_demo=True)
+        self.assertEqual(result["status"], "incomplete")
+        self.assertEqual(result["patient_forecast"]["annual_schedule"], [])
+        self.assertIsNone(result["cashflow"]["perspectives"]["izvarino"]["metrics"]["expected_npv"])
+        self.assertIn("patient_forecast.base_year", result["missing_inputs"])
+        self.assertIn("cashflow_model.cash_flows", result["missing_inputs"])
+        self.assertIn("integration.currency", result["missing_inputs"])
 
     def test_zero_is_a_real_numeric_value_not_missing(self):
         model = {
