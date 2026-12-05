@@ -400,7 +400,7 @@ def _official_denominator_observations(records, target, criteria):
     return sorted(rows, key=lambda x: (x["population_id"], x["period"]))
 
 
-def _clinical_filter_assessment(criteria, criteria_source, protocol, denominators):
+def _clinical_filter_assessment(criteria, criteria_source, protocol, denominators, label_filters=()):
     """Expose the filter chain without treating protocol/sample data as prevalence."""
     required = [{
         "filter": str(item), "value": None, "unit": "population_fraction",
@@ -412,6 +412,15 @@ def _clinical_filter_assessment(criteria, criteria_source, protocol, denominator
         "status": "missing_joint_prevalence" if denominators else "missing_denominator_and_filters",
         "applied_filters": [],
         "required_filters": required,
+        "label_filters": [{
+            "filter": item.get("filter"), "description": item.get("description"),
+            "value": None, "unit": "population_fraction",
+            "status": "reference_only_not_quantified",
+            "territory": (item.get("source") or {}).get("territory"),
+            "period": (item.get("source") or {}).get("edition"),
+            "source": item.get("source"), "method": item.get("method"),
+            "assumption": item.get("assumption"),
+        } for item in label_filters],
         "protocol_criteria": {
             "status": protocol.get("status", "not_assessed"),
             "matched_criteria": list(protocol.get("matched_criteria") or []),
@@ -570,8 +579,15 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             "country": target.get("territory"), "date": target.get("period"),
             "method": protocol_candidate.get("formula"),
         }
+    from .market_reference import CLINICAL_FILTERS
+    selected_label_filters = []
+    for entry in CLINICAL_FILTERS.get(concept(indication), []):
+        aliases = {key(x) for x in entry.get("inn_aliases", [])}
+        if aliases.intersection({key(x) for x in target_names}):
+            selected_label_filters.extend(entry.get("filters") or [])
     filter_assessment = _clinical_filter_assessment(criteria,
-        definition.get("source") if definition else None, protocol_applicability, all_denominators)
+        definition.get("source") if definition else None, protocol_applicability,
+        all_denominators, selected_label_filters)
     latest_denominator_by_group = {}
     for denominator in official_denominators:
         key_id = denominator["population_id"].rsplit(":", 1)[0]
