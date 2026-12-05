@@ -179,6 +179,23 @@ class CommercialExportTest(unittest.TestCase):
         self.assertTrue(any(isinstance(row[1], str) and row[1] == "https://example.org/cohort" for row in sources))
 
 
+
+    def test_xlsx_reads_revenue_contract_from_label_dossier_container(self):
+        result = preliminary_with_revenue_contract()
+        dossier = result["indication_dossiers"].pop()
+        revenue_contract = dossier.pop("preliminary_potential")["revenue_contract"]
+        dossier["commercial_contract"]["funnel"]["revenue_contract"] = revenue_contract
+        result["label_indication_dossiers"] = {"dossiers": [dossier]}
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        self.assertTrue(any(isinstance(row[0], str) and row[0] == "Коммерческий вывод · synthetic condition"
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0] == "Когорта · численность eligible · synthetic condition"
+                            and row[1] == 120 for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV")
+                            and row[1] == 300000 for row in summary))
+        self.assertEqual(len(workbook["Итог"]._charts), 1)
+
     def test_empty_revenue_contract_scenarios_remain_blank_without_chart_or_zero(self):
         result = preliminary_with_revenue_contract()
         for scenario in result["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["revenue_scenarios"]:
