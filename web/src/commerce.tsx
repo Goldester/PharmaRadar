@@ -477,6 +477,30 @@ function FinanceCase({ r }: { r: Obj }) {
     </>
   )
 }
+function routeFeasibilityStatus(item: Obj) {
+  const statuses = Object.values(object(item.scenarios)).map((raw) => str(object(object(raw).feasibility).status, "unknown"))
+  if (statuses.includes("blocked")) return "Заблокирован"
+  if (statuses.includes("needs_evidence")) return "Нужны данные"
+  if (statuses.length && statuses.every((status) => status === "reviewed_positive")) return "Проверен"
+  return str(item.status)
+}
+function routeEvidenceSource(field: string) {
+  if (field === "clinical_benefit") return "Клинические результаты, протокол и оценка клинической пользы для выбранного показания."
+  if (field === "freedom_to_operate") return "Патентный поиск и письменное заключение юристов по FTO."
+  if (field === "development_budget" || field === "development_capability") return "Утверждённый бюджет разработки, план ресурсов и технические компетенции."
+  if (field === "territorial_rights" || field === "license_terms" || field === "acquisition_terms") return "Term sheet, договор, подтверждение цепочки прав и территориального объёма."
+  if (field === "manufacturing_rights" || field === "site_qualification") return "Документы на производственные права, GMP-аудит и квалификация площадки."
+  if (field === "transfer_requirements" || field === "contract_terms") return "План технологического трансфера, проект CMO-договора и коммерческое предложение."
+  return "Первичный документ с датой, методом проверки и локатором."
+}
+function routeEvidenceWhy(field: string) {
+  if (field === "clinical_benefit") return "Без подтверждённой клинической пользы инвестиционное сравнение преждевременно."
+  if (field === "freedom_to_operate" || field.includes("rights") || field.includes("terms"))
+    return "Пробел в правах может исключить маршрут или изменить стоимость и сроки сделки."
+  if (field.includes("budget") || field.includes("capability") || field.includes("site") || field.includes("transfer"))
+    return "Пробел влияет на реализуемость, сроки, CAPEX и потребность в финансировании."
+  return "Параметр определяет допустимость маршрута и может изменить ранжирование."
+}
 function FinanceReport({ r }: { r: Obj }) {
   const schema = str(r.schema, "")
   if (schema === "pharmaradar.commercial.scenarios.v1") {
@@ -534,7 +558,7 @@ function FinanceReport({ r }: { r: Obj }) {
               const item = object(routes[route])
               const scenarios = object(item.scenarios)
               return <tr key={route}>
-                <td>{routeNames[route]}</td><td>{str(item.status)}</td>
+                <td>{routeNames[route]}</td><td>{routeFeasibilityStatus(item)}</td>
                 {scenarioNames.flatMap((name) => {
                   const perspectives = object(object(scenarios[name]).perspectives)
                   return [
@@ -554,6 +578,33 @@ function FinanceReport({ r }: { r: Obj }) {
           </tbody>
         </table></div>
         <p className="caption mt-2">Отказ показывается как отдельная база, только если явно подтверждено отсутствие дополнительных обязательств. Нулевая база не предполагается автоматически.</p>
+        {Object.entries(routes).some(([_, raw]) => Object.values(object(object(raw).scenarios)).some((scenario) => {
+          const feasibility = object(object(scenario).feasibility)
+          return array(feasibility.missing_evidence).length > 0 || array(feasibility.blocking_evidence).length > 0
+        })) && (
+          <section className="line mt-4">
+            <h3>Пробелы по правам и реализуемости маршрутов</h3>
+            <div className="scrollTable">
+              <table>
+                <thead><tr><th>Маршрут / сценарий</th><th>Параметр</th><th>Почему влияет</th><th>Откуда получить</th><th>Какое решение меняет</th></tr></thead>
+                <tbody>
+                  {Object.entries(routes).flatMap(([route, raw]) => Object.entries(object(object(raw).scenarios)).flatMap(([scenario, value]) => {
+                    const feasibility = object(object(value).feasibility)
+                    return [...array(feasibility.missing_evidence), ...array(feasibility.blocking_evidence)].map((field) => (
+                      <tr key={route + scenario + String(field)}>
+                        <td>{(routeNames[route] || route) + " · " + scenario}</td>
+                        <td>{String(field)}</td>
+                        <td>{routeEvidenceWhy(String(field))}</td>
+                        <td>{routeEvidenceSource(String(field))}</td>
+                        <td>Маршрут может быть исключён из ранжирования или потребовать пересмотра договора, бюджета и срока запуска.</td>
+                      </tr>
+                    ))
+                  }))}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
         <Evidence label="Проверка прав и реализуемости по каждому маршруту и сценарию" value={routeChecks} />
         <Evidence label="Сопоставимость и ранжирование отдельно по владельцам" value={r.rankings} />
         <Evidence label="Следующее действие и условие пересмотра" value={r.decision} />
