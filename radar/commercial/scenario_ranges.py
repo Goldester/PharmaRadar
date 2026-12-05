@@ -414,7 +414,8 @@ def _missing(field, reason):
         "unit": FIELD_UNITS[field], "status": "missing",
         "provenance_tier": "missing", "source": None, "source_date": None,
         "method": None, "assumption": None, "confidence": None,
-        "original_status": None, "missing_reason": reason,
+        "original_status": None, "source_statuses": [], "source_methods": [],
+        "source_assumptions": [], "source_scopes": [], "missing_reason": reason,
         "usable_in_financial_model": False,
     }
 
@@ -462,7 +463,8 @@ def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stre
             source_records = [item[0] for item in valid]
             method = "Comparable analogue range; source observations remain reference-only and are not promoted to target facts."
             assumption = "Transfer only as a low-confidence scenario for the explicitly marked comparable scope."
-            original_status = "reference_only"
+            statuses = [item[0].get("status") for item in valid]
+            original_status = statuses[0] if len(statuses) == 1 else statuses
             confidence = "low"
         elif tier == "benchmark":
             lows = [item[1][0] for item in valid]
@@ -472,7 +474,8 @@ def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stre
             source_records = [item[0] for item in valid]
             method = "Wide sourced industry/reference interval; not a target-specific observation."
             assumption = "Broad benchmark transferred only as a low-confidence scenario pending expert review."
-            original_status = "benchmark"
+            statuses = [item[0].get("status") for item in valid]
+            original_status = statuses[0] if len(statuses) == 1 else statuses
             confidence = "low"
         else:
             record, bounds = valid[0]
@@ -490,6 +493,10 @@ def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stre
             "source_date": _source_dates(source_records),
             "method": method, "assumption": assumption,
             "confidence": confidence, "original_status": original_status,
+            "source_statuses": [item.get("status") for item in source_records],
+            "source_methods": [item.get("method") for item in source_records],
+            "source_assumptions": [item.get("assumption") for item in source_records],
+            "source_scopes": [deepcopy(item.get("scope") or {}) for item in source_records],
             "missing_reason": None, "usable_in_financial_model": False,
         }
     return _missing(field, "No compatible direct source, comparable analogue, sourced broad benchmark or explicit stress-only range.")
