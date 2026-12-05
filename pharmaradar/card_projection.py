@@ -298,11 +298,30 @@ def project(dossier, ranking_context=None):
                 for j,obs in enumerate(arr(cohort.get(key))):
                     obs=obj(obs)
                     safe=obs.get('usable_in_financial_model') is False
+                    raw_status=obs.get('status')
+                    status=('missing' if obs.get('value') is None or raw_status=='missing_in_source'
+                            else 'benchmark' if raw_status=='benchmark'
+                            else raw_status if raw_status in ('verified','estimate','scenario','missing','reference_only')
+                            else 'reference_only' if raw_status is None else 'needs_review') if safe else 'needs_review'
                     add(title,obs.get('metric') or 'Наблюдение '+str(j+1),
                         {'value':obs.get('value') if safe else None,'unit':obs.get('unit'),
-                         'status':('missing_in_source' if obs.get('value') is None else 'reference_only') if safe else 'needs_review',
+                         'status':status,
                          'reason':'Справочная популяция, не подходящая когорта для расчёта.'},
                         fp+'/cohort_estimate/'+key+'/'+str(j),obs)
+            stats_index=obj(obj(cohort.get('source_coverage')).get('official_statistics_index'))
+            for j,search in enumerate(arr(stats_index.get('live_searches'))):
+                search=obj(search)
+                network_status=search.get('network_status') or 'unknown'
+                add('Официальная статистика · проверка источника','Результат поиска',
+                    {'value':search.get('status'),'status':'benchmark' if search.get('status')=='found'
+                     else 'missing' if search.get('status') in ('source_unavailable','no_matching_source')
+                     else 'needs_review','reason':search.get('reason') or network_status},
+                    fp+'/cohort_estimate/source_coverage/official_statistics_index/live_searches/'+str(j),search)
+                add('Официальная статистика · проверка источника','Сетевой статус',
+                    {'value':network_status,'status':'benchmark' if network_status in ('downloaded','cache','stale')
+                     else 'missing' if network_status in ('error','not_queried')
+                     else 'needs_review','reason':'Сетевой статус поставщика; не подтверждение клинической пригодности.'},
+                    fp+'/cohort_estimate/source_coverage/official_statistics_index/live_searches/'+str(j)+'/network_status',search)
         research=obj(row.get('cohort_discovery'))
         if research:
             add('Поиск публикаций','Статус',{'value':research.get('status'),'status':'context_only','reason':research.get('gap_reason')},root+'/cohort_discovery/status',research.get('coverage_summary'))
