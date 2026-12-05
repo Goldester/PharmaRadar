@@ -78,6 +78,10 @@ BROAD_BENCHMARK_FIELDS = {
 ROUTE_COST_FIELDS = tuple(
     field for field in FIELD_UNITS if "." in field
 )
+REVERSE_SCENARIO_FIELDS = {
+    "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost",
+    *ROUTE_COST_FIELDS,
+}
 
 ROUTE_REQUIREMENTS = {
     "development": (
@@ -410,7 +414,10 @@ def _scenario_input(range_record, field, scenario):
     result.pop("low", None)
     result.pop("base", None)
     result.pop("high", None)
-    value = range_record.get({"pessimistic": "low", "base": "base", "optimistic": "high"}[scenario])
+    coordinates = ({"pessimistic": "high", "base": "base", "optimistic": "low"}
+                   if field in REVERSE_SCENARIO_FIELDS else
+                   {"pessimistic": "low", "base": "base", "optimistic": "high"})
+    value = range_record.get(coordinates[scenario])
     result.update(
         value=value,
         unit=FIELD_UNITS[field],
