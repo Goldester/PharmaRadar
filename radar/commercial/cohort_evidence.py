@@ -290,7 +290,7 @@ def assess_protocol_applicability(trial, definition, indication):
 
     if not definition:
         missing = list(CRITERIA)
-        return {"status": "partial", "matched_criteria": [], "required_criteria": list(CRITERIA),
+        return {"status": "missing", "match_status": "partial", "matched_criteria": [], "required_criteria": list(CRITERIA),
                 "not_applicable_criteria": [], "missing_criteria": missing,
                 "mismatches": [], "source": source, "method": method,
                 "reason": "No unique source-defined target cohort criteria are available."}
@@ -390,15 +390,16 @@ def assess_protocol_applicability(trial, definition, indication):
     # Keep deterministic field order and avoid duplicates.
     missing = [field for field in CRITERIA if field in set(missing)]
     matched = [field for field in CRITERIA if field in set(matched)]
-    status = "mismatch" if mismatches else "verified" if not missing and len(matched) == len(required) else "partial"
+    match_status = "mismatch" if mismatches else "verified" if not missing and len(matched) == len(required) else "partial"
+    evidence_status = "verified" if match_status == "verified" else "missing"
     reason = (
         "All source-required target criteria are matched; explicitly non-applicable criteria were excluded."
-        if status == "verified" else
+        if match_status == "verified" else
         "The trial conflicts with the source-defined target cohort."
-        if status == "mismatch" else
+        if match_status == "mismatch" else
         "Trial criteria are only partially mapped; do not promote the candidate count to eligible patients."
     )
-    return {"status": status, "matched_criteria": matched,
+    return {"status": evidence_status, "match_status": match_status, "matched_criteria": matched,
             "required_criteria": required, "not_applicable_criteria": not_applicable,
             "missing_criteria": missing, "mismatches": mismatches,
             "source": source, "method": method, "reason": reason}
