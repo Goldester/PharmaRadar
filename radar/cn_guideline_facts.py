@@ -10,7 +10,7 @@ CHECKED_ON = '2026-12-05'
 def _doc(*, ident, title, edition, url, organization, scope,
          publication_date=None, source_date=None, document_type='clinical_practice_guideline',
          rights_status='metadata_and_abstract_only', match_scope='exact_disease_family',
-         license_url=None):
+         license_url=None, doi=None, pmid=None):
     doc = dict(
         id=ident, country='CN', organization=organization, title=title,
         edition=edition, publication_date=publication_date, source_date=source_date,
@@ -22,10 +22,35 @@ def _doc(*, ident, title, edition, url, organization, scope,
     )
     if license_url:
         doc['license_url'] = license_url
+    if doi:
+        doc['doi'] = doi
+    if pmid:
+        doc['pmid'] = pmid
     return doc
 
 
 CATALOGUE_DOCS = {
+    'G40': [
+        _doc(
+            ident='CN:EXPERT_CONSENSUS:FOCAL_EPILEPSY:2025',
+            organization='Chinese expert panel (24-member Delphi panel)',
+            title='Sodium channel blockers for the treatment of focal epilepsy: A Chinese expert consensus',
+            edition='2025',
+            publication_date='2025-04',
+            source_date='2025-03-12',
+            url='https://pubmed.ncbi.nlm.nih.gov/40121855/',
+            doi='10.1016/j.seizure.2025.02.016',
+            pmid='40121855',
+            document_type='expert_consensus',
+            rights_status='publisher_license_not_verified_metadata_only',
+            match_scope='related_subtype_not_all_epilepsy',
+            scope=('Chinese expert consensus developed through a three-round modified Delphi process with 24 experts; '
+                   'nine statements concern sodium-channel blockers for focal epilepsy. The abstract names '
+                   'oxcarbazepine, lamotrigine, lacosamide, eslicarbazepine, topiramate, zonisamide and cenobamate. '
+                   'This is not a national NHC guideline and applies to focal epilepsy only, not every G40 subtype. '
+                   'Full text and article-level reuse license were not verified; metadata only, no regimen extracted.'),
+        ),
+    ],
     'K50': [
         _doc(
             ident='CN:CMA:CROHN:2023:2024',
