@@ -437,7 +437,9 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     funnel = funnel if isinstance(funnel, dict) else {}
     scope = cohort.get("scope") or {}
     protocol_applicability = cohort.get("protocol_applicability") or scope.get("protocol_applicability") or {}
-    if not protocol_applicability and scope.get("anchor_nct"):
+    raw_cohort_candidate = cohort.get("eligible_estimate") or cohort.get("eligible_patients")
+    has_cohort_candidate = isinstance(raw_cohort_candidate, dict) and raw_cohort_candidate.get("value") is not None
+    if not protocol_applicability and (scope.get("anchor_nct") or has_cohort_candidate):
         protocol_applicability = {
             "status": "missing", "match_status": "partial",
             "unit": "protocol_criteria_match", "country": scope.get("territory") or "RU",
