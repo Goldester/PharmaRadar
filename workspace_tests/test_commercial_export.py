@@ -173,6 +173,28 @@ class CommercialExportTest(unittest.TestCase):
         self.assertEqual(book["Итог"].cell(revenue_header + 1, 5).data_type, "n")
 
 
+    def test_summary_revenue_table_columns_are_fitted_and_filter_targets_header(self):
+        workbook = load_workbook(BytesIO(render(preliminary_with_revenue_contract())), data_only=False)
+        summary = workbook["Итог"]
+        header_row = next(
+            row for row in range(1, summary.max_row + 1)
+            if summary.cell(row, 1).value == "Показание"
+            and summary.cell(row, 5).value == "Выручка"
+        )
+        self.assertEqual(summary.auto_filter.ref, f"A{header_row}:K{summary.max_row}")
+        for column, header in (("C", "Группа / режим"), ("H", "Метод / допущение"),
+                               ("J", "Причина пропуска")):
+            self.assertGreaterEqual(
+                summary.column_dimensions[column].width,
+                len(header) + 2,
+                msg=f"Итог!{column}:{column} must be sized for the appended revenue table",
+            )
+        revenue_rows = list(summary.iter_rows(
+            min_row=header_row + 1, max_row=summary.max_row, min_col=1, max_col=11, values_only=True
+        ))
+        self.assertEqual([row[4] for row in revenue_rows], [100000, 200000, 300000])
+        self.assertEqual([row[6] for row in revenue_rows], ["Сценарное допущение"] * 3)
+
     def test_xlsx_reads_universal_revenue_contract_not_only_legacy_reference_groups(self):
         result = preliminary_with_revenue_contract()
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
