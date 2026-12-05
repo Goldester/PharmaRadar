@@ -250,7 +250,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                               "reason": type(exc).__name__, "source": None}
             codes = []
             for code in resolution.get("codes") or []:
-                if isinstance(code, str) and re.fullmatch(r"[A-Z][0-9]{2}(?:\\.[A-Z0-9]{1,4})?", code.upper()):
+                if isinstance(code, str) and re.fullmatch(r"[A-Z][0-9]{2}(?:\.[A-Z0-9]{1,4})?", code.upper()):
                     if code.upper() not in codes:
                         codes.append(code.upper())
             row["indication_code_resolution"] = {**resolution, "codes": codes}
