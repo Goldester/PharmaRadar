@@ -74,7 +74,8 @@ def timing(row, docs, rows):
         "status": "already_recommended_in_edition",
         "exact_date": None, "precision": None,
         "edition": edition, "edition_date": edition,
-        "edition_status": "verified" if edition else "missing",
+        "edition_status": ("verified" if edition and (doc.get("source_url") or doc.get("url"))
+                          else "benchmark" if edition else "missing"),
         "edition_precision": _edition_precision(edition),
         "edition_unit": "calendar_date", "edition_country": doc.get("country"),
         "edition_source": {"doc_id": doc.get("id"), "url": doc.get("source_url") or doc.get("url")},
