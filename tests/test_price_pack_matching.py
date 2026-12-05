@@ -45,7 +45,7 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
                          ("tablet", "10", "мг", 30, "tablet"))
         blister_pack = pack("таблетки, покрытые пленочной оболочкой, 5 мг, 15.0 шт. — блистеры (4) — пачки картонные")
         self.assertEqual(blister_pack["units_per_pack"], 60)
-        capsule = pack("Капсулы, 50 мг, 30 шт. — блистеры (2) — пачки картонные")
+        capsule = pack("Капсулы, 50 мг, 30.0 шт. — блистеры (2) — пачки картонные")
         self.assertEqual((capsule["form"], capsule["strength"], capsule["strength_unit"],
                           capsule["units_per_pack"], capsule["unit"]),
                          ("capsule", "50", "мг", 60, "capsule"))
@@ -63,15 +63,19 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         exact = self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные", "REG-1")
         mismatch = self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные", "REG-2")
         unparsed = self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг", "REG-3")
+        inactive = self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные", "REG-5", active=False)
         report = self.report([
             {"price": exact, "grls_match": self.grls(), "match_basis": "exact registration"},
             {"price": mismatch, "grls_match": self.grls("таблетки, покрытые пленочной оболочкой, 5 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные"), "match_basis": "exact registration"},
             {"price": unparsed, "grls_match": self.grls(), "match_basis": "exact registration"},
+            {"price": inactive, "grls_match": self.grls(), "match_basis": "exact registration"},
         ], without=[self.price_row("Капсулы, 50 мг, 30 шт.", "REG-4")])
         _annotate_price_pack_matches(report)
-        self.assertEqual(len(report["price_rows_matched_to_grls_all"]), 3)
+        self.assertEqual(len(report["price_rows_matched_to_grls_all"]), 4)
         self.assertEqual(len(report["price_rows_matched_to_grls"]), 1)
         self.assertEqual(len(report["price_rows_needing_pack_review"]), 2)
+        self.assertEqual(len(report["price_rows_inactive"]), 1)
+        self.assertEqual(report["price_rows_inactive"][0]["pack_match_status"], "inactive_price_row")
         self.assertEqual(report["price_rows_matched_to_grls"][0]["pack_match_status"],
                          "exact_registration_pack_parsed")
         self.assertEqual(report["price_rows_needing_pack_review"][0]["pack_match_status"],

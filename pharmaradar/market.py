@@ -107,15 +107,15 @@ def pack(text):
         if count_match:
             count = int(count_match.group(1))
         else:
-            count_match = re.search(r"(\d+)\s*шт\.?", p)
+            count_match = re.search(r"(\d+(?:\.0+)?)\s*шт\.?", p)
             if count_match:
-                count = int(count_match.group(1))
+                count = int(Decimal(count_match.group(1)))
             else:
                 count_match = re.search(r"(?:№|#)\s*(\d+)", p)
                 count = int(count_match.group(1)) if count_match else None
     if not count or count <= 0:
         return None
-    if unit in ("tablet", "capsule") and re.search(r"\d+\s*шт", p):
+    if unit in ("tablet", "capsule") and re.search(r"\d+(?:\.0+)?\s*шт", p):
         blisters = re.search(r"(?:блистер\w*\s*\((\d+)\)|(\d+)\s*блистер\w*)", p)
         if blisters:
             count *= int(blisters.group(1) or blisters.group(2))
@@ -311,6 +311,7 @@ def _annotate_price_pack_matches(result):
     all_matches = list(result.get("price_rows_matched_to_grls") or [])
     exact = []
     review = []
+    inactive = []
     options = []
     grls_pack_fields_available = False
     for hit in all_matches:
@@ -324,7 +325,11 @@ def _annotate_price_pack_matches(result):
         grls_packs = [pack(value) for value in grls_pack_values]
         grls_packs = [value for value in grls_packs if _pack_complete(value)]
         grls_pack_fields_available = grls_pack_fields_available or bool(grls_pack_values)
-        if not _pack_complete(parsed):
+        if not price.get("active_marker"):
+            status = "inactive_price_row"
+            basis = "Exact INN, registration and parsed package candidate, but the price row is not marked active."
+            reason = "The registered price row is inactive; it is excluded from automatic price anchors."
+        elif not _pack_complete(parsed):
             status = "needs_manual_review"
             basis = "Exact INN and GRLS registration candidate; the price-registry presentation did not yield all required package fields."
             reason = "Form, strength or unit count is missing/ambiguous in the registered presentation. Import the original price-registry HTML and review the row."
@@ -377,6 +382,8 @@ def _annotate_price_pack_matches(result):
         ))
         if status in ("exact_registration_pack_parsed", "exact_cross_source_pack_match"):
             exact.append(hit)
+        elif status == "inactive_price_row":
+            inactive.append(hit)
         else:
             review.append(hit)
 
@@ -404,6 +411,8 @@ def _annotate_price_pack_matches(result):
         summary_status = "multiple_exact_pack_options"
     elif review:
         summary_status = "needs_manual_review"
+    elif inactive:
+        summary_status = "inactive_price_candidates_only"
     elif source_status in ("source_unavailable", "source_error", "error", "personal_only", "ru_inn_required", "partial_or_unknown_total"):
         summary_status = "source_unavailable_or_import_required"
     else:
@@ -411,10 +420,12 @@ def _annotate_price_pack_matches(result):
     result["price_rows_matched_to_grls_all"] = all_matches
     result["price_rows_matched_to_grls"] = exact
     result["price_rows_needing_pack_review"] = review
+    result["price_rows_inactive"] = inactive
     result["price_pack_match_summary"] = dict(
         status=summary_status, source_status=source_status,
         exact_registration_candidates=len(all_matches), exact_pack_matches=len(exact),
-        needs_manual_review=len(review), without_grls_match=len(without_grls),
+        needs_manual_review=len(review), inactive_price_rows=len(inactive),
+        without_grls_match=len(without_grls),
         grls_pack_fields_available=grls_pack_fields_available,
         options=options,
         manual_import_path="Sources → Import → prices (official Ministry price-registry HTML)",
@@ -424,6 +435,7 @@ def _annotate_price_pack_matches(result):
                 or ("Multiple package options retained; no row is selected arbitrarily." if len(exact) > 1
                     else "One exact registration-linked package was parsed; price remains a registered ceiling benchmark, not net price." if len(exact) == 1
                     else "Registration candidates require manual review because form, strength or unit count is incomplete." if review
+                    else "Only inactive price rows match the registration; no automatic price anchor is available." if inactive
                     else "No exact active GRLS registration match was found in the returned price rows.")),
     )
     summary = result.setdefault("summary", {})
@@ -431,6 +443,7 @@ def _annotate_price_pack_matches(result):
         price_rows_exact_registration=len(all_matches),
         price_rows_exact_pack_matches=len(exact),
         price_rows_needing_pack_review=len(review),
+        price_rows_inactive=len(inactive),
         price_rows_without_grls_match=len(without_grls),
     )
     return result

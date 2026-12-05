@@ -334,7 +334,9 @@ def render_competitors(report):
         pack_label = (", ".join(str(parsed.get(k)) for k in ("form", "strength", "strength_unit")
                                 if parsed.get(k)) +
                       (f"; {parsed.get('units_per_pack')} {parsed.get('unit')}"
-                       if parsed.get("units_per_pack") and parsed.get("unit") else ""))
+                       if parsed.get("units_per_pack") and parsed.get("unit") else "") +
+                      (f"; {parsed.get('volume_ml')} мл" if parsed.get("volume_ml") else "") +
+                      (f"; {parsed.get('doses_per_pack')} доз" if parsed.get("doses_per_pack") else ""))
         status = item.get("pack_match_status") or "no_grls_registration_match"
         reason = item.get("pack_match_reason") or item.get("match_basis") or "Не сопоставлено с действующей регистрацией ГРЛС."
         out.append(f"<tr><td>{escape(str(row.get('registry_id')))}</td><td>{escape(str(row.get('registration')))}</td><td>{escape(str(row.get('presentation')))}</td><td>{escape(str(row.get('ceiling_rub_ex_vat')))}</td><td>{escape(str(row.get('active_marker')))}</td><td>{escape(str(item.get('match_basis') or '—'))}</td><td>{escape(str(status))}</td><td>{escape(pack_label or 'не разобрана')}</td><td>{escape(str(row.get('registry_url') or '—'))}</td><td>{escape(str(reason))}</td></tr>")
