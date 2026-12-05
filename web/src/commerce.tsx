@@ -155,12 +155,35 @@ function revenueFact(raw: unknown) {
   const unit = str(fact.unit, "")
   return (typeof fact.value === "number" ? number(fact.value) : str(fact.value)) + (unit ? " " + unit : "")
 }
+function revenueStatus(raw: unknown) {
+  const key = str(raw)
+  const labels: Record<string, string> = {
+    verified: "Подтверждено",
+    observed: "Наблюдаемое значение",
+    estimate: "Расчётная оценка",
+    derived: "Расчётное значение",
+    scenario: "Сценарное допущение",
+    benchmark: "Ориентир, не фактическая цена",
+    missing: "Нет данных",
+    partial: "Частичные данные",
+    complete: "Полные данные",
+    blocked: "Заблокировано",
+    benchmark_only: "Только ориентир",
+    needs_evidence: "Нужны доказательства",
+  }
+  return labels[key] || key || "н/д"
+}
 function RevenueContractSummary({ value }: { value: unknown }) {
   const contract = object(value)
   if (!Object.keys(contract).length) return null
   const actual = object(contract.actual_estimate)
   const benchmark = object(object(contract.benchmarks).registered_ceiling)
   const scenarios = array(contract.revenue_scenarios).map(object)
+  const scenarioLabels: Record<string, string> = {
+    pessimistic: "Пессимистичный",
+    base: "Базовый",
+    optimistic: "Оптимистичный",
+  }
   const missing = object(contract.first_missing_link)
   const facts = [
     ["Доступная когорта", actual.eligible_patients],
@@ -177,17 +200,17 @@ function RevenueContractSummary({ value }: { value: unknown }) {
         Подтверждённые входы и расчётные оценки, зарегистрированный ценовой benchmark и сценарии показаны раздельно.
         Период указан в контракте; оценка не является прогнозом запуска или денежным потоком финансового маршрута.
       </p>
-      <p className="caption">Статус: {str(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
+      <p className="caption">Статус: {revenueStatus(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
       <div className="scrollTable">
         <table>
           <thead><tr><th>Подтверждённый вход / оценка</th><th>Значение</th><th>Статус</th></tr></thead>
           <tbody>{facts.map(([label, raw]) => {
             const fact = object(raw)
-            return <tr key={label}><td>{label}</td><td>{revenueFact(raw)}</td><td>{str(fact.status)}</td></tr>
+            return <tr key={label}><td>{label}</td><td>{revenueFact(raw)}</td><td>{revenueStatus(fact.status)}</td></tr>
           })}</tbody>
         </table>
       </div>
-      <p className="caption mt-2">Benchmark · зарегистрированный ceiling: {revenueFact(benchmark)} · {str(benchmark.status)}</p>
+      <p className="caption mt-2">Benchmark · зарегистрированный ceiling: {revenueFact(benchmark)} · {revenueStatus(benchmark.status)}</p>
       <h4 className="mt-3">Сценарии выручки за период · не NPV</h4>
       <div className="scrollTable">
         <table>
@@ -195,9 +218,9 @@ function RevenueContractSummary({ value }: { value: unknown }) {
           <tbody>{scenarios.map((scenario, i) => {
             const revenue = object(scenario.manufacturer_revenue)
             return <tr key={str(scenario.scenario_id, String(i))}>
-              <td>{str(scenario.scenario_id)}</td>
+              <td>{scenarioLabels[str(scenario.scenario_id)] || str(scenario.scenario_id)}</td>
               <td>{revenueFact(revenue)}</td>
-              <td>{str(revenue.status || scenario.status)}</td>
+              <td>{revenueStatus(revenue.status || scenario.status)}</td>
               <td>{array(scenario.blocked_by).map(String).join(", ") || str(scenario.first_blocked_stage, "—")}</td>
             </tr>
           })}</tbody>
