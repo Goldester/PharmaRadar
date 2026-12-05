@@ -71,6 +71,28 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(item["confidence"], "high")
         self.assertEqual(item["source_date"], "2026-12-05")
 
+    def test_direct_evidence_has_priority_over_analogue_and_benchmark(self):
+        direct = _fact(
+            0.41, "fraction_of_eligible", status="verified",
+            assumption="Exact target RU access observation.",
+        )
+        analogue = _fact(
+            0.69, "fraction_of_eligible", status="reference_only",
+            scope_match="same_indication",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension"},
+        )
+        benchmark = _fact(
+            None, "fraction_of_eligible", status="benchmark", scope_match="broad",
+            low=0.1, high=0.9,
+        )
+        result = build_scenario_ranges(
+            SCOPE, {"access_fraction": direct},
+            analog_inputs={"access_fraction": [analogue]},
+            benchmark_inputs={"access_fraction": [benchmark]},
+        )
+        self.assertEqual(result["input_ranges"]["access_fraction"]["provenance_tier"], "direct")
+        self.assertEqual(result["input_ranges"]["access_fraction"]["base"], 0.41)
+
     def test_comparable_analogue_is_used_only_after_direct_is_missing(self):
         analogue = _fact(
             0.699, "fraction_of_eligible", status="reference_only",
@@ -164,7 +186,7 @@ class ScenarioRangeTests(unittest.TestCase):
             {"eligible_patients": _fact(1500, "patients_RU", status="verified")},
         )
         self.assertEqual(result["input_ranges"]["eligible_patients"]["status"], "missing")
-        self.assertIn("protocol", result["input_ranges"]["eligible_patients"]["missing_reason"])
+        self.assertIn("protocol", result["input_ranges"]["eligible_patients"]["missing_reason"].casefold())
 
     def test_trial_follow_up_is_not_accepted_as_treatment_duration(self):
         duration = _fact(
@@ -239,7 +261,7 @@ class ScenarioRangeTests(unittest.TestCase):
             "protocol_applicability": {"status": "partial", "missing_criteria": ["adult severity denominator"]},
         }
         all_age_prevalence = _fact(
-            384.7, "patients_RU", status="estimate",
+            384.7, "cases_per_100000_population", status="estimate",
             method="Recorded all-age AD cases per 100000 population in 2022.",
             source={"url": "https://base.garant.ru/410443713/"},
             source_date="2024-06-27",
