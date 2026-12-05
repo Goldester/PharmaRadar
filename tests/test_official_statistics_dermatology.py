@@ -41,10 +41,16 @@ class DermatologyStatisticsTest(unittest.TestCase):
         self.assertFalse(row["usable_as_eligible_population"])
 
     def test_child_incidence_count_and_rate_are_distinct_and_dated(self):
-        rows = [x for x in records() if x["population"] == "Дети 0–14 лет"]
+        rows = [x for x in records()
+                if x["population"] == "Дети 0–14 лет" and x["metric"] == "first_diagnosis"]
         self.assertEqual(len(rows), 4)
         counts = {x["year"]: x["value"] for x in rows if x["unit"] == "persons"}
         rates = {x["year"]: x["value"] for x in rows if x["unit"] == "per_100000_population"}
+        prevalence, = [x for x in records()
+                       if x["population"] == "Дети 0–14 лет" and x["metric"] == "registered_total"]
+        self.assertEqual(prevalence["value"], 1464.9)
+        self.assertEqual(prevalence["year"], 2024)
+        self.assertEqual(prevalence["source"]["source_kind"], "secondary_guideline_transcription")
         self.assertEqual(counts, {2023: 169659, 2024: 159860})
         self.assertEqual(rates, {2023: 669.7, 2024: 636.3})
         self.assertTrue(all(x["metric"] == "first_diagnosis" for x in rows))
