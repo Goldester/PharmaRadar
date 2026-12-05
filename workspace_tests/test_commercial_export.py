@@ -180,6 +180,27 @@ class CommercialExportTest(unittest.TestCase):
 
 
 
+
+    def test_xlsx_handles_empty_and_partial_dossier_contracts_without_fabricated_values(self):
+        result = preliminary()
+        result["indication_dossiers"][0]["preliminary_potential"] = {
+            "revenue_contract": {
+                "scope": None,
+                "actual_estimate": None,
+                "benchmarks": None,
+                "revenue_scenarios": None,
+                "first_missing_link": None,
+                "usable_in_financial_model": False,
+            }
+        }
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        self.assertTrue(any(isinstance(row[0], str) and row[0] == "Коммерческий вывод · synthetic condition"
+                            for row in summary))
+        self.assertFalse(any(isinstance(row[0], str) and row[0].startswith("Сценарная выручка досье")
+                             for row in summary))
+        self.assertEqual(len(workbook["Итог"]._charts), 0)
+
     def test_xlsx_reads_revenue_contract_from_label_dossier_container(self):
         result = preliminary_with_revenue_contract()
         dossier = result["indication_dossiers"].pop()
