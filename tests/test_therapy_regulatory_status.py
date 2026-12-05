@@ -81,3 +81,23 @@ def test_price_ceiling_is_a_market_signal_not_market_availability():
     assert len(signals) == 1
     assert signals[0]["status"] == "benchmark"
     assert signals[0]["value"] == 12000
+
+def test_manual_review_recommendation_is_benchmark_not_verified():
+    page = {
+        "country": "US",
+        "documents": [{"id": "guideline", "edition": "2026"}],
+    }
+    row = {
+        "polarity": "positive",
+        "review_status": "needs_manual_review",
+        "doc_id": "guideline",
+        "source_url": "https://example.test/guideline",
+        "section": "recommendations",
+        "receipt": {"sha256": "fixture"},
+    }
+
+    fact = _guideline_mention_fact("recommendations", row, page)
+
+    assert fact["status"] == "benchmark"
+    assert fact["review_status"] == "needs_manual_review"
+    assert fact["reason"] == "Source-backed candidate/extraction; clinical review is still required."

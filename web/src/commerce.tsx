@@ -54,17 +54,36 @@ function RouteGuide() {
 }
 function DemoPackageLoader({ id, onLoad }: { id: string; onLoad: (s: string) => void }) {
   const loaded = useRef("")
-  const [error, setError] = useState("")
+  const [loadedId, setLoadedId] = useState("")
+  const [loadError, setLoadError] = useState("")
   useEffect(() => {
+    let active = true
     if (loaded.current === id) return
     loaded.current = id
-    // Keep original JSON number spellings: JS parse/stringify turns 0.0 into 0
-    // and invalidates the server's canonical approval digests for the signed packet.
-    original(id).then(onLoad).catch((err) => setError((err as Error).message))
+    setLoadedId("")
+    setLoadError("")
+    // Keep the server's original JSON bytes: JSON.stringify in JavaScript turns
+    // integer-valued floats (2.0, 0.0, 1.0) into integers and invalidates approval digests.
+    original(id).then((raw) => {
+      if (!active) return
+      onLoad(raw)
+      setLoadedId(id)
+    }).catch((error: unknown) => {
+      if (!active) return
+      loaded.current = ""
+      setLoadError(error instanceof Error ? error.message : "Не удалось получить исходный JSON.")
+    })
+    return () => { active = false }
   }, [id, onLoad])
-  return <p className="caption my-2">{error
-    ? "Не удалось загрузить исходный JSON демопакета: " + error
-    : "Полный демонстрационный пакет загружен в редактор из исходного JSON. Перед расчётом проверьте метку demo_profile и условные предпосылки."}</p>
+  return (
+    <p className="caption my-2">
+      {loadError
+        ? "Не удалось загрузить исходный JSON пакета: " + loadError
+        : loadedId === id
+          ? "Полный демонстрационный пакет загружен в редактор. Перед расчётом проверьте метку demo_profile и условные предпосылки."
+          : "Загружаю исходный JSON финансового пакета…"}
+    </p>
+  )
 }
 
 function Prices({data}:{data:Obj}) {
@@ -795,7 +814,7 @@ function FinanceReport({ r }: { r: Obj }) {
   }
   return <FinanceCase r={r} />
 }
-function readPayload(text: string): { payload: Obj | string; operation: string; label: string } {
+function readPayload(text: string): { payload: string; operation: string; label: string } {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
@@ -807,11 +826,11 @@ function readPayload(text: string): { payload: Obj | string; operation: string; 
   const payload = object(parsed)
   const schema = str(payload.schema, "")
   if (schema === "pharmaradar.commercial.scenarios.v1")
-    return { payload, operation: "scenarios", label: "Три финансовых сценария" }
+    return { payload: text, operation: "scenarios", label: "Три финансовых сценария" }
   if (schema === "pharmaradar.commercial.route_comparison.v1")
-    return { payload, operation: "route-comparison", label: "Сравнение маршрутов" }
+    return { payload: text, operation: "route-comparison", label: "Сравнение маршрутов" }
   const candidate = object(payload.candidate)
-  return { payload, operation: "", label: candidate.label ? str(candidate.label) + " · " + str(candidate.indication) : "JSON-документ" }
+  return { payload: text, operation: "", label: candidate.label ? str(candidate.label) + " · " + str(candidate.indication) : "JSON-документ" }
 }
 
 export function Commerce({ text, setText }: { text: string; setText: (s: string) => void }) {
