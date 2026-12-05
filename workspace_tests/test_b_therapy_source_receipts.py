@@ -2,9 +2,10 @@
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlparse
 import unittest
 
-from pharmaradar import guidelines
+from pharmaradar import guidelines, labels
 from radar.guideline_discovery import discover_guidelines
 
 
@@ -17,7 +18,7 @@ class TherapySourceReceiptTests(unittest.TestCase):
              patch("pharmaradar.guidelines.connections.status", return_value={}):
             result = guidelines.russian(store, {"code": "C34", "family_code": "C34"}, object())
         source = result["discovery"]["sources"][0]
-        self.assertEqual(source["status"], "no_matches")
+        self.assertEqual(source["status"], "not_found_in_checked_search")
         self.assertEqual(source["url"], "https://data.mendeley.com/datasets/jcpbp85rph/1")
         self.assertEqual(source["sha256"], "a" * 64)
 
@@ -39,6 +40,42 @@ class TherapySourceReceiptTests(unittest.TestCase):
         receipt = next(x for x in result[2] if x["source"] == "primary US guideline extraction")
         self.assertEqual(receipt["status"], "needs_manual_review")
         self.assertEqual(receipt["primary_candidates"], 1)
+
+
+class DailyMedNet:
+    def __init__(self, unavailable=()):
+        self.unavailable = set(unavailable)
+
+    def json(self, url, ttl):
+        target = parse_qs(urlparse(url).query)["drug_name"][0]
+        if target in self.unavailable:
+            raise OSError("Synthetic DailyMed outage")
+        return SimpleNamespace(payload={"data": []})
+
+
+class DailyMedAggregateReceiptTests(unittest.TestCase):
+    def discover(self, targets, unavailable=(), imported=()):
+        store = SimpleNamespace(home=Path("."))
+        with patch("pharmaradar.labels.products", return_value=list(targets)), \
+             patch("pharmaradar.labels.connections.records", return_value=list(imported)):
+            result = labels.discover(store, {"family_name_en": "lung cancer"}, DailyMedNet(unavailable))
+        return result["discovery"]["sources"][-1]
+
+    def test_empty_targets_are_explicitly_not_requested(self):
+        receipt = self.discover([])
+        self.assertEqual(receipt["status"], "not_requested")
+
+    def test_completed_search_without_indication_match_is_not_found(self):
+        receipt = self.discover(["osimertinib"])
+        self.assertEqual(receipt["status"], "not_found_in_checked_search")
+
+    def test_mixed_completed_and_unavailable_targets_are_partial(self):
+        receipt = self.discover(["osimertinib", "macitentan"], unavailable={"macitentan"})
+        self.assertEqual(receipt["status"], "partial")
+
+    def test_all_unavailable_targets_are_source_unavailable(self):
+        receipt = self.discover(["osimertinib"], unavailable={"osimertinib"})
+        self.assertEqual(receipt["status"], "source_unavailable")
 
 
 if __name__ == "__main__":

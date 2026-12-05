@@ -94,6 +94,25 @@ def products(store, phrases):
         return [s.lower() for (s,) in rows if re.fullmatch(r"[a-zA-Z]{6,35}", s)][:6]
 
 
+def _aggregate_dailymed_status(targets, receipts, records, inputs):
+    statuses = {str(item.get("status") or "") for item in receipts}
+    checked = "checked" in statuses
+    unavailable = "source_unavailable" in statuses
+    if records:
+        return "found"
+    if checked and unavailable:
+        return "partial"
+    if checked:
+        return "not_found_in_checked_search"
+    if unavailable and inputs:
+        return "partial"
+    if unavailable:
+        return "source_unavailable"
+    if not targets:
+        return "local_checked" if inputs else "not_requested"
+    return "not_requested"
+
+
 def discover(store, selected, net):
     phrases = us.terms(selected["family_name_en"])
     targets = products(store, phrases)
@@ -141,6 +160,7 @@ def discover(store, selected, net):
                 *receipts,
                 dict(
                     source="DailyMed",
+                    status=_aggregate_dailymed_status(targets, receipts, records, inputs),
                     targets=targets,
                     checked=len(inputs),
                     matched=len(records),
