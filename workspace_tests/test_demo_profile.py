@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import sqlite3
+import zipfile
 import unittest
 from unittest.mock import patch
 
@@ -33,6 +35,23 @@ class DemoDistributionTests(unittest.TestCase):
         self.assertEqual(pins[0]["version"], manifest["package"]["version"])
         self.assertEqual(pins[0]["sha256"], manifest["package"]["sha256"])
         self.assertEqual(pins[0]["bytes"], manifest["package"]["bytes"])
+        archive_path = DEMO_DIR / "packages" / (manifest["package"]["version"] + ".zip")
+        with zipfile.ZipFile(archive_path) as archive:
+            with tempfile.TemporaryDirectory() as temporary:
+                db_path = Path(temporary) / "catalog.sqlite"
+                db_path.write_bytes(archive.read("catalog.sqlite"))
+                db = sqlite3.connect(db_path)
+                try:
+                    model = json.loads(db.execute("SELECT data FROM model").fetchone()[0])
+                finally:
+                    db.close()
+        # The front-end reads these properties directly when rendering the radar.
+        for field in ("title", "normalizer", "risk_set", "experimental", "risk",
+                      "target_definition", "score_date", "issued_on", "ranking_rows"):
+            self.assertIn(field, model)
+        self.assertIsInstance(model["normalizer"], str)
+        self.assertIsInstance(model["risk_set"], str)
+        self.assertGreater(model["ranking_rows"], 0)
 
     def test_registry_cache_and_cohort_fixture_are_explicitly_synthetic(self):
         manifest = demo_manifest()
