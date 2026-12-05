@@ -29,8 +29,9 @@ def _normal_home():
             configured = None
     if not configured:
         configured = str(user_data_path("PharmaRadar", appauthor=False))
-    os.environ["PHARMARADAR_NORMAL_HOME"] = configured
-    return Path(configured).expanduser().resolve()
+    resolved = Path(configured).expanduser().resolve()
+    os.environ["PHARMARADAR_NORMAL_HOME"] = str(resolved)
+    return resolved
 
 
 def _demo_home():
