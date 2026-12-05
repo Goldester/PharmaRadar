@@ -347,10 +347,20 @@ def _sheet(book, title, headers, rows):
         cell.font = Font(bold=True, color="FFFFFF")
         cell.fill = PatternFill("solid", fgColor="24445C")
         cell.alignment = Alignment(wrap_text=True, vertical="top")
-    for col in ws.columns:
-        letter = get_column_letter(col[0].column)
-        width = min(48, max(12, max((len(str(c.value or "")) for c in col[:120]), default=12) + 2))
-        ws.column_dimensions[letter].width = width
+def _fit_columns(ws, min_col=1, max_col=None, min_row=1, max_row=None):
+    """Fit a bounded worksheet slice, including tables appended after sheet creation."""
+    max_col = ws.max_column if max_col is None else max_col
+    max_row = ws.max_row if max_row is None else max_row
+    sample_end = min(max_row, min_row + 119)
+    for column in range(min_col, max_col + 1):
+        width = min(48, max(12, max((
+            len(str(ws.cell(row_index, column).value or ""))
+            for row_index in range(min_row, sample_end + 1)
+        ), default=12) + 2))
+        ws.column_dimensions[get_column_letter(column)].width = width
+
+
+    _fit_columns(ws)
     for row in ws.iter_rows(min_row=2):
         for cell in row:
             cell.alignment = Alignment(vertical="top", wrap_text=True)
@@ -1001,7 +1011,11 @@ def render(result):
                            titles_from_data=True)
             chart.set_categories(Reference(summary, min_col=11, min_row=start + 2, max_row=numeric_end))
             summary.add_chart(chart, "L2")
-        summary.auto_filter.ref = summary.dimensions
+        # The revenue table is appended after _sheet() has sized the summary's
+        # original two columns. Fit its own columns and attach AutoFilter to its
+        # actual header row rather than the worksheet's first summary row.
+        _fit_columns(summary, min_col=3, max_col=11, min_row=start + 1, max_row=summary.max_row)
+        summary.auto_filter.ref = f"A{start + 1}:K{summary.max_row}"
     if result.get("schema") == ROUTE_SCHEMA:
         currency = (result.get("basis") or {}).get("currency")
         if not currency:
