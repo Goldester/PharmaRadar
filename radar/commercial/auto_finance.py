@@ -402,8 +402,8 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
     protocol = _mapping(cohort.get("protocol_applicability"))
     cohort_scope = _mapping(cohort.get("scope"))
     contract = _mapping(potential.get("revenue_contract"))
-    if not contract:
-        raise ValueError("Selected indication has no preliminary revenue contract")
+    # Older or partially collected dossiers must remain reviewable; a missing
+    # revenue contract produces missing inputs, never an invented fact.
     contract_scope = _mapping(contract.get("scope"))
     if contract_scope.get("indication") not in (None, indication):
         raise ValueError("Revenue contract indication does not match the selected indication")
@@ -680,6 +680,52 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
     }
 
 
+def forecast_prefill(intake, scenario_name):
+    """Normalize the selected preliminary scenario for the existing forecast editor.
+
+    No route or owner cost is inferred. Original observations remain in the
+    intake; all transferred values are explicitly pending scenario assumptions.
+    A 52-week exposure is not an observed duration or annual incidence.
+    """
+    if scenario_name not in SCENARIOS:
+        raise ValueError("Unknown finance scenario")
+    scenario = _mapping(_mapping(intake.get("scenarios")).get(scenario_name))
+    suggestions = _mapping(scenario.get("patient_forecast_input_suggestions"))
+    source = _mapping(suggestions.get("inputs"))
+    kind = suggestions.get("suggested_demand_kind")
+    fields = ("access_fraction", "share_fraction")
+    if kind == "chronic":
+        fields += ("existing_eligible", "units_per_month", "net_price_per_unit")
+    output = {}
+    for key in fields:
+        raw = _mapping(source.get(key))
+        value = _number(raw.get("value"))
+        if value is None or value < 0 or (key.endswith("_fraction") and value > 1):
+            continue
+        if key == "units_per_month" and value <= 0:
+            continue
+        status = raw.get("status")
+        if status not in {"scenario", "verified", "estimate", "derived_estimate"}:
+            continue
+        method = raw.get("method") or raw.get("assumption")
+        if not isinstance(method, str) or not method.strip():
+            continue
+        if status != "scenario" and raw.get("source") is None:
+            continue
+        record = deepcopy(raw)
+        record.update(value=value, status="scenario",
+            assumption="Preliminary " + scenario_name + " scenario; expert review required. "
+                       + str(raw.get("assumption") or method),
+            confidence="low" if status == "scenario" or status == "derived_estimate" else "medium",
+            original_status=status,
+            provenance_tier=("direct" if status == "verified" else
+                             "source_estimate" if status == "estimate" else
+                             "scenario_sensitivity"),
+            intake_scenario=scenario_name)
+        output[key] = record
+    return {"kind": kind, "inputs": output}
+
+
 def attach_auto_finance_intake(packet, draft, indication, nct, *, as_of=None):
     """Attach the intake before approvals so the commercial digest covers it."""
     if not isinstance(packet, dict) or not isinstance(packet.get("candidate"), dict):
@@ -699,7 +745,25 @@ def attach_auto_finance_intake(packet, draft, indication, nct, *, as_of=None):
     context = candidate.setdefault("research_context", {})
     if not isinstance(context, dict):
         raise ValueError("candidate.research_context must be an object")
+    for name in SCENARIOS:
+        intake["scenarios"][name]["forecast_prefill"] = forecast_prefill(intake, name)
     context["auto_finance_intake"] = intake
+    # A new ordinary API packet has blank inputs. Do not overwrite any input
+    # already supplied by an expert or duplicate a decision from literature.
+    forecast = result.get("patient_forecast")
+    decisions = candidate.get("review_decisions")
+    if isinstance(forecast, dict) and isinstance(forecast.get("inputs"), dict) and isinstance(decisions, dict):
+        base = intake["scenarios"]["base"]["forecast_prefill"]
+        if decisions.get("kind") is None and base["kind"] is not None:
+            decisions["kind"] = base["kind"]
+        excluded = set(_mapping(decisions.get("reviews"))) | set(_mapping(decisions.get("assumptions")))
+        for key, value in base["inputs"].items():
+            if key in excluded or key in forecast["inputs"] or key + "_by_year" in forecast["inputs"]:
+                continue
+            if key not in ("access_fraction", "share_fraction") and decisions.get("kind") != base["kind"]:
+                continue
+            forecast["inputs"][key] = deepcopy(value)
+        intake["selected_forecast_scenario"] = "base"
     review_packet = result.setdefault("review_packet", {})
     if isinstance(review_packet, dict):
         review_packet["auto_finance_intake_status"] = intake["status"]
