@@ -423,10 +423,15 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     names = sorted({key(n) for n in names if key(n)})
     pair = sha256(json.dumps([names, indication], ensure_ascii=False).encode()).hexdigest()[:24]
     trial = (row.get("discovery") or {}).get("cohort") or {}
+    record_last_update, record_last_update_precision = _source_date_fields(
+        {"source_date": trial.get("last_update")}
+    )
     protocol = {"age_min": trial.get("age_min"), "age_max": trial.get("age_max"),
                 "sex": trial.get("sex"), "eligibility": trial.get("eligibility"),
                 "conditions": trial.get("conditions") or [],
                 "cohort_criteria": trial.get("cohort_criteria") or trial.get("market_criteria") or trial.get("protocol_criteria"),
+                "record_last_update": record_last_update,
+                "record_last_update_precision": record_last_update_precision,
                 "source": trial.get("source"), "anchor_nct": row["anchor_nct"],
                 "status": "protocol_criteria_pending"}
     target = {"indication": indication, "territory": "RU", "period": period,
