@@ -16,7 +16,12 @@ CACHE=Path(os.environ.get("PHARMARADAR_ICD_CACHE",".radar/icd-reference"))
 CODE=re.compile(r"[A-Z]\d{2}(?:\.[A-Z0-9]{1,4})?")
 
 def key(s):
-    return " ".join(re.sub(r"[^\w]+"," ",str(s).casefold().replace("ё","е")).split())
+    text = str(s).casefold().replace("ё", "е").replace("’", "'")
+    # Common English disease names use possessive eponyms (Parkinson's, Crohn's).
+    # Normalize those to the ICD preferred-label form without the apostrophe-s token.
+    text = re.sub(r"(?<=\w)'s\b", "", text)
+    return " ".join(re.sub(r"[^\w]+", " ", text).split())
+
 
 def download(url,limit=20_000_000):
     with urlopen(Request(url,headers={"User-Agent":"PharmaRadar/1.0 source discovery"}),timeout=20) as f:
@@ -82,10 +87,35 @@ def resolve(query,*,reference=None,selection=None,catalog_loader=None):
     if CODE.fullmatch(raw):
         matches=[raw] if raw in en or (raw in ru and raw.split(".")[0] in en) else []
     else:
-        matches=[c for c in set(en)|set(ru) if (c in en and q in (key(en[c]),key(re.sub(r"\bmellitus\b","",en[c],flags=re.I)))) or any(q==key(r) for r in ru.get(c,[]))]
-        if not matches and len(q)>=4:
-            exact=False
-            matches=[c for c,n in en.items() if key(n).startswith(q+" ") or any(key(r).startswith(q+" ") for r in ru.get(c,[]))]
+        # Prefer an exact preferred-label/alias match over descendant ICD
+        # subcategories whose labels merely contain the same disease phrase.
+        # E.g. "Crohn's disease" is the exact family label K50, even though
+        # K50.0/K50.1/K50.9 have more specific labels containing that phrase.
+        exact_matches = [
+            c for c in set(en) | set(ru)
+            if c in en and (
+                q == key(en[c])
+                or q == key(re.sub(r"\s*\[[^]]+\]\s*", "", en[c]))
+                or q == key(re.sub(r"\bmellitus\b", "", en[c], flags=re.I))
+            ) or any(q == key(r) for r in ru.get(c, []))
+        ]
+        if exact_matches:
+            matches = exact_matches
+        else:
+            exact = False
+            matches = [
+                c for c in set(en) | set(ru)
+                if c in en and (
+                    q in key(en[c])
+                    or q in key(re.sub(r"\bmellitus\b", "", en[c], flags=re.I))
+                ) or any(q in key(r) for r in ru.get(c, []))
+            ]
+            if not matches and len(q) >= 4:
+                matches = [
+                    c for c, n in en.items()
+                    if key(n).startswith(q + " ")
+                    or any(key(r).startswith(q + " ") for r in ru.get(c, []))
+                ]
     catalog_evidence={}
     # Exact source-title aliases, independent of local therapy index.
     # Catalog codes must also exist in the versioned ICD dictionary.
@@ -106,9 +136,11 @@ def resolve(query,*,reference=None,selection=None,catalog_loader=None):
             code_reference="WHO ICD-10 2019" if c in en else "Russian NSI 2.27; family verified in WHO 2019",
             family_code=parent,family_name_en=en[parent],family_name_ru=(ru.get(parent) or [None])[0],
             subtype_name_en=en.get(c) if parent!=c else None,subtype_name_ru=(ru.get(c) or [None])[0] if parent!=c else None,
-            name_match_basis="dated_guideline_title" if c in catalog_evidence else "ICD_reference",name_match_sources=catalog_evidence.get(c,[])))
+            name_match_basis=("dated_guideline_title" if c in catalog_evidence else
+                              "ICD_reference_exact" if exact else "ICD_reference_prefix"),
+            name_match_sources=catalog_evidence.get(c,[])))
     chosen=[c for c in candidates if selection in (c["id"],c["code"])] if selection else candidates
-    status="resolved" if len(chosen)==1 and (exact or selection) else "ambiguous" if candidates else "needs_manual_review"
+    status="resolved" if len(chosen)==1 else "ambiguous" if len(candidates)>1 else "needs_manual_review"
     return dict(input=query,status=status,candidates=candidates[:100],candidate_count=len(candidates),selected=chosen[0] if status=="resolved" else None,
         classification=dict(system="ICD-10",reference_release="2019",input_code=raw if CODE.fullmatch(raw) else None,reference_url=WHO,sources=sources,code_reference=chosen[0]["code_reference"] if status=="resolved" else None),
         scope_warning="Family-level evidence does not establish subtype applicability." if status=="resolved" and "." in chosen[0]["code"] else None)

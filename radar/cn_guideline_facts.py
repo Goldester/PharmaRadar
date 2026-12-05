@@ -9,8 +9,9 @@ CHECKED_ON = '2026-12-05'
 
 def _doc(*, ident, title, edition, url, organization, scope,
          publication_date=None, source_date=None, document_type='clinical_practice_guideline',
-         rights_status='metadata_and_abstract_only', match_scope='exact_disease_family'):
-    return dict(
+         rights_status='metadata_and_abstract_only', match_scope='exact_disease_family',
+         license_url=None):
+    doc = dict(
         id=ident, country='CN', organization=organization, title=title,
         edition=edition, publication_date=publication_date, source_date=source_date,
         url=url, document_type=document_type,
@@ -19,9 +20,30 @@ def _doc(*, ident, title, edition, url, organization, scope,
         checked_on=CHECKED_ON, rights_status=rights_status,
         match_scope=match_scope, scope=scope,
     )
+    if license_url:
+        doc['license_url'] = license_url
+    return doc
 
 
 CATALOGUE_DOCS = {
+    'K50': [
+        _doc(
+            ident='CN:CMA:CROHN:2023:2024',
+            organization='Inflammatory Bowel Disease Group, Chinese Society of Gastroenterology, Chinese Medical Association; Inflammatory Bowel Disease Quality Control Center of China',
+            title='2023 Chinese National Clinical Practice Guideline on Diagnosis and Management of Crohn’s Disease',
+            edition='2023',
+            publication_date='2024-07-20',
+            source_date='2024-07-02',
+            url='https://csg.cma.org.cn/csg/a/yz1zhd',
+            rights_status='CC_BY_NC_ND_4.0_metadata_only_no_derivative_extraction',
+            license_url='https://creativecommons.org/licenses/by-nc-nd/4.0/',
+            scope=('Official Chinese Society of Gastroenterology page publishes the Crohn disease guideline in full; '
+                   'the linked Chinese Medical Journal article identifies the Chinese CD population and 2023 guideline. '
+                   'Journal online publication 2024-07-02; issue publication 2024-07-20. The article is CC BY-NC-ND 4.0; '
+                   'only bibliographic metadata is retained here, with no recommendation text or drug-regimen extraction. '
+                   'The official page remains the source for clinical consultation.'),
+        ),
+    ],
     'G20': [
         _doc(
             ident='CN:CMA:PD:2026:5', organization='Chinese Society of Parkinson’s Disease and Movement Disorders; Chinese Medical Doctor Association',

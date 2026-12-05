@@ -376,7 +376,7 @@ def _guideline_mention_fact(field, row, page, documents=None):
                   "No explicit positive/negative recommendation was extracted for this row.")
         return _missing_evidence("guideline_mention", page.get("country"), reason)
     doc = documents.get(row.get("doc_id"), {})
-    reviewed = row.get("review_status") in {"reviewed", "source_reviewed", "verified"}
+    reviewed = row.get("review_status") in {"reviewed", "source_reviewed", "verified", "indexed_verified"}
     return {
         "value": "positive_recommendation" if polarity == "positive" else "negative_recommendation",
         "unit": "guideline_mention", "status": "verified" if reviewed else "benchmark",
@@ -544,16 +544,45 @@ def attach(page, store):
     page["documents"] = list({d["id"]: d for d in page["documents"]}.values())
     checks = page.get("discovery", {}).get("sources", [])
     good = sum(len(page.get(k, [])) for k in FIELDS[:4])
+    # Normalize legacy adapter receipts before exposing them through the API.
+    # A missing status is never silently treated as a successful search.
+    for receipt in checks:
+        if not isinstance(receipt, dict) or receipt.get("source") == "Wikidata translation candidates":
+            continue
+        source = str(receipt.get("source") or "")
+        state = receipt.get("status")
+        checked_count = receipt.get("checked") or 0
+        matched_count = receipt.get("matched") or 0
+        total = receipt.get("total")
+        if state == "no_matches" or (state == "found" and total == 0 and "Europe PMC" in source):
+            receipt["status"] = "not_found_in_checked_search"
+        elif state == "checked_bounded":
+            receipt["status"] = "found" if matched_count else "not_found_in_checked_search"
+        elif not state:
+            if matched_count:
+                receipt["status"] = "found"
+            elif checked_count or total == 0:
+                receipt["status"] = "not_found_in_checked_search"
+            else:
+                receipt["status"] = "needs_manual_review"
+                receipt.setdefault("reason", "Source receipt had no explicit status or completed-search count.")
+
+    source_checks = [
+        x for x in checks
+        if x.get("source") != "Wikidata translation candidates"
+        and x.get("status") != "not_requested"
+    ]
+    source_statuses = {x.get("status") for x in source_checks}
+    checked = bool(source_statuses & {"found", "not_found_in_checked_search", "local_checked", "checked"})
+    unavailable = "source_unavailable" in source_statuses
+    manual = bool(source_statuses & {"needs_manual_review", "found_metadata_only"})
     status = (
-        "found"
-        if good
-        else (
-            "needs_manual_review"
-            if page["documents"]
-            else "source_unavailable"
-            if any(x.get("status") == "source_unavailable" for x in checks)
-            else "not_found_in_checked_search"
-        )
+        "found" if good else
+        "needs_manual_review" if page["documents"] or manual else
+        "partial" if "partial" in source_statuses or (checked and unavailable) else
+        "source_unavailable" if unavailable else
+        "not_found_in_checked_search" if checked else
+        "needs_manual_review"
     )
     page.update(
         status=status,
@@ -561,6 +590,10 @@ def attach(page, store):
         status_counts={
             k: sum(d.get("status") == k for d in page["documents"])
             for k in ("found", "needs_manual_review", "source_unavailable")
+        },
+        source_status_counts={
+            k: sum(x.get("status") == k for x in source_checks)
+            for k in ("found", "found_metadata_only", "not_found_in_checked_search", "needs_manual_review", "source_unavailable", "partial")
         },
         gap_reason=None if good else "Подтверждённых назначений в проверенной части источников нет.",
     )

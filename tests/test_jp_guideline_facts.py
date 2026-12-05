@@ -30,3 +30,14 @@ class TestJapanGuidelineFacts(unittest.TestCase):
         assert docs[0]["publication_date"] == "2026-09-25"
         assert docs[0]["rights_status"] == "CC_BY_NC_ND_metadata_only_no_derivative_extraction"
         assert "not an I27.0-only" in docs[0]["scope"]
+
+    def test_japan_crohn_guideline_is_official_metadata_only_until_permission(self):
+        docs, rows = jp_guideline_facts.checked_facts({"code": "K50"})
+        assert len(docs) == 1
+        assert rows == []
+        doc = docs[0]
+        assert doc["id"] == "JP:JSGE:IBD:CROHN:2020"
+        assert doc["source_status"] == "found_metadata_only"
+        assert doc["status"] == "needs_manual_review"
+        assert doc["rights_status"] == "permission_required_no_derivative_extraction"
+        assert doc["publication_date"] == "2020-11-15"

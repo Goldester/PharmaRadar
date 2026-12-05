@@ -1,9 +1,11 @@
 """Run a bounded live source matrix for ICD therapy maps and linked INNs.
 
-The new case is Parkinson disease (G20); E11, C34 and I27.0 are controls.
-All runs use a fresh profile and metadata-only source access.
+The new cases are Parkinson disease (G20) and Crohn disease (K50); E11,
+C34 and I27.0 are controls. All runs use a fresh profile and metadata-only
+source access. The workflow can select only therapy-map checks; the default
+script invocation also runs the linked INN commercial probes.
 """
-from argparse import ArgumentParser
+import argparse
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -33,7 +35,13 @@ THERAPY_CASES = (
     # I27.0 is primary pulmonary hypertension; it is not a synonym for all PAH.
     ("I27.0", "control"),
     ("G20", "new_therapeutic_area"),
+    ("K50", "new_therapeutic_area"),
 )
+TEXT_CASES = (
+    ("Parkinson's disease", "G20"),
+    ("Crohn's disease", "K50"),
+)
+AMBIGUOUS_QUERY = "malignant neoplasm"
 MOLECULE_CASES = ("levodopa", "macitentan")
 
 
@@ -58,9 +66,6 @@ def therapy_detail(result):
     for page in result.get("countries", []):
         summary["country_details"].append(dict(
             country=page.get("country"),
-            status=page.get("status"),
-            status_counts=page.get("status_counts"),
-            source_status_counts=page.get("source_status_counts"),
             documents=[
                 compact(row, (
                     "id", "title", "edition", "publication_date", "source_date", "checked_on",
@@ -131,10 +136,11 @@ def therapy_detail(result):
 
 
 def main():
-    parser = ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--therapy-only", action="store_true",
-        help="Run the ICD therapy map matrix only; commercial INNs are probed by the independent workflow.",
+        "--therapy-only",
+        action="store_true",
+        help="Run ICD therapy-map cases without the linked INN commercial probes",
     )
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pharmaradar-therapy-matrix-") as profile:
@@ -157,6 +163,30 @@ def main():
                         raise RuntimeError(
                             f"ICD resolver selected {summary['selected']!r}, expected {code!r}"
                         )
+                for query, expected in TEXT_CASES:
+                    result = run(
+                        client, kind="therapy", query=query, live=True,
+                        icd_consent=True, timeout=150,
+                    )
+                    summary = therapy_detail(result)
+                    report(f"{query} · text name", summary)
+                    if summary["job"] != "done" or summary["error"] or summary["selected"] != expected:
+                        raise RuntimeError(
+                            f"Text-name resolution for {query!r} selected {summary['selected']!r}; expected {expected}"
+                        )
+                result = run(
+                    client, kind="therapy", query=AMBIGUOUS_QUERY, live=True,
+                    icd_consent=True, timeout=150,
+                )
+                summary = therapy_detail(result)
+                report(f"{AMBIGUOUS_QUERY} · ambiguous text", summary)
+                if (summary["job"] != "done" or summary["error"]
+                        or summary.get("resolution") != "ambiguous"
+                        or len(summary.get("candidates") or []) < 2
+                        or summary.get("selected") is not None):
+                    raise RuntimeError(
+                        f"Ambiguous query did not preserve candidate selection: {summary}"
+                    )
                 if not args.therapy_only:
                     for inn in MOLECULE_CASES:
                         result = run(
