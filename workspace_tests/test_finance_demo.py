@@ -124,7 +124,7 @@ class FinanceDemoTest(unittest.TestCase):
         company = result["perspectives"]["izvarino"]
         self.assertEqual(company["status"], "complete")
         self.assertEqual(company["metrics"]["expected_npv"], 0)
-        self.assertIsNone(company["missing_inputs"] if "missing_inputs" in company else None)
+        self.assertEqual(company["missing_inputs"], [])
 
 
 if __name__ == "__main__":
