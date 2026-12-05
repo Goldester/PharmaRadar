@@ -17,10 +17,25 @@ def pack(text):
     """Parse a registered presentation only when form, strength and pack count are explicit."""
     if not isinstance(text, str) or not text.strip():
         return None
+    p = re.sub(r"\s+", " ", text.casefold().replace("ё", "е")).strip()
+    p = re.sub(r"(?<=\d),(?=\d)", ".", p)
     standard = market_reference.normalize_pack(text)
     if standard:
-        return dict(standard, pack_text=prices.clean(text), parser="market_reference")
-    p = re.sub(r"\s+", " ", text.casefold().replace("ё", "е")).strip()
+        parsed = dict(standard, pack_text=prices.clean(text), parser="market_reference")
+        # The number before "шт." is the total retail-pack count. A number in
+        # parentheses after "блистеры" is units per blister, never a multiplier.
+        total_match = re.search(r"(\d+(?:\.\d+)?)\s*шт\.?", p)
+        blister_match = re.search(r"(?:блистер\w*|упаковк\w* ячейков\w* контурн\w*|контурн\w* ячейков\w* упаковк\w*)\s*\((\d+)\)", p)
+        if parsed.get("unit") in ("tablet", "capsule") and total_match and blister_match:
+            total = Decimal(total_match.group(1))
+            per_blister = Decimal(blister_match.group(1))
+            if (total <= 0 or per_blister <= 0 or total != total.to_integral_value()
+                    or per_blister != per_blister.to_integral_value() or total % per_blister != 0):
+                return None
+            parsed["units_per_pack"] = int(total)
+            parsed["units_per_blister"] = int(per_blister)
+            parsed["blisters_per_pack"] = int(total / per_blister)
+        return parsed
     p = re.sub(r"(?<=\d),(?=\d)", ".", p)
     m = re.fullmatch(
         r"раствор для подкожного введения,\s*(\d+(?:\.\d+)?(?:/\d+(?:\.\d+)?)*)\s*мг(?:/(доза|мл))?,\s*(\d+(?:\.\d+)?)\s*мл\s*[—–-]\s*(шприц-ручк[аи]|шприцы в автоинжекторах|картридж[и]?(?: в шприц-ручках)?)\s*\((\d+)\)\s*[—–-]\s*пачк[аи] картонн(?:ые|ая)(.*)",
@@ -115,14 +130,20 @@ def pack(text):
                 count = int(count_match.group(1)) if count_match else None
     if not count or count <= 0:
         return None
+    units_per_blister = blisters_per_pack = None
     if unit in ("tablet", "capsule") and re.search(r"\d+(?:\.0+)?\s*шт", p):
         blisters = re.search(r"(?:блистер\w*\s*\((\d+)\)|(\d+)\s*блистер\w*)", p)
         if blisters:
-            count *= int(blisters.group(1) or blisters.group(2))
+            per_blister = int(blisters.group(1) or blisters.group(2))
+            if per_blister <= 0 or count % per_blister:
+                return None
+            units_per_blister = per_blister
+            blisters_per_pack = count // per_blister
     volume = re.search(r"(\d+(?:\.\d+)?)\s*мл", p)
     doses = re.search(r"(\d+)\s*доз\w*", p)
     return dict(form=form, strength=strength, strength_unit=strength_unit,
                 units_per_pack=count, unit=unit,
+                units_per_blister=units_per_blister, blisters_per_pack=blisters_per_pack,
                 volume_ml=volume.group(1) if volume else None,
                 doses_per_pack=int(doses.group(1)) if doses else None,
                 pack_text=prices.clean(text), parser="generic")
@@ -303,7 +324,21 @@ def _pack_complete(value):
 def _pack_signature(value):
     return tuple(str(value.get(key) or "").casefold().replace(" ", "")
                  for key in ("form", "strength", "strength_unit", "units_per_pack",
-                             "unit", "volume_ml", "doses_per_pack"))
+                             "unit", "volume_ml", "doses_per_pack",
+                             "units_per_blister", "blisters_per_pack"))
+
+
+
+
+
+def _presentation_match(forms, presentation):
+    values = forms if isinstance(forms, list) else ([forms] if isinstance(forms, str) and forms.strip() else [])
+    if not values:
+        return None
+    return "exact_text" if any(
+        isinstance(value, str) and links.key(value) == links.key(presentation)
+        for value in values
+    ) else "not_established"
 
 
 def _annotate_price_pack_matches(result):
@@ -325,6 +360,8 @@ def _annotate_price_pack_matches(result):
         grls_packs = [pack(value) for value in grls_pack_values]
         grls_packs = [value for value in grls_packs if _pack_complete(value)]
         grls_pack_fields_available = grls_pack_fields_available or bool(grls_pack_values)
+        presentation_match = _presentation_match(grls_forms, price.get("presentation"))
+        hit["presentation_match"] = presentation_match
         if not price.get("active_marker"):
             status = "inactive_price_row"
             basis = "Exact INN, registration and parsed package candidate, but the price row is not marked active."
@@ -335,17 +372,26 @@ def _annotate_price_pack_matches(result):
             reason = "Form, strength or unit count is missing/ambiguous in the registered presentation. Import the original price-registry HTML and review the row."
         elif grls_pack_values and grls_packs:
             if any(_pack_signature(parsed) == _pack_signature(value) for value in grls_packs):
-                status = "exact_cross_source_pack_match"
-                basis = "Exact INN and GRLS registration; parsed form, strength and pack count also agree with the GRLS package fields."
-                reason = "Exact structured package match."
+                if presentation_match == "exact_text":
+                    status = "exact_cross_source_pack_match"
+                    basis = "Exact INN and GRLS registration; the complete package presentation matches in both sources."
+                    reason = "Exact presentation text and structured package attributes agree."
+                else:
+                    status = "structured_match_requires_review"
+                    basis = "Exact INN and registration; normalized form, strength and unit count agree, but the source presentation text is not identical."
+                    reason = "Structured attributes agree, but the financial anchor contract still requires exact source presentation text."
             else:
                 status = "package_mismatch"
                 basis = "Exact INN and registration, but parsed price-registry package differs from GRLS package fields."
                 reason = "Package form, strength or unit count conflicts with the GRLS record; excluded from automatic price anchors."
+        elif grls_pack_values and presentation_match == "exact_text":
+            status = "exact_registration_pack_parsed"
+            basis = "Exact INN and registration; identical presentation text in the source records and a complete package parse."
+            reason = "The same registered presentation is present in both records; price remains a ceiling benchmark, not net price."
         elif grls_pack_values:
             status = "needs_manual_review"
             basis = "Exact INN and GRLS registration; GRLS package field exists but cannot be parsed consistently."
-            reason = "GRLS package details are present but not machine-readable; manual review required."
+            reason = "GRLS package details are present but not machine-readable or do not establish an exact presentation match."
         else:
             status = "exact_registration_pack_parsed"
             basis = ("Exact INN and GRLS registration; form, strength and unit count parsed from the official price-registry presentation. "
@@ -355,11 +401,9 @@ def _annotate_price_pack_matches(result):
         hit["pack_match_basis"] = basis
         hit["pack_match_reason"] = reason
         hit["grls_pack_details_available"] = bool(grls_pack_values)
-        hit["presentation_match"] = (
-            "exact_text" if isinstance(grls_forms, str) and links.key(grls_forms) == links.key(price.get("presentation"))
-            else "structured_match" if status == "exact_cross_source_pack_match"
-            else "not_in_grls_snapshot" if not grls_pack_values else "not_established"
-        )
+        # None explicitly means the current GRLS snapshot has no full presentation field.
+        # The finance contract permits that documented benchmark-only limitation.
+        hit["presentation_match"] = presentation_match
         price["pack_match_status"] = status
         price["pack_match_basis"] = basis
         price["pack_match_reason"] = reason

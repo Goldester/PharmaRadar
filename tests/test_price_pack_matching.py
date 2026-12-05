@@ -26,8 +26,10 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         }
 
     def grls(self, forms=None):
-        return {"registration": "ЛП-0001", "product": "Example", "inn": "дапаглифлозин",
-                "forms": forms}
+        record = {"registration": "ЛП-0001", "product": "Example", "inn": "дапаглифлозин"}
+        if forms is not None:
+            record["forms"] = forms
+        return record
 
     def report(self, matches, without=None, status="complete"):
         return {
@@ -43,12 +45,17 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         self.assertEqual((tablet["form"], tablet["strength"], tablet["strength_unit"],
                           tablet["units_per_pack"], tablet["unit"]),
                          ("tablet", "10", "мг", 30, "tablet"))
-        blister_pack = pack("таблетки, покрытые пленочной оболочкой, 5 мг, 15.0 шт. — блистеры (4) — пачки картонные")
-        self.assertEqual(blister_pack["units_per_pack"], 60)
-        capsule = pack("Капсулы, 50 мг, 30.0 шт. — блистеры (2) — пачки картонные")
+        comma_decimal = pack("таблетки, покрытые пленочной оболочкой, 10 мг, 30,0 шт. — упаковки ячейковые контурные (1) — пачки картонные")
+        self.assertEqual(comma_decimal["units_per_pack"], 30)
+        blister_pack = pack("таблетки, покрытые пленочной оболочкой, 5 мг, 60.0 шт. — блистеры (15) — пачки картонные")
+        self.assertEqual((blister_pack["units_per_pack"], blister_pack["units_per_blister"],
+                          blister_pack["blisters_per_pack"]), (60, 15, 4))
+        self.assertIsNone(pack("таблетки, покрытые пленочной оболочкой, 5 мг, 15.0 шт. — блистеры (4) — пачки картонные"))
+        capsule = pack("Капсулы, 50 мг, 30,0 шт. — блистеры (2) — пачки картонные")
         self.assertEqual((capsule["form"], capsule["strength"], capsule["strength_unit"],
-                          capsule["units_per_pack"], capsule["unit"]),
-                         ("capsule", "50", "мг", 60, "capsule"))
+                          capsule["units_per_pack"], capsule["unit"],
+                          capsule["units_per_blister"], capsule["blisters_per_pack"]),
+                         ("capsule", "50", "мг", 30, "capsule", 2, 15))
         ampoule = pack("Раствор для инъекций, 10 мг/мл, 5 мл — ампулы (5) — пачка картонная")
         self.assertEqual((ampoule["form"], ampoule["strength"], ampoule["strength_unit"],
                           ampoule["volume_ml"], ampoule["units_per_pack"], ampoule["unit"]),
@@ -81,6 +88,7 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         self.assertEqual(report["price_rows_inactive"][0]["pack_match_status"], "inactive_price_row")
         self.assertEqual(report["price_rows_matched_to_grls"][0]["pack_match_status"],
                          "exact_registration_pack_parsed")
+        self.assertIsNone(report["price_rows_matched_to_grls"][0]["presentation_match"])
         self.assertEqual(report["price_rows_needing_pack_review"][0]["pack_match_status"],
                          "package_mismatch")
         self.assertEqual(report["price_rows_needing_pack_review"][1]["pack_match_status"],
@@ -111,8 +119,32 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         self.assertEqual(report["price_pack_match_summary"]["status"], "multiple_exact_pack_options")
         self.assertEqual(len(report["price_pack_match_summary"]["options"]), 2)
         self.assertEqual(len(report["price_rows_matched_to_grls"]), 2)
+        self.assertTrue(all(row["presentation_match"] is None for row in report["price_rows_matched_to_grls"]))
         anchors = price_anchors({"query": "дапаглифлозин", "result": report}, "target")
         self.assertEqual(len(anchors), 2)
+
+    def test_exact_grls_presentation_is_marked_and_structural_only_match_is_not_promoted(self):
+        presentation = "таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные"
+        exact = {"price": self.price_row(presentation, "REG-1"),
+                 "grls_match": self.grls(presentation), "match_basis": "exact registration"}
+        report = self.report([exact])
+        _annotate_price_pack_matches(report)
+        self.assertEqual(report["price_rows_matched_to_grls"][0]["presentation_match"], "exact_text")
+        self.assertEqual(report["price_rows_matched_to_grls"][0]["pack_match_status"],
+                         "exact_cross_source_pack_match")
+
+        different_text_same_pack = "таблетки, покрытые пленочной оболочкой, 10 мг, 30 шт. — упаковки ячейковые контурные (1) — пачки картонные"
+        candidate = {"price": self.price_row(presentation, "REG-2"),
+                     "grls_match": self.grls(different_text_same_pack), "match_basis": "exact registration"}
+        report = self.report([candidate])
+        _annotate_price_pack_matches(report)
+        self.assertEqual(report["price_rows_matched_to_grls"], [])
+        self.assertEqual(report["price_rows_needing_pack_review"][0]["pack_match_status"],
+                         "structured_match_requires_review")
+        self.assertEqual(report["price_rows_needing_pack_review"][0]["presentation_match"],
+                         "not_established")
+        anchors = price_anchors({"query": "дапаглифлозин", "result": report}, "target")
+        self.assertEqual(anchors, [])
 
     def test_unavailable_source_exposes_existing_import_route(self):
         report = self.report([], status="source_unavailable")
