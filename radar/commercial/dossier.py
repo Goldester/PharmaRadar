@@ -1029,6 +1029,255 @@ def _route_metrics(result, owner):
                    for k in _COMPARISON_METRICS})
 
 
+
+def _evidence_number(record):
+    if not isinstance(record, dict):
+        return None
+    value = record.get("value")
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return None
+    return float(value)
+
+
+def _scenario_value(record):
+    if isinstance(record, dict):
+        return record.get("value")
+    if isinstance(record, list):
+        return [_scenario_value(item) for item in record]
+    return record
+
+
+def _scenario_sensitivity_fields(option):
+    cases = option.get("cases") if isinstance(option, dict) else None
+    if not isinstance(cases, dict):
+        return []
+    snapshots = {}
+    for scenario_name in SCENARIO_NAMES:
+        case = cases.get(scenario_name)
+        if not isinstance(case, dict):
+            continue
+        snapshot = {}
+        forecast_inputs = (case.get("patient_forecast") or {}).get("inputs") or {}
+        if isinstance(forecast_inputs, dict):
+            for field, value in forecast_inputs.items():
+                snapshot["patient_forecast.inputs." + str(field)] = _scenario_value(value)
+        model = case.get("cashflow_model") or {}
+        if isinstance(model, dict):
+            for owner, value in (model.get("discount_rate") or {}).items():
+                snapshot["cashflow_model.discount_rate." + str(owner)] = _scenario_value(value)
+            for event in model.get("events") or []:
+                if isinstance(event, dict):
+                    snapshot["cashflow_model.events." + str(event.get("id")) + ".conditional_probability"] = _scenario_value(
+                        event.get("conditional_probability")
+                    )
+            for flow in model.get("cash_flows") or []:
+                if isinstance(flow, dict):
+                    snapshot["cashflow_model.cash_flows." + str(flow.get("id")) + ".amount"] = _scenario_value(
+                        flow.get("amount")
+                    )
+        for field, evidence in (case.get("route_evidence") or {}).items():
+            if isinstance(evidence, dict):
+                snapshot["route_evidence." + str(field) + ".status"] = evidence.get("status")
+        snapshots[scenario_name] = snapshot
+    if len(snapshots) < 2:
+        return []
+    fields = set().union(*(set(snapshot) for snapshot in snapshots.values()))
+    changed = []
+    for field in sorted(fields):
+        values = [
+            json.dumps(snapshot.get(field), ensure_ascii=False, sort_keys=True, allow_nan=False)
+            for snapshot in snapshots.values()
+        ]
+        if len(set(values)) > 1:
+            changed.append(field)
+    return changed
+
+
+def _break_even_thresholds(case):
+    cashflow = case.get("cashflow") or {}
+    perspective = (cashflow.get("perspectives") or {}).get("izvarino") or {}
+    metrics = perspective.get("metrics") or {}
+    if perspective.get("status") != "complete":
+        return dict(
+            status="blocked", expected_npv=metrics.get("expected_npv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=list(perspective.get("missing_inputs") or ["Izvarino cash-flow perspective is incomplete"]),
+            next_action="Complete the company-side price, cost, discount-rate and cash-flow inputs, then refresh both approvals.",
+        )
+    integration = case.get("integration") or {}
+    if integration.get("price_basis") == "per_sku_pack":
+        return dict(
+            status="not_calculated", expected_npv=metrics.get("expected_npv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["per-SKU presentation allocation is not yet linked to a route-level price/cohort sensitivity"],
+            next_action="Provide reviewed per-SKU net prices, dispensing volumes and owner-specific variable costs before deriving route thresholds.",
+        )
+    model = case.get("cashflow_model") or {}
+    flows = model.get("cash_flows") or []
+    company_flows = [flow for flow in flows if isinstance(flow, dict) and flow.get("owner") == "izvarino"]
+    sales = [flow for flow in company_flows if flow.get("category") == "sales_revenue"]
+    if not sales or any(not str(flow.get("id", "")).startswith("patient_forecast_sales_") for flow in sales):
+        return dict(
+            status="not_calculated", expected_npv=metrics.get("expected_npv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["A fully linked patient-forecast sales ledger is required to scale price and cohort."],
+            next_action="Link the approved patient forecast to the Izvarino sales ledger; do not infer price or cohort scaling from unrelated inflows.",
+        )
+    other_inflows = [
+        flow for flow in company_flows
+        if flow.get("direction") == "inflow" and flow.get("category") != "sales_revenue"
+    ]
+    if other_inflows:
+        return dict(
+            status="not_calculated", expected_npv=metrics.get("expected_npv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["Other company inflows are present; sales-only price/cohort scaling would not reconcile."],
+            next_action="Separate sales revenue from grants, transfer revenue and other inflows before calculating a break-even threshold.",
+        )
+    variable_categories = {"product_cogs", "royalty", "manufacturing_service", "commercialization", "working_capital", "tax"}
+    variable_flows = [
+        flow for flow in company_flows
+        if flow.get("direction") == "outflow" and flow.get("category") in variable_categories
+    ]
+    if variable_flows:
+        return dict(
+            status="not_calculated", expected_npv=metrics.get("expected_npv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["Volume- or revenue-sensitive company costs require an explicit scaling relationship: "
+                      + ", ".join(sorted({str(flow.get("category")) for flow in variable_flows}))],
+            next_action="Model the cost-to-volume or royalty relationship explicitly before deriving a price/cohort break-even point.",
+        )
+    forecast = case.get("patient_forecast") or {}
+    evidence = forecast.get("input_evidence") or {}
+    price = _evidence_number(evidence.get("net_price_per_unit"))
+    if price is None:
+        return dict(
+            status="blocked", expected_npv=metrics.get("expected_npv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["patient_forecast.inputs.net_price_per_unit"],
+            next_action="Obtain and review the manufacturer net price per treatment unit; gross list price is not a substitute.",
+        )
+    if price == 0:
+        return dict(
+            status="not_calculated", current_net_price_per_unit=0,
+            expected_npv=metrics.get("expected_npv"),
+            expected_inflows_pv=metrics.get("expected_inflows_pv"),
+            expected_outflows_pv=metrics.get("expected_outflows_pv"),
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["Net price is explicitly zero; there is no positive sales baseline to scale."],
+            next_action="Confirm whether zero is the intended net price. If not, obtain a reviewed positive net price before deriving a price or cohort threshold.",
+        )
+    inflows_pv, outflows_pv = metrics.get("expected_inflows_pv"), metrics.get("expected_outflows_pv")
+    if (isinstance(inflows_pv, bool) or not isinstance(inflows_pv, (int, float)) or
+            not math.isfinite(inflows_pv) or inflows_pv <= 0 or
+            isinstance(outflows_pv, bool) or not isinstance(outflows_pv, (int, float)) or
+            not math.isfinite(outflows_pv) or outflows_pv < 0):
+        return dict(
+            status="blocked", expected_npv=metrics.get("expected_npv"),
+            expected_inflows_pv=inflows_pv, expected_outflows_pv=outflows_pv,
+            probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+            npv_basis=metrics.get("npv_basis"),
+            blockers=["Positive sales PV and a complete company outflow PV are required."],
+            next_action="Resolve the missing cohort, event probabilities or owner cash-flow amounts.",
+        )
+    ratio = outflows_pv / inflows_pv
+    metadata = forecast.get("metadata") or {}
+    population_fields = metadata.get("population_input_fields") or []
+    population_rows, missing_population = [], []
+    if not population_fields:
+        missing_population.append("patient_forecast.metadata.population_input_fields")
+    population_unit = metadata.get("eligible_population_unit") or "eligible units"
+    for field in population_fields:
+        value = _evidence_number(evidence.get(field))
+        if value is None:
+            missing_population.append("patient_forecast.inputs." + str(field))
+            continue
+        unit = population_unit + ("/year" if str(field).endswith("_annual") else "")
+        population_rows.append(dict(
+            field=field, current_value=value, break_even_value=value * ratio, unit=unit,
+        ))
+    cost_gaps = []
+    for field in ("variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost"):
+        value = _evidence_number(evidence.get(field))
+        if value is None:
+            cost_gaps.append("patient_forecast.inputs." + field)
+        elif value != 0:
+            cost_gaps.append("patient_forecast.inputs." + field + " (not posted to the owner cash-flow ledger)")
+    blockers = list(cost_gaps) + missing_population
+    status = "lower_bound" if cost_gaps else "calculated"
+    if missing_population:
+        status = "partial" if status == "calculated" else "lower_bound"
+    currency = integration.get("currency") or model.get("currency")
+    treatment_unit = integration.get("treatment_unit") or "treatment unit"
+    next_action = (
+        "Add or explicitly confirm COGS, royalties and fixed costs in the owner cash-flow ledger, refresh both SHA-256 approvals, and recalculate."
+        if cost_gaps else
+        "Validate the threshold against current route terms and the independently reviewed cohort and net price."
+    )
+    return dict(
+        status=status, basis="Izvarino discounted cash-flow ledger; patient-forecast sales scale linearly with price and population inputs.",
+        current_net_price_per_unit=price, break_even_net_price_per_unit=price * ratio,
+        price_unit=str(currency) + "/" + str(treatment_unit),
+        cohort_scale_factor=ratio, break_even_population_inputs=population_rows,
+        expected_npv=metrics.get("expected_npv"), expected_inflows_pv=inflows_pv,
+        expected_outflows_pv=outflows_pv, probabilistic_model_specified=metrics.get("probabilistic_model_specified", False),
+        npv_basis=metrics.get("npv_basis"), blockers=blockers, next_action=next_action,
+        limitation=("Known-ledger lower bound: patient-forecast operating costs are not automatically posted to either owner ledger."
+                    if cost_gaps else None),
+    )
+
+
+def _decision_comparables(ranking, rows, scenario_name, baseline):
+    comparable, excluded = [], []
+    baseline_available = isinstance(baseline, dict) and baseline.get("expected_npv") is not None
+    for item in ranking.get("comparable") or []:
+        route = item["route"]
+        scenario = (rows.get(route) or {}).get("scenarios", {}).get(scenario_name) or {}
+        partner = (scenario.get("perspectives") or {}).get("manufacturing_partner") or {}
+        if route == "localization" and partner.get("status") != "complete":
+            excluded.append(dict(route=route, reason="manufacturing_partner_" + str(partner.get("status", "not_modelled"))))
+            continue
+        if baseline_available:
+            delta = item.get("delta_to_no_project")
+            if delta is None or delta <= 0:
+                excluded.append(dict(route=route, reason="does_not_beat_explicit_no_project_baseline"))
+                continue
+        comparable.append(item)
+    return comparable, excluded
+
+
+def _route_blockers(rows):
+    result = {}
+    for route, row in rows.items():
+        scenario = (row.get("scenarios") or {}).get("base")
+        blockers = []
+        if not scenario:
+            blockers.append(row.get("reason") or "base scenario not modelled")
+        else:
+            feasibility = scenario.get("feasibility") or {}
+            company = (scenario.get("perspectives") or {}).get("izvarino") or {}
+            partner = (scenario.get("perspectives") or {}).get("manufacturing_partner") or {}
+            blockers.extend("route_evidence." + str(field) for field in feasibility.get("missing_evidence") or [])
+            blockers.extend("route_evidence." + str(field) + ":confirmed_negative" for field in feasibility.get("blocking_evidence") or [])
+            blockers.extend("izvarino." + str(field) for field in company.get("missing_inputs") or [])
+            if route == "localization" and partner.get("status") != "complete":
+                blockers.append("manufacturing_partner cash-flow schedule: " + str(partner.get("status", "not_modelled")))
+                blockers.extend("manufacturing_partner." + str(field) for field in partner.get("missing_inputs") or [])
+        result[route] = dict(
+            status="blocked" if blockers else "available",
+            blockers=blockers,
+            next_action=("Resolve the listed route-evidence or owner cash-flow blockers before comparing this route."
+                         if blockers else "Keep the approved route evidence and owner cash-flow ledger current."),
+        )
+    return result
+
 def build_route_comparison(payload, *, allow_demo=False):
     """Compare mutually exclusive routes for one substance and indication.
 
@@ -1146,17 +1395,103 @@ def build_route_comparison(payload, *, allow_demo=False):
                                  status="partial" if excluded else "compared",
                                  discount_rate=rates[name].get(owner))
         rankings[name] = owners
+    sensitivity_drivers = {
+        route: _scenario_sensitivity_fields(option)
+        for route, option in options.items() if isinstance(option, dict) and option.get("status") != "not_modelled"
+    }
+    scenario_priority, priority_exclusions, study_order = {}, {}, []
+    for name in SCENARIO_NAMES:
+        comparable, excluded = _decision_comparables(rankings[name]["izvarino"], rows, name, baseline)
+        if comparable:
+            scenario_priority[name] = comparable[0]["route"]
+        elif baseline.get("expected_npv") is not None:
+            scenario_priority[name] = "no_project"
+        else:
+            scenario_priority[name] = None
+        priority_exclusions[name] = excluded
+        if name == "base":
+            study_order = comparable
+    if not study_order and baseline.get("expected_npv") is not None:
+        study_order = [dict(route="no_project", expected_npv=baseline["expected_npv"], delta_to_no_project=0)]
+    first_route = scenario_priority.get("base")
+    break_even = {
+        route: _break_even_thresholds(calculations[route]["cases"]["base"])
+        for route in calculations
+    }
+    for route, row in rows.items():
+        if route not in break_even:
+            break_even[route] = dict(status="not_modelled", blockers=[row.get("reason") or "Route packet not supplied"],
+                                     next_action="Supply the complete route packet and its two current approvals.")
+    if baseline.get("expected_npv") is not None:
+        break_even["no_project"] = dict(status="not_applicable", expected_npv=baseline["expected_npv"],
+                                        blockers=[], next_action="Confirm that no incremental obligations remain.")
+    route_blockers = _route_blockers(rows)
+    if baseline.get("expected_npv") is not None:
+        route_blockers["no_project"] = dict(status="available", blockers=[],
+                                            next_action="Confirm that no incremental obligations remain.")
+    winners = [route for route in scenario_priority.values() if route]
+    distinct_winners = set(winners)
+    if not winners:
+        priority_status = "not_comparable"
+    elif len(winners) < len(SCENARIO_NAMES):
+        priority_status = "partial"
+    elif len(distinct_winners) > 1:
+        priority_status = "scenario_sensitive"
+    else:
+        priority_status = "stable_within_supplied_cases"
+    all_drivers = sorted({field for fields in sensitivity_drivers.values() for field in fields})
+    if not first_route:
+        first_metric = {}
+        first_route_reason = "No route has both positive feasibility and a complete company-side base-case cash-flow result."
+        next_action = "Resolve route evidence, net price, owner costs, discount rate and missing cash-flow amounts before assigning a study priority."
+    elif first_route == "no_project":
+        first_metric = {"expected_npv": baseline.get("expected_npv")}
+        first_route_reason = "No route beats the explicitly confirmed no-project baseline in the base case; study refusal/no-project first."
+        next_action = "Confirm that no incremental obligations remain and revisit routes only when rights, price, cohort or cost evidence changes."
+    else:
+        first_metric = next((item for item in study_order if item["route"] == first_route), {})
+        first_route_reason = (
+            "Highest base-case Izvarino NPV among routes with reviewed-positive feasibility and complete company cash flows; this is a study priority, not an investment decision."
+            if len(study_order) > 1 else
+            "Only route with reviewed-positive feasibility and complete company cash flows in the base case; this is a study priority, not an investment decision."
+        )
+        if priority_status == "scenario_sensitive":
+            first_route_reason += " The first-ranked route changes across the supplied sensitivity cases."
+        threshold = break_even.get(first_route) or {}
+        next_action = threshold.get("next_action") or route_blockers[first_route]["next_action"]
+    decision = dict(
+        action="review_alternatives", automatic_selection=False,
+        ranking_basis="base_scenario_izvarino_expected_npv",
+        first_route_to_study=first_route,
+        first_route_expected_npv=first_metric.get("expected_npv") if first_route else None,
+        first_route_expected_npv_basis=(
+            "explicit_no_project_baseline" if first_route == "no_project" else
+            (calculations[first_route]["cases"]["base"]["cashflow"]["perspectives"]["izvarino"]["metrics"] or {}).get("npv_basis")
+            if first_route else None
+        ),
+        first_route_reason=first_route_reason,
+        route_study_order=[
+            dict(route=item["route"], expected_npv=item["expected_npv"], delta_to_no_project=item["delta_to_no_project"])
+            for item in study_order
+        ],
+        scenario_priority=scenario_priority, priority_exclusions=priority_exclusions,
+        priority_status=priority_status, priority_stable=(priority_status == "stable_within_supplied_cases"),
+        sensitivity_drivers=sensitivity_drivers, sensitivity_parameters=all_drivers,
+        break_even=break_even, route_blockers=route_blockers,
+        next_action=next_action,
+        reconsider_if=["Changed clinical benefit or eligible cohort",
+                       "New territorial rights or contractual obligations",
+                       "Changed costs, access, price or financing assumptions"],
+        note="Expected NPV is probability-weighted only where the cash-flow engine confirms a complete relevant event-probability model. Scenario cases are not probability weights.",
+    )
     return dict(schema=ROUTE_COMPARISON_SCHEMA, status="reviewed_comparison_not_decision",
                 **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
                    if payload.get("demo_profile") is True else {}),
                 basis={**basis, "demand_population_basis": demand_population_basis},
                 routes=rows, refusal=baseline, rankings=rankings,
-                calculations=calculations, weights=None,
-                decision=dict(action="review_alternatives", automatic_selection=False,
-                              next_action="Resolve missing rights, feasibility and financial inputs",
-                              reconsider_if=["Changed clinical benefit or eligible cohort",
-                                             "New territorial rights or contractual obligations",
-                                             "Changed costs, access, price or financing assumptions"]),
+                calculations=calculations, weights=None, decision=decision,
                 limitations=["Rankings compare only positive-feasibility, complete owner perspectives.",
-                             "Localization is a contract manufacturing configuration, not a separate legal-rights route.",
-                             "No summation of owner NPVs, automatic investment decision or scenario weighting."])
+                             "The first route is a study priority based on base-case Izvarino NPV, not an automatic selection or investment decision.",
+                             "Localization is a contract manufacturing configuration, not a separate legal-rights route; partner economics must be complete before it can lead the study priority.",
+                             "No summation of owner NPVs or scenario weighting. Probability of positive NPV and quantiles require a complete relevant event-probability model.",
+                             "Break-even thresholds use the recorded company ledger; unposted patient-forecast costs make them lower bounds."])
