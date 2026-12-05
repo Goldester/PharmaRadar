@@ -223,8 +223,13 @@ def assess_protocol_applicability(trial, definition, indication):
         else:
             missing.append("treatment_line")
         contraindications = str(criteria.get("contraindications") or "").casefold()
+        contraindication_tokens = _criteria_tokens(contraindications)
+        protocol_tokens = _criteria_tokens(protocol_text)
         has_exclusions = bool(re.search(r"exclusion criteria|exclusion|excluded|not eligible", protocol_norm))
-        if ("contraindication" in contraindications or "exclusion" in contraindications) and has_exclusions:
+        if has_exclusions and (
+            "contraindication" in contraindications or "exclusion" in contraindications
+            or bool(contraindication_tokens & protocol_tokens)
+        ):
             matched.append("contraindications")
         else:
             missing.append("contraindications")

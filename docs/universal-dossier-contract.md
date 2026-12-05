@@ -153,3 +153,13 @@ PHARMARADAR_HOME=./.pharmaradar-demo python -m pharmaradar
 \`\`\`
 
 The importer refuses an existing/nonempty home and refuses the configured live \`PHARMARADAR_HOME\`. The loader filters \`synthetic_demo\` / \`test_fixture\` rows unless the profile marker \`.pharmaradar-demo-profile\` is present. Never copy the demo cache into a production profile.
+
+## Trial-criteria applicability gate
+
+A trial's age, condition/subtype, severity, treatment-line and exclusion criteria are compared with the source-defined target cohort before an RU eligible-patient count is promoted.
+
+- Exact structured protocol criteria are preferred.
+- If only registry age/conditions/free-text eligibility are available, the deterministic matcher records which criteria were matched and which remain partial.
+- A source-backed cohort count that passes its own denominator-chain checks but lacks a verified protocol match is retained as \`protocol_unverified_candidate\` with status \`benchmark\`; it is not used as \`eligible_patients\`.
+- In that case the first missing link is \`protocol_applicability\`, with the criteria gaps and the action needed to close them. Actual revenue and all revenue scenarios remain null.
+- Trial enrollment is never used as a Russian patient denominator. Trial criteria filter the applicable group; independent Russian epidemiology supplies the count.

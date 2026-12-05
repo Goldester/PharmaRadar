@@ -54,3 +54,7 @@ Each therapy option in the country map carries independent fields:
 - \`market_signals[]\`: separate evidence such as a Russian registered-price ceiling. These are \`benchmark\` signals and do not establish manufacturer net price, actual sales or current stock.
 
 All per-INN records retain the molecule name, country, date, source and method so combination therapies cannot silently pool registration or availability evidence. Guideline mention, registration and market availability are never inferred from one another.
+
+## Trial eligibility versus Russian population
+
+The ClinicalTrials.gov eligibility module is retained as protocol evidence and matched against the source-defined target cohort. Age and condition fields are checked separately from severity, treatment-line and exclusion language. If those criteria are not fully mapped, a candidate cohort count remains a benchmark and the first missing link is protocol applicability. No trial enrollment count is transferred to the Russian population.
