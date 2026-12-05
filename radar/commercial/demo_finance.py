@@ -1,7 +1,7 @@
 """Synthetic, explicitly gated four-route finance demonstration.
 
 Every amount, source locator, reviewer and approval in this module is invented
-for UI/engine acceptance. It is not a market estimate, expert opinion or
+for UI/engine acceptance. The Retatrutide / obesity identity and NCT99999999 are synthetic placeholders only; no real protocol text is included. It is not a market estimate, expert opinion or
 investment recommendation. The ordinary finance pipeline and cashflow engine
 still perform every calculation and validation.
 """
@@ -12,7 +12,7 @@ from .dossier import candidate_approval_digest, identity_approval_digest
 
 
 DEMO_PROFILE = True
-DEMO_NCT = "NCT00000001"
+DEMO_NCT = "NCT99999999"
 SCENARIOS = {
     "pessimistic": {"episodes": 8000, "revenue": 2_000_000},
     "base": {"episodes": 10000, "revenue": 2_500_000},
@@ -51,27 +51,30 @@ def _evidence(value, label, unit=None):
 def _snapshot():
     return {
         "url": "https://clinicaltrials.gov/study/" + DEMO_NCT,
-        "sha256": _sha("synthetic registry snapshot"),
+        "sha256": _sha("synthetic registry snapshot · Retatrutide · obesity · NCT99999999"),
         "retrieved_at": REVIEW_DATE + "T00:00:00Z",
+        "synthetic_demo": True,
+        "source_type": "synthetic_clinicaltrials_api_cache",
+        "note": "Placeholder only; no real ClinicalTrials.gov record or protocol text is represented."
     }
 
 
 def _candidate():
     source = _snapshot()
     candidate = {
-        "molecule_id": "DEMO-MOLECULE-001",
-        "label": "Условная молекула PharmaRadar",
-        "indication": "Условное показание для демонстрации",
+        "molecule_id": "DEMO-RETATRUTIDE-OBESITY-001",
+        "label": "Retatrutide · синтетическое демо",
+        "indication": "Ожирение · синтетическая демо-когорта",
         "nct": DEMO_NCT,
         "ranking_provenance": {
             "schema": "pharmaradar.commercial.catboost_manifest.v1",
             "ranking_type": "catboost_phase_transition",
-            "ranking_source": "DEMO ONLY · synthetic ranking manifest",
+            "ranking_source": "DEMO ONLY · synthetic Retatrutide / obesity ranking manifest",
             "ranking_sha256": _sha("synthetic ranking"),
             "ranking_date": REVIEW_DATE,
             "rank": 1,
-            "molecule_id": "DEMO-MOLECULE-001",
-            "label": "Условная молекула PharmaRadar",
+            "molecule_id": "DEMO-RETATRUTIDE-OBESITY-001",
+            "label": "Retatrutide · синтетическое демо",
             "catboost_score": 0.5,
             "baseline_phase": 2.0,
             "model_event": "demo_phase_transition",
@@ -79,15 +82,16 @@ def _candidate():
         "registry_match": {
             "nct": DEMO_NCT,
             "exact_match": True,
-            "matched_search_terms": ["DEMO-MOLECULE-001"],
-            "matched_interventions": ["DEMO-MOLECULE-001"],
+            "matched_search_terms": ["retatrutide"],
+            "matched_interventions": ["retatrutide"],
             "source": source,
+            "synthetic_placeholder": True,
         },
         "discovery": {
-            "cohort": {"nct": DEMO_NCT, "source": source, "title": "Синтетическая когорта"},
+            "cohort": {"nct": DEMO_NCT, "source": source, "title": "Retatrutide / obesity · synthetic cache placeholder"},
             "evidence_candidates": [],
         },
-        "review_decisions": {"kind": "acute", "nct": DEMO_NCT, "reviews": {}, "assumptions": {}},
+        "review_decisions": {"kind": "chronic", "nct": DEMO_NCT, "reviews": {}, "assumptions": {}},
         "identity_review": {
             "status": "approved",
             "reviewer": "DEMO ONLY — не эксперт",
@@ -300,8 +304,8 @@ def build_demo_package():
         "schema": "pharmaradar.commercial.route_comparison.v1",
         "demo_profile": True,
         "demo_disclaimer": DISCLAIMER,
-        "molecule": "Условная молекула PharmaRadar",
-        "indication": "Условное показание для демонстрации",
+        "molecule": "Retatrutide · синтетическое демо",
+        "indication": "Ожирение · синтетическая демо-когорта",
         "routes": routes,
         "refusal": {
             "basis": "incremental_no_project",
