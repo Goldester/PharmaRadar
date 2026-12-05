@@ -28,6 +28,8 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(candidate["indication"], "Ожирение · синтетическая демо-когорта")
         self.assertTrue(candidate["registry_match"]["synthetic_placeholder"])
         self.assertTrue(candidate["registry_match"]["source"]["synthetic_demo"])
+        self.assertTrue(candidate["identity_review"]["demo_only"])
+        self.assertTrue(candidate["review"]["demo_only"])
         self.assertEqual(candidate["registry_match"]["source"]["source_type"],
                          "synthetic_clinicaltrials_api_cache")
         self.assertTrue(candidate["registry_match"]["source"]["url"].startswith(
@@ -145,10 +147,13 @@ class FinanceDemoTest(unittest.TestCase):
             build_route_comparison(build_demo_package())
 
 
-    def test_demo_case_approvals_cannot_be_smuggled_by_removing_envelope_flag(self):
+    def test_demo_case_approvals_cannot_be_smuggled_by_removing_demo_flags(self):
         package = build_demo_package()
         package.pop("demo_profile")
-        with self.assertRaisesRegex(ValueError, "demo_profile"):
+        for route in package["routes"].values():
+            for case in route["cases"].values():
+                case.pop("demo_profile", None)
+        with self.assertRaisesRegex(ValueError, "demo approvals"):
             build_route_comparison(package)
 
     def test_changed_document_invalidates_financial_approval_digest(self):
