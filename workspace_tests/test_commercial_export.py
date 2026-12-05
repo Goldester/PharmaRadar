@@ -376,7 +376,7 @@ class CommercialExportTest(unittest.TestCase):
         self.assertEqual(missing_row[11], "Verify the selected protocol against the source-defined target cohort.")
         revenue_header = next(row for row in summary if len(row) > 9 and row[4] == "Выручка")
         self.assertEqual(revenue_header[9], "Причина пропуска")
-        pessimistic = next(row for row in summary if len(row) > 9 and row[3] == "pessimistic")
+        pessimistic = next(row for row in summary if len(row) > 9 and row[3] == "Пессимистичный")
         self.assertEqual(pessimistic[9], "Blocked by protocol applicability.")
 
     def test_empty_revenue_contract_scenarios_remain_blank_without_chart_or_zero(self):
