@@ -270,11 +270,8 @@ def project(dossier, ranking_context=None):
                     {'scope': cohort.get('scope'),
                      'protocol_applicability': cohort.get('protocol_applicability'),
                      'candidate': protocol_candidate})
-                protocol_steps = arr(protocol_candidate.get('steps'))
-                # cohort_estimate stores the unverified chain in `source`
-                # (via field(..., source=steps)); accept that current contract.
-                if not protocol_steps and isinstance(protocol_candidate.get('source'), list):
-                    protocol_steps = arr(protocol_candidate.get('source'))
+                source_key = 'steps' if arr(protocol_candidate.get('steps')) else 'source'
+                protocol_steps = arr(protocol_candidate.get(source_key))
                 for j, step in enumerate(protocol_steps):
                     step = obj(step)
                     unit = step.get('unit')
@@ -285,7 +282,7 @@ def project(dossier, ranking_context=None):
                              else 'Условная клиническая доля (benchmark) '+str(j))
                     fact = {'value': value, 'unit': unit, 'status': 'benchmark',
                             'reason': 'Протокольная применимость не подтверждена; не использовать как eligible или финансовый вход.'}
-                    path = cp+'/protocol_unverified_candidate/steps/'+str(j)
+                    path = cp+'/protocol_unverified_candidate/'+source_key+'/'+str(j)
                     add('Расчёт когорты · источники', field, fact, path, step)
                     if step.get('low') != step.get('high'):
                         range_rows('Расчёт когорты · источники', field,
