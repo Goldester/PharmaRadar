@@ -159,7 +159,8 @@ class AgentBUniversalDossierTests(unittest.TestCase):
              "eligibility": "Adults with atopic dermatitis. Exclusion Criteria: protocol exclusions."},
             {"criteria": criteria}, "atopic dermatitis",
         )
-        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["status"], "missing")
+        self.assertEqual(partial["match_status"], "partial")
         self.assertIn("severity", partial["missing_criteria"])
 
     def test_demo_records_are_isolated_and_protocol_partial_blocks_cohort(self):
@@ -194,7 +195,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
     def test_protocol_applicability_is_first_missing_link_and_blocks_revenue(self):
         co = _cohort()
         co["protocol_applicability"] = {
-            "status": "partial", "matched_criteria": ["age", "subtype"],
+            "status": "missing", "match_status": "partial", "matched_criteria": ["age", "subtype"],
             "missing_criteria": ["severity", "treatment_line", "contraindications"],
             "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
             "method": "Conservative protocol criteria comparison.",
@@ -305,7 +306,8 @@ class AgentBUniversalDossierTests(unittest.TestCase):
              "eligibility": "Adults with moderate-to-severe atopic dermatitis and inadequate response to topical therapy. Exclusion Criteria: no relevant contraindication to the illustrative regimen."},
             {"criteria": criteria}, "atopic dermatitis",
         )
-        self.assertEqual(narrower["status"], "mismatch")
+        self.assertEqual(narrower["status"], "missing")
+        self.assertEqual(narrower["match_status"], "mismatch")
         self.assertTrue(any(x["field"] == "age" for x in narrower["mismatches"]))
 
 
@@ -400,7 +402,8 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         result = assess_protocol_applicability(
             {"cohort_criteria": criteria}, definition, "atopic dermatitis"
         )
-        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["status"], "missing")
+        self.assertEqual(result["match_status"], "partial")
         self.assertIn("age", result["missing_criteria"])
 
 
