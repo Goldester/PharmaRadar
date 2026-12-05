@@ -105,6 +105,8 @@ class FinanceDemoTest(unittest.TestCase):
 
     def test_demo_screen_and_xlsx_route_values_share_same_engine_result(self):
         result = build_route_comparison(build_demo_package(), allow_demo=True)
+        self.assertEqual(result["refusal"]["status"], "scenario_assumption")
+        self.assertEqual(result["refusal"]["expected_npv"], 0)
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
         matrix = workbook["Матрица маршрутов"]
         self.assertEqual(matrix["E4"].value, result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
@@ -112,6 +114,8 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(matrix["E5"].value, result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
         self.assertEqual(matrix["E4"].value, 2_370_000)
         self.assertEqual(matrix["E5"].value, 400_000)
+        self.assertEqual([matrix[cell].value for cell in ("C6", "E6", "G6")], [0, 0, 0])
+        self.assertEqual([matrix[cell].value for cell in ("D6", "F6", "H6")], [None, None, None])
         summary = list(workbook["Итог"].values)
         self.assertTrue(any(row[0] == "Демо-предупреждение" and "условные" in row[1] for row in summary))
 
