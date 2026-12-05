@@ -777,14 +777,15 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(threshold["status"], "lower_bound")
         self.assertIsNotNone(threshold["break_even_net_price_per_unit"])
         self.assertTrue(threshold["break_even_population_inputs"])
-        approved_case = out["calculations"]["development"]["cases"]["base"]
+        raw_case = options["development"]["cases"]["base"]
+        calculated_case = out["calculations"]["development"]["cases"]["base"]
         self.assertEqual(
-            approved_case["candidate"]["identity_review"]["approved_evidence_sha256"],
-            dossier.identity_approval_digest(approved_case),
+            calculated_case["candidate"]["identity_review"]["approved_evidence_sha256"],
+            dossier.identity_approval_digest(raw_case),
         )
         self.assertEqual(
-            approved_case["candidate"]["review"]["approved_input_sha256"],
-            dossier.candidate_approval_digest(approved_case),
+            calculated_case["candidate"]["review"]["approved_input_sha256"],
+            dossier.candidate_approval_digest(raw_case),
         )
         self.assertFalse(out["rankings"]["base"]["manufacturing_partner"]["comparable"])
         case = options["licensing"]["cases"]["base"]

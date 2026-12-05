@@ -54,6 +54,7 @@ class FinanceDemoTest(unittest.TestCase):
                 self.assertEqual(case["patient_forecast"]["annual_schedule"][0]["gross_net_price_revenue"], 0)
                 self.assertEqual(case["patient_forecast"]["annual_schedule"][1]["gross_net_price_revenue"], expected_revenue)
                 self.assertEqual(case["cashflow"]["perspectives"]["izvarino"]["status"], "complete")
+                self.assertTrue(case["cashflow"]["perspectives"]["izvarino"]["metrics"]["probabilistic_model_specified"])
                 partner_status = case["cashflow"]["perspectives"]["manufacturing_partner"]["status"]
                 self.assertEqual(partner_status, "complete" if route_name == "localization" else "not_modelled")
                 self.assertEqual(case["candidate"]["identity_review"]["status"], "approved")
@@ -69,6 +70,9 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(result["decision"]["scenario_priority"]["pessimistic"], "localization")
         self.assertEqual(result["decision"]["scenario_priority"]["base"], "development")
         self.assertEqual(result["decision"]["scenario_priority"]["optimistic"], "development")
+        self.assertEqual(result["decision"]["break_even"]["development"]["status"], "calculated")
+        self.assertEqual(result["decision"]["break_even"]["licensing"]["status"], "not_calculated")
+        self.assertEqual(result["decision"]["break_even"]["localization"]["status"], "not_calculated")
         for route_name, expected_values in expected_company_npv.items():
             for scenario_name, expected_value in zip(
                 ("pessimistic", "base", "optimistic"), expected_values
