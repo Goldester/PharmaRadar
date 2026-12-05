@@ -648,5 +648,20 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["status"], "benchmark")
 
 
+
+
+    def test_conflicting_protocol_evidence_status_cannot_promote_cohort(self):
+        co = _cohort()
+        co["protocol_applicability"] = {
+            "status": "verified", "match_status": "partial",
+            "missing_criteria": ["severity"],
+            "reason": "Detailed matcher is partial despite an inconsistent top-level status.",
+        }
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["status"], "benchmark")
+
+
 if __name__ == "__main__":
     unittest.main()
