@@ -98,3 +98,5 @@ The live ClinicalTrials.gov records were checked on 2026-12-05. Preserve the reg
 The TRIUMPH-1 official title names obesity/overweight, while the brief summary identifies knee OA and OSA as subsets. Automatic indication discovery therefore treats obesity/overweight as title-supported candidates and keeps OA/OSA visible as research contexts unless explicitly selected. This is a conservative classification, not an assertion that the subsets are unimportant.
 
 ClinicalTrials.gov enrollment values above are retained only as study metadata. They are never used as Russian prevalence, eligible patients, treatment volume or revenue denominators.
+
+Mavacamten is the independent third-area molecule control without a prepared dossier card. ChEMBL record \`CHEMBL4297517\` resolves the INN \`mavacamten\`; research-code alias \`MYK-461\` is retained as a search term and resolves to the same candidate. The exact VALOR-HCM study identifier \`NCT04349072\` is then verified against the ClinicalTrials.gov record. This proves identity/study discovery only; it does not imply Russian registration or availability.
