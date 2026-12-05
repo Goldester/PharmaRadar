@@ -1,0 +1,43 @@
+# Finance demo profile
+
+The financial demonstration is deliberately isolated from working approvals.
+
+## Open the demo
+
+1. Start PharmaRadar normally.
+2. Open **Коммерческий анализ → Проверка и расчёт**.
+3. Switch to **Демопрофиль**. The page address uses `#commercial?tab=1&profile=demo`.
+4. Press **Загрузить пример**. The server returns a complete JSON route-comparison package with 12 independently digested cases (three scenarios × four routes).
+5. Press **Проверить и рассчитать**. The ordinary `build_route_comparison`, `build_scenarios`, `build_dossier` and `cashflow_engine.calculate` pipeline performs the calculations.
+
+All values, reviewers, source locators, cohort definitions, route feasibility statements and approval records are synthetic. Demo approval records are marked `demo_profile: true`, labelled **DEMO ONLY**, and rejected by the normal calculation path. They must never be copied into a working dossier.
+
+## Expected base-case checks
+
+All amounts are RUB. The demo uses an explicit 0% discount-rate assumption to make the arithmetic transparent; this is not a recommended company hurdle rate.
+
+| Route | Izvarino expected NPV | Contract manufacturer expected NPV |
+|---|---:|---:|
+| Development | 2,370,000 | Not modelled |
+| Licensing | 2,050,000 | Not modelled |
+| Localization | **2,370,000** | 45,000 |
+| Rights acquisition | **400,000** | Not modelled |
+
+Localization includes a 30,000 technology-transfer payment, contract-manufacturing fees, partner CAPEX of 25,000, production cost of 10,000 and two paired internal transfers. Rights acquisition includes a 1,700,000 upfront payment and a 400,000 milestone payment. The three scenario revenue inputs are 2,000,000 / 2,500,000 / 3,000,000 RUB before route costs.
+
+## Checks for the build agent
+
+From a clean checkout on the finance branch:
+
+```sh
+python -m unittest workspace_tests.test_finance_demo workspace_tests.test_commercial_export
+python -m unittest discover -s workspace_tests
+cd web
+npm ci
+npm run build
+npm run e2e
+```
+
+Open `#commercial?tab=1&profile=demo`, load the sample and verify the four-route matrix, all 12 cases, separate owner NPVs, both visible demo review gates, the two base control values above, and the XLSX download. Then switch back to the working profile and verify the same demo package is rejected.
+
+After the frontend build, sync the generated `pharmaradar/static` assets using the repository's normal packaging/build workflow. Do not copy any personal profile, cache, database, JSON input or exported workbook into the distribution archive.
