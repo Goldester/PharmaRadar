@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { PreliminaryCard } from "./preliminary-card"
 import { ReviewForms } from "./review-forms"
+import { FinanceInputs } from "./finance-inputs"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, request, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -457,7 +458,7 @@ function Draft({
           </div>
         </div>
       )}
-      {!choice && <PreliminaryCard id={id} index={row ? index : 0} />}
+      <PreliminaryCard id={id} index={row ? index : 0} />
       <Evidence label="Полное досье и источники" value={r} />
     </>
   )
@@ -846,6 +847,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     demo = useJob("finance-demo")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [financeDirty, setFinanceDirty] = useState(false)
+  const [submittedFinance, setSubmittedFinance] = useState<string>()
   const [hashes, setHashes] = useState<Obj>()
   const [demoProfile, setDemoProfile] = useState(false)
   useEffect(() => {
@@ -859,6 +862,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   }, [])
   const edit = (s: string) => {
     setText(s)
+    setFinanceDirty(false)
     setHashes(undefined)
     setError("")
   }
@@ -888,6 +892,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     })
   const calculate = (hash: boolean) =>
     run(async () => {
+      if (financeDirty) throw new Error("Примени или отмени финансовые предпосылки.")
       const request = readPayload(text)
       if (hash) {
         if (request.operation) {
@@ -904,7 +909,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         setHashes(await response.json())
         return
       }
-        finance.submit("Расчёт · " + request.label, {
+        setSubmittedFinance(text)
+      finance.submit("Расчёт · " + request.label, {
         kind: "finance",
         query: "",
         operation: request.operation,
@@ -927,6 +933,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         labels={["Предварительное досье", "Проверка и расчёт"]}
         active={tab}
         select={(tab) => {
+          if (financeDirty && !confirm("Отменить неприменённые финансовые правки?")) return
+          setFinanceDirty(false)
           update({ tab })
           setError("")
         }}
@@ -1062,7 +1070,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 aria-label="Открыть пакет для проверки"
                 className="sr-only"
                 accept=".json"
-                disabled={busy}
+                disabled={busy || financeDirty || finance.busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   e.target.value = ""
@@ -1074,12 +1082,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               />
             </label>
             {review.job?.status === "done" && (
-              <button disabled={busy} className="btn" onClick={() => open(review.job!.id)}>
+              <button disabled={busy || financeDirty || finance.busy} className="btn" onClick={() => open(review.job!.id)}>
                 Открыть последний пакет
               </button>
             )}
             {text && (
-              <button className="btn" onClick={download}>
+              <button className="btn" disabled={financeDirty} onClick={download}>
                 <Download size={16} />
                 Сохранить JSON
               </button>
@@ -1091,10 +1099,11 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             placeholder="JSON пакета для проверки"
             spellCheck={false}
             value={text}
-            disabled={busy}
+            disabled={busy || financeDirty || finance.busy}
             onChange={(e) => edit(e.target.value)}
           />
-          <ReviewForms text={text} disabled={busy || finance.busy} submit={(gate, record) => void run(async () => {
+          <FinanceInputs text={text} disabled={busy || finance.busy} onDirty={setFinanceDirty} apply={packet => edit(JSON.stringify(packet, null, 2))} />
+          <ReviewForms text={text} disabled={busy || finance.busy || financeDirty} submit={(gate, record) => void run(async () => {
             const packet = JSON.parse(text)
             const result = await request<Obj>("review-approval", "POST", { packet, gate, record })
             edit(JSON.stringify(result, null, 2))
@@ -1104,12 +1113,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             автоматически.
           </p>
           <div className="actions my-4">
-            <button className="btn" disabled={busy || !text} onClick={() => calculate(true)}>
+            <button className="btn" disabled={busy || !text || financeDirty} onClick={() => calculate(true)}>
               Вычислить SHA-256
             </button>
             <button
               className="btn primary"
-              disabled={busy || !text || finance.busy}
+              disabled={busy || !text || finance.busy || financeDirty}
               onClick={() => calculate(false)}
             >
               Проверить и рассчитать
@@ -1127,7 +1136,9 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 </div>
               </div>
             ))}
-          <Progress state={finance}>{(r, id) => <><FinanceReport r={r} /><div className="actions my-3"><XlsxDownload id={id}/></div></>}</Progress>
+          {finance.job?.status === "done" && (financeDirty || submittedFinance !== text) ? (
+            <p className="notice warn" role="status">Предыдущий расчёт относится к прежним предпосылкам. Примени правки, получи подтверждение и рассчитай заново.</p>
+          ) : <Progress state={finance}>{(r, id) => <><FinanceReport r={r} /><div className="actions my-3"><XlsxDownload id={id}/></div></>}</Progress>}
         </>
       )}
     </section>
