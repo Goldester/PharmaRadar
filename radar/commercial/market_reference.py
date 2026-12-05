@@ -5,6 +5,7 @@ import re
 AD = "https://base.garant.ru/410443713/"
 PAH = "https://base.garant.ru/410482488/3e22e51c74db8e0b182fad67b502e640/"
 HBV = "https://base.garant.ru/411274117/"
+EMA_FORXIGA = "https://www.ema.europa.eu/en/documents/product-information/forxiga-epar-product-information_en.pdf"
 CHECKED = "2026-12-03"
 ALIASES = {"type 2 diabetes": "type2 diabetes",
            "type 2 diabetes mellitus": "type2 diabetes",
@@ -12,6 +13,10 @@ ALIASES = {"type 2 diabetes": "type2 diabetes",
            "diabetes mellitus type 2": "type2 diabetes",
            "сахарный диабет 2 типа": "type2 diabetes",
            "сахарный диабет 2-го типа": "type2 diabetes",
+           "сахарный диабет ii типа": "type2 diabetes",
+           "сд2": "type2 diabetes",
+           "type ii diabetes mellitus": "type2 diabetes",
+           "t2dm": "type2 diabetes",
            "muscular atrophy, spinal": "spinal muscular atrophy",
            "spinal muscular atrophy (sma)": "spinal muscular atrophy",
            "спинальная мышечная атрофия": "spinal muscular atrophy",
@@ -88,6 +93,12 @@ REGIMENS = {
         ("селексипаг", "tablet", "мкг", 200, 728, "fixed_200mcg_twice_daily_reference_only", PAH, "2024"),
         ("селексипаг", "tablet", "мкг", 800, 728, "fixed_800mcg_twice_daily_reference_only", PAH, "2024"),
         ("мацитентан", "tablet", "мг", 10, 364, "adult_10mg_daily", PAH, "2024")],
+    "type2 diabetes": [
+        ("дапаглифлозин", "tablet", "мг", 10, 364, "adult_10mg_daily", EMA_FORXIGA, "2026-03-12")],
+    "heart failure": [
+        ("дапаглифлозин", "tablet", "мг", 10, 364, "adult_10mg_daily", EMA_FORXIGA, "2026-03-12")],
+    "chronic kidney disease": [
+        ("дапаглифлозин", "tablet", "мг", 10, 364, "adult_10mg_daily", EMA_FORXIGA, "2026-03-12")],
 }
 
 def reference_costs(indication, anchors):
