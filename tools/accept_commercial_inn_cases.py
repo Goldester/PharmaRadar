@@ -36,6 +36,22 @@ def compact(row, keys):
     return {key: row[key] for key in keys if key in row}
 
 
+def classify_probe(summary):
+    substage_errors = []
+    literature_status = summary.get("literature")
+    if literature_status in {"partial", "error", "source_unavailable", "timeout"}:
+        substage_errors.append(f"global_literature_{literature_status}")
+    if any(row.get("error") for row in summary.get("indications", [])):
+        substage_errors.append("indication_dossier_error")
+    job_status = summary.get("job")
+    probe_status = (
+        "timeout" if job_status == "timeout"
+        else "partial" if job_status != "done" or summary.get("error") or substage_errors
+        else "done"
+    )
+    return probe_status, substage_errors
+
+
 def detail_summary(result):
     summary = commerce_summary(result)
     summary["identity_resolution_detail"] = result.get("identity_resolution")
@@ -72,17 +88,9 @@ def main():
                         timeout=CASE_TIMEOUT_SECONDS,
                     )
                     summary = detail_summary(result)
-                    substage_errors = []
-                    if summary.get("literature") == "error":
-                        substage_errors.append("global_literature_error")
-                    if any(row.get("error") for row in summary.get("indications", [])):
-                        substage_errors.append("indication_dossier_error")
+                    probe_status, substage_errors = classify_probe(summary)
                     summary["substage_errors"] = substage_errors
-                    summary["probe_status"] = (
-                        "timeout" if summary["job"] == "timeout"
-                        else "partial" if summary["job"] != "done" or summary["error"] or substage_errors
-                        else "done"
-                    )
+                    summary["probe_status"] = probe_status
                     report(f"INN {inn} · independent commercial source probe", summary)
                     if summary["probe_status"] != "done":
                         failed_cases.append({
