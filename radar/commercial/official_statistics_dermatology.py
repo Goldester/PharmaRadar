@@ -26,6 +26,7 @@ CHILD_SOURCE = {
     "publication_year": 2025,
     "checked_on": "2026-12-05",
     "sha256": None,
+    "coverage_note": "2024 population rates use population as of 2024-01-01; source excludes Donetsk People's Republic, Luhansk People's Republic, Zaporizhzhia and Kherson regions.",
     "provenance": "manual_transcription_from_public_statistical_table",
     "rights_status": "limited_factual_observations_only_no_bulk_reuse_asserted",
 }
@@ -144,7 +145,9 @@ def records():
     child_population = "Дети 0–14 лет"
     child_denominator = (
         "Детское население 0–14 лет; таблица содержит число впервые "
-        "диагностированных пациентов и частоту на 100 000 детского населения."
+        "диагностированных пациентов и частоту на 100 000 детского населения. "
+        "Для показателей 2024 года знаменатель рассчитан по населению на 01.01.2024; "
+        "источник исключает ДНР, ЛНР, Запорожскую и Херсонскую области."
     )
     for year, count, rate in (
         (2023, 169659, 669.7),
@@ -174,8 +177,9 @@ def records():
                 method="Absolute first-diagnosis count and corresponding rate transcribed from table 5.82; not prevalence.",
                 limitation=(
                     "Incident diagnoses only, not registered prevalent stock and "
-                    "not a treatment-eligible cohort. Do not combine with the adult "
-                    "18+ series or infer adult counts."
+                    "not a treatment-eligible cohort. For 2024 the source denominator is "
+                    "population as of 01.01.2024 and excludes DNR, LNR, Zaporizhzhia and "
+                    "Kherson regions. Do not combine with the adult 18+ series or infer adult counts."
                 ),
             ))
     return out

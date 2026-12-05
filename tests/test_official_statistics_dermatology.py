@@ -41,6 +41,8 @@ class DermatologyStatisticsTest(unittest.TestCase):
         self.assertEqual(rates, {2023: 669.7, 2024: 636.3})
         self.assertTrue(all(x["metric"] == "first_diagnosis" for x in rows))
         self.assertTrue(all(x["source"]["provider"] == "minzdrav_cniiioiz" for x in rows))
+        self.assertIn("2024-01-01", rows[-1]["source"]["coverage_note"])
+        self.assertIn("Херсонскую", rows[-1]["denominator_definition"])
         self.assertTrue(all(x["locator"]["table"] == "5.82" for x in rows))
         self.assertTrue(all(x["eligible_population"] is None for x in rows))
 

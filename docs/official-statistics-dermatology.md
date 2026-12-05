@@ -40,7 +40,10 @@ Source: https://mednet.ru/images/materials/statistika/2025/05_%D0%97%D0%B0%D0%B1
 Locator: table 5.82, page 169, row "Российская Федерация".
 
 These are incident diagnoses, not prevalent disease stock. They must not be
-added to adult observations or interpreted as eligible patients.
+added to adult observations or interpreted as eligible patients. For 2024 the
+published rates use the population denominator as of 01.01.2024; the source
+excludes the Donetsk People's Republic, Luhansk People's Republic, Zaporizhzhia
+and Kherson regions.
 
 ## Contract and limitations
 
