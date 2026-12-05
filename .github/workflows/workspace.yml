@@ -140,7 +140,7 @@ jobs:
           trap 'kill "$service" 2>/dev/null || true; if test -n "$demo_service"; then kill "$demo_service" 2>/dev/null || true; fi' EXIT
           cd "$GITHUB_WORKSPACE/web"
           npx playwright install --with-deps chromium
-          npm run e2e
+          PHARMARADAR_RELEASE_ROOT="$GITHUB_WORKSPACE/../candidate" npm run e2e
           kill "$service" 2>/dev/null || true
           wait "$service" 2>/dev/null || true
           cd "$GITHUB_WORKSPACE/../desktop"
