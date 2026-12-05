@@ -318,11 +318,19 @@ def _partial_cashflow(model, integration, coverage, forecast):
                 global_missing.append("cashflow_model.tax_treatment." + owner)
     if not isinstance(model.get("discount_rate"), dict):
         global_missing.append("cashflow_model.discount_rate")
+    if not isinstance(model.get("routes"), dict):
+        global_missing.append("cashflow_model.routes")
+    else:
+        for owner in ("izvarino", "manufacturing_partner"):
+            if owner not in routes:
+                global_missing.append("cashflow_model.routes." + owner)
     if not flows:
         global_missing.append("cashflow_model.cash_flows")
     for event in model.get("events") or []:
-        if isinstance(event, dict) and (event.get("conditional_probability") or {}).get("status") == "missing":
-            global_missing.append("cashflow_model.events." + str(event.get("id")) + ".conditional_probability")
+        if isinstance(event, dict):
+            probability = event.get("conditional_probability")
+            if not isinstance(probability, dict) or probability.get("status") == "missing" or probability.get("value") is None:
+                global_missing.append("cashflow_model.events." + str(event.get("id")) + ".conditional_probability")
     metrics = {
         "expected_npv": None, "expected_inflows_pv": None, "expected_outflows_pv": None,
         "irr": None, "irr_note": None, "simple_payback_year": None,
@@ -334,11 +342,15 @@ def _partial_cashflow(model, integration, coverage, forecast):
     all_missing = list(global_missing)
     for owner in ("izvarino", "manufacturing_partner"):
         owned = [row for row in flows if isinstance(row, dict) and row.get("owner") == owner]
-        partner_not_modelled = owner == "manufacturing_partner" and routes.get(owner) is None and not owned
+        partner_not_modelled = (
+            owner == "manufacturing_partner" and isinstance(model.get("routes"), dict)
+            and owner in routes and routes.get(owner) is None and not owned
+        )
         missing = list(global_missing)
         if owner == "izvarino" and routes.get(owner) is None:
             missing.append("cashflow_model.routes.izvarino")
-        rate = (model.get("discount_rate") or {}).get(owner)
+        rates = model.get("discount_rate") if isinstance(model.get("discount_rate"), dict) else {}
+        rate = rates.get(owner)
         if not isinstance(rate, dict) or rate.get("status") == "missing" or rate.get("value") is None:
             missing.append("cashflow_model.discount_rate." + owner)
         if not partner_not_modelled and not owned:
