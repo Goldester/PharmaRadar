@@ -123,7 +123,7 @@ def _reviewed_evidence(inputs):
     return normalized
 
 
-def _validate_candidate(candidate, payload):
+def _validate_candidate(candidate, payload, *, allow_demo=False):
     if not isinstance(candidate, dict):
         raise ValueError("candidate: expected an object")
     nct = _text(candidate.get("nct"), "candidate.nct").upper()
@@ -185,6 +185,15 @@ def _validate_candidate(candidate, payload):
     identity_review = candidate.get("identity_review")
     if not isinstance(identity_review, dict) or identity_review.get("status") != "approved":
         raise ValueError("candidate.identity_review.status must be approved before dossier modeling")
+    review = candidate.get("review")
+    if not isinstance(review, dict) or review.get("status") != "approved":
+        raise ValueError("candidate.review.status must be approved before financial modeling")
+    if not allow_demo and any(
+        approval.get("demo_only") is True
+        or str(approval.get("reviewer") or "").strip().casefold().startswith("demo only")
+        for approval in (identity_review, review)
+    ):
+        raise ValueError("Synthetic demo approvals are invalid outside the isolated demo profile")
     _text(identity_review.get("reviewer"), "candidate.identity_review.reviewer")
     _text(identity_review.get("rationale"), "candidate.identity_review.rationale")
     _text(identity_review.get("evidence_locator"), "candidate.identity_review.evidence_locator")
@@ -207,9 +216,6 @@ def _validate_candidate(candidate, payload):
             "candidate identity evidence changed after review; recalculate identity-digest and obtain approval again"
         )
 
-    review = candidate.get("review")
-    if not isinstance(review, dict) or review.get("status") != "approved":
-        raise ValueError("candidate.review.status must be approved before financial modeling")
     _text(review.get("reviewer"), "candidate.review.reviewer")
     _text(review.get("rationale"), "candidate.review.rationale")
     try:
@@ -462,7 +468,7 @@ def build_dossier(payload, *, allow_demo=False):
         raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise ValueError("Dossier input must be an object with schema_version=1")
-    candidate = _validate_candidate(payload.get("candidate"), payload)
+    candidate = _validate_candidate(payload.get("candidate"), payload, allow_demo=allow_demo)
 
     patient_config = payload.get("patient_forecast")
     if not isinstance(patient_config, dict) or not isinstance(patient_config.get("inputs"), dict):
