@@ -203,6 +203,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         co["protocol_applicability"] = {
             "status": "missing", "match_status": "partial", "matched_criteria": ["age", "subtype"],
             "missing_criteria": ["severity", "treatment_line", "contraindications"],
+            "mismatches": [{"field": "severity", "target": "severe", "protocol": "mild"}],
             "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
             "method": "Conservative protocol criteria comparison.",
             "reason": "Protocol criteria are only partially mapped.",
@@ -214,6 +215,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         result = build_revenue_contract(co, _funnel(), [_anchor()])
         self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
         self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertEqual(result["first_missing_link"]["mismatches"][0]["field"], "severity")
         self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["value"], 800)
         self.assertTrue(all(x["manufacturer_revenue"]["value"] is None for x in result["revenue_scenarios"]))
 

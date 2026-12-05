@@ -552,9 +552,11 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
             "source": protocol_applicability.get("source"),
             "method": protocol_applicability.get("method"),
             "reason": protocol_reason,
-            "required_evidence": protocol_applicability.get("missing_criteria") or
-                                 ["age", "subtype", "severity", "treatment_line", "contraindications"],
-            "next_action": "Verify the ClinicalTrials.gov eligibility criteria against the source-defined target cohort before promoting the candidate patient count."
+            "mismatches": protocol_applicability.get("mismatches") or [],
+            "required_evidence": (protocol_applicability.get("missing_criteria") or
+                                  [x.get("field") for x in protocol_applicability.get("mismatches") or []] or
+                                  ["age", "subtype", "severity", "treatment_line", "contraindications"]),
+            "next_action": "Resolve the listed protocol/target conflicts and verify any still-missing criteria against the source-defined target cohort before promoting the candidate patient count."
         }
         actual_fields["eligible_patients"] = eligible
     actual_revenue_value = None
