@@ -94,9 +94,44 @@ def _contracts(result):
     return out
 
 
+def _revenue_contracts(result):
+    for dossier in result.get("indication_dossiers") or result.get("label_indication_dossiers") or []:
+        if not isinstance(dossier, dict):
+            continue
+        preliminary = dossier.get("preliminary_potential") or {}
+        if not isinstance(preliminary, dict):
+            continue
+        revenue_contract = preliminary.get("revenue_contract")
+        if not isinstance(revenue_contract, dict):
+            revenue_contract = (preliminary.get("funnel") or {}).get("revenue_contract")
+        if isinstance(revenue_contract, dict):
+            yield (dossier.get("indication") or revenue_contract.get("scope", {}).get("indication"),
+                   dossier.get("anchor_nct") or revenue_contract.get("scope", {}).get("anchor_nct"),
+                   revenue_contract)
+
+
 def _scenario_revenue_rows(result):
     rows = []
+    new_contracts = list(_revenue_contracts(result))
+    new_indications = {indication for indication, _nct, _contract in new_contracts}
+    for indication, nct, revenue_contract in new_contracts:
+        scope = revenue_contract.get("scope") or {}
+        group_label = scope.get("population_id") or scope.get("indication") or "RU cohort"
+        for scenario in revenue_contract.get("revenue_scenarios") or []:
+            if not isinstance(scenario, dict):
+                continue
+            revenue = scenario.get("manufacturer_revenue") or {}
+            if not isinstance(revenue, dict):
+                revenue = {}
+            rows.append((
+                indication, nct, group_label, scenario.get("scenario_id"),
+                revenue.get("value"), revenue.get("unit"), revenue.get("status"),
+                revenue.get("method") or revenue.get("assumption") or revenue.get("reason"),
+                revenue.get("source"),
+            ))
     for indication, nct, contract in _contracts(result):
+        if indication in new_indications:
+            continue
         for index, group in enumerate(contract.get("reference_scenario_groups") or []):
             if not isinstance(group, dict):
                 continue
@@ -145,19 +180,22 @@ def _summary_rows(result, cases):
         ("Схема", result.get("schema") or result.get("schema_version")),
         ("Предупреждение", "Предварительные и сценарные данные не являются подтверждёнными фактами."),
     ]
+    new_revenue_contracts = list(_revenue_contracts(result))
+    new_revenue_indications = {indication for indication, _nct, _contract in new_revenue_contracts}
     for indication, nct, contract in _contracts(result):
         funnel = contract.get("funnel") or {}
         scoped = funnel.get("scoped_market") or {}
         scoped_inputs = scoped.get("inputs") or {}
         eligible = scoped_inputs.get("eligible") or (funnel.get("actual") or {}).get("inputs", {}).get("eligible_patients") or {}
-        rows.extend([
-            (f"Когорта · определение · {indication}", {
-                "scope": scoped.get("scope") or contract.get("scope"),
-                "eligible_evidence": eligible,
-                "historical_estimates": contract.get("historical_cohort_estimates"),
-            }),
-            (f"Когорта · численность eligible · {indication}", eligible.get("value")),
-        ])
+        if indication not in new_revenue_indications:
+                rows.extend([
+                (f"Когорта · определение · {indication}", {
+                    "scope": scoped.get("scope") or contract.get("scope"),
+                    "eligible_evidence": eligible,
+                    "historical_estimates": contract.get("historical_cohort_estimates"),
+                }),
+                (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+            ])
         rows.extend([
             (f"Показание · {indication} · NCT", nct),
             (f"Коммерческий вывод · {indication}", (contract.get("commercial_conclusion") or {}).get("action")),
@@ -175,7 +213,23 @@ def _summary_rows(result, cases):
             (f"Показание · {route or 'маршрут'} · {name}", candidate.get("indication")),
             (f"NCT · {route or 'маршрут'} · {name}", candidate.get("nct")),
         ])
+    for indication, nct, revenue_contract in new_revenue_contracts:
+        scope = revenue_contract.get("scope") or {}
+        actual = revenue_contract.get("actual_estimate") or {}
+        eligible = actual.get("eligible_patients") or {}
+        annual = actual.get("annual_manufacturer_revenue") or {}
+        rows.extend([
+            (f"Когорта · scope revenue_contract · {indication}", scope),
+            (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+            (f"Фактическая выручка досье · 52-week equivalent · не NPV · {indication}", annual.get("value")),
+            (f"Фактические предпосылки revenue_contract · {indication}", actual),
+            (f"Benchmark · зарегистрированный ceiling · {indication}",
+             (revenue_contract.get("benchmarks") or {}).get("registered_ceiling")),
+            (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
+        ])
     for indication, nct, contract in _contracts(result):
+        if indication in new_revenue_indications:
+            continue
         for revenue in _scenario_revenue_rows({
             "indication_dossiers": [{"indication": indication, "anchor_nct": nct,
                                      "commercial_contract": contract}]
@@ -220,6 +274,32 @@ def _flatten_funnel(value, path):
 
 def _funnel_rows(result):
     rows = []
+    for indication, nct, revenue_contract in _revenue_contracts(result):
+        for section in ("actual_estimate", "benchmarks"):
+            values = revenue_contract.get(section) or {}
+            for field, fact in values.items():
+                if not isinstance(fact, dict):
+                    continue
+                source = fact.get("source")
+                locator = None
+                if isinstance(source, dict):
+                    locator = source.get("locator") or source.get("reference")
+                elif isinstance(source, list):
+                    locator = "; ".join(str(item.get("locator") or item.get("reference") or "")
+                                        for item in source if isinstance(item, dict))
+                rows.append((
+                    f"{indication} · revenue_contract.{section}.{field}",
+                    fact.get("value"), fact.get("unit"), fact.get("status"), fact.get("date"),
+                    source, locator, fact.get("method"), fact.get("assumption"), fact.get("reason"),
+                ))
+        missing = revenue_contract.get("first_missing_link")
+        if isinstance(missing, dict):
+            rows.append((
+                f"{indication} · revenue_contract.first_missing_link",
+                missing.get("field"), missing.get("stage"), "missing", None, None,
+                missing.get("required_evidence"), missing.get("next_action"), None,
+                missing.get("reason"),
+            ))
     for indication, nct, contract in _contracts(result):
         funnel = contract.get("funnel") or {}
         for section in ("actual", "scoped_market", "prices", "foreign_price_references",
