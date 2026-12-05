@@ -174,6 +174,7 @@ def create_app(home=None, bundle=None):
                 ]
         return dict(
             path=str(store.home),
+            demo_profile=(store.home / ".pharmaradar-demo-profile").is_file(),
             version=__version__,
             active=folder.name if folder else None,
             packages=store.packages(),
