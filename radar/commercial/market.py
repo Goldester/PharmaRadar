@@ -57,7 +57,7 @@ def calculate(kind, inputs):
     missing = [key for key in REQUIRED[kind] + COMMON if v[key] is None]
     unit = {"acute": "episodes", "prevention": "courses", "chronic": "patients",
             "staged": "patients", "one_time": "patients"}[kind]
-    result = {"kind": kind, "missing": missing, "monthly": [],
+    result = {"kind": kind, "missing": missing, "missing_optional": [key for key in COSTS if v[key] is None], "monthly": [],
               "eligible_annual": None, "eligible_annual_unit": unit,
               "starts_annual": None, "starts_annual_unit": unit,
               "units_annual": None, "units_annual_unit": "treatment_units",
