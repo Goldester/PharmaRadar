@@ -286,9 +286,11 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         case["candidate"]["review"]["approved_input_sha256"] = candidate_approval_digest(case)
 
         after = build_route_comparison(package, allow_demo=True)
-        self.assertNotEqual(after["decision"]["first_route_to_study"], "development")
-        self.assertEqual(after["decision"]["scenario_priority"]["pessimistic"], "development")
-        self.assertNotEqual(after["decision"]["scenario_priority"]["base"], "development")
+        self.assertEqual(before["decision"]["scenario_priority"]["pessimistic"], "localization")
+        self.assertEqual(after["decision"]["first_route_to_study"], "localization")
+        self.assertEqual(after["decision"]["scenario_priority"]["pessimistic"], "localization")
+        self.assertEqual(after["decision"]["scenario_priority"]["base"], "localization")
+        self.assertEqual(after["decision"]["scenario_priority"]["optimistic"], "development")
         self.assertEqual(after["decision"]["priority_status"], "scenario_sensitive")
 
 
