@@ -106,7 +106,7 @@ FIELD_LABELS = {
     "cash_flows": "Денежные потоки", "cashflow_coverage": "Полнота денежных потоков",
     "amount": "Сумма", "currency": "Валюта", "owner": "Владелец экономики",
     "category": "Категория потока", "direction": "Направление", "year": "Год",
-    "calendar_year": "Календарный год", "conditional_on": "Условие",
+    "calendar_year": "Календарный год", "year": "год", "eligible": "Целевая когорта", "rights": "Права",\n    "protocol_unverified_cohort": "Непроверенный кандидат когорты", "conditional_on": "Условие",
     "internal_transfer": "Внутренний перевод", "transaction_id": "ID парного перевода",
     "input_trace": "Трассировка входов", "treatment_starts": "Начала терапии",
     "patient_months": "Пациенто-месяцы", "active_patients_year_end": "Активные пациенты на конец года",
