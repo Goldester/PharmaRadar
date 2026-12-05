@@ -178,6 +178,19 @@ class CommercialExportTest(unittest.TestCase):
         sources = list(workbook["Источники"].values)
         self.assertTrue(any(isinstance(row[0], str) and row[0] == "https://example.org/cohort" for row in sources))
 
+
+    def test_empty_revenue_contract_scenarios_remain_blank_without_chart_or_zero(self):
+        result = preliminary_with_revenue_contract()
+        for scenario in result["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["revenue_scenarios"]:
+            scenario["manufacturer_revenue"]["value"] = None
+            scenario["manufacturer_revenue"]["status"] = "missing"
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        scenario_rows = [row for row in summary if isinstance(row[0], str) and "Сценарная выручка досье" in row[0]]
+        self.assertEqual(len(scenario_rows), 3)
+        self.assertTrue(all(row[1] is None for row in scenario_rows))
+        self.assertEqual(len(workbook["Итог"]._charts), 0)
+
     def test_route_matrix_keeps_owner_npvs_numeric_and_separate(self):
         routes = {}
         for route in ("development", "licensing", "localization", "rights_acquisition"):
