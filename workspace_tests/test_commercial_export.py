@@ -252,6 +252,28 @@ class CommercialExportTest(unittest.TestCase):
         self.assertEqual(len(workbook["Итог"]._charts), 1)
 
 
+    def test_empty_top_level_revenue_contract_falls_back_to_nested_contract(self):
+        result = preliminary_with_revenue_contract()
+        result["indication_dossiers"][0]["revenue_contract"] = {}
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        annual = next(
+            row for row in summary
+            if isinstance(row[0], str) and row[0].startswith("Оценка выручки досье")
+        )
+        self.assertIsNone(annual[1])
+        scenario_rows = [
+            row for row in summary
+            if isinstance(row[0], str) and row[0].startswith("Сценарная выручка досье")
+        ]
+        self.assertEqual([row[1] for row in scenario_rows], [100000, 200000, 300000])
+        self.assertTrue(any(
+            isinstance(row[0], str) and row[0].startswith("Revenue contract используется в NPV?")
+            and row[1] is False for row in summary
+        ))
+        self.assertEqual(len(workbook["Итог"]._charts), 1)
+
+
     def test_xlsx_reads_revenue_contract_from_label_dossier_container(self):
         result = preliminary_with_revenue_contract()
         dossier = result["indication_dossiers"].pop()
