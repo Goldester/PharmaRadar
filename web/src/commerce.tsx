@@ -209,7 +209,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
     manufacturer_price: "Цена производителя",
   }
   const facts = [
-    ["Доступная когорта", actual.eligible_patients],
+    ["Численность целевой когорты (eligible)", actual.eligible_patients],
     ["Доля доступа", actual.access_fraction],
     ["Доля охвата", actual.share_fraction],
     ["Упаковок на пациента в год", actual.packs_per_treated_patient_year],
