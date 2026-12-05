@@ -131,15 +131,15 @@ class CommercialExportTest(unittest.TestCase):
         book = load_workbook(BytesIO(render(preliminary())), data_only=True)
         self.assertIn("Воронка", book.sheetnames)
         funnel = list(book["Воронка"].values)
-        self.assertIn(("synthetic condition · NCT00000001 · actual.eligible", 120, "patients_RU",
-            "estimate", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None, None, None), funnel)
-        self.assertIn(("synthetic condition · NCT00000001 · actual.rights", "reviewed", "rights_status",
-            "verified", "2026-02-03", "synthetic contract", "clause 2", "review", None, None, None, None), funnel)
+        self.assertIn(("synthetic condition · NCT00000001 · Фактические данные.Целевая когорта", 120, "пациентов (Россия)",
+            "Оценка", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None, None, None), funnel)
+        self.assertIn(("synthetic condition · NCT00000001 · Фактические данные.Права", "Проверено", "статус прав",
+            "Подтверждено источником", "2026-02-03", "synthetic contract", "clause 2", "review", None, None, None, None), funnel)
         self.assertTrue(any("reconsider_if" in str(row) or "verified eligible population" in str(row)
             for row in book["Итог"].values))
         approvals = list(book["Подтверждения"].values)
-        self.assertTrue(any(row[2] == "identity" and row[3] == "pending" for row in approvals))
-        self.assertTrue(any(row[2] == "commercial" and row[3] == "pending" for row in approvals))
+        self.assertTrue(any(row[2] == "Идентичность" and row[3] == "Ожидает подтверждения" for row in approvals))
+        self.assertTrue(any(row[2] == "Коммерческие предпосылки" and row[3] == "Ожидает подтверждения" for row in approvals))
         self.assertTrue(any(row[1] == "https://example.org/source" for row in book["Источники"].values))
 
     def test_finance_sku_and_both_approval_gates(self):
@@ -147,25 +147,25 @@ class CommercialExportTest(unittest.TestCase):
             "cases": {name: approved_case() for name in ("pessimistic", "base", "optimistic")}}
         book = load_workbook(BytesIO(render(result)), data_only=True)
         approvals = list(book["Подтверждения"].values)
-        self.assertTrue(any(row[2] == "identity" and row[3] == "approved" and row[6] == "b" * 64 for row in approvals))
-        self.assertTrue(any(row[2] == "commercial" and row[3] == "approved" and row[6] == "c" * 64 for row in approvals))
+        self.assertTrue(any(row[2] == "Идентичность" and row[3] == "Подтверждено" and row[6] == "b" * 64 for row in approvals))
+        self.assertTrue(any(row[2] == "Коммерческие предпосылки" and row[3] == "Подтверждено" and row[6] == "c" * 64 for row in approvals))
         annual = list(book["Годовой прогноз"].values)
         self.assertTrue(any(row[6] == "sku-A" and row[7] == 120 and row[8] == 1200 for row in annual))
         flows = list(book["Денежные потоки"].values)
-        self.assertTrue(any(row[2] == "sale" and row[7] == 1200 and row[8] == "scenario" for row in flows))
+        self.assertTrue(any(row[2] == "sale" and row[7] == 1200 and row[8] == "Сценарное допущение" for row in flows))
         self.assertTrue(any(row[2] == "expected_npv" or row[5] == 500 for row in book["Сценарии"].values))
 
 
     def test_summary_has_numeric_cohort_and_three_revenue_scenarios_with_chart(self):
         book = load_workbook(BytesIO(render(preliminary())), data_only=True)
         summary = list(book["Итог"].values)
-        self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
+        self.assertTrue(any(row[0].startswith("Когорта · численность целевой группы · synthetic condition") and row[1] == 120
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("pessimistic · не NPV") and row[1] == 100.0
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Пессимистичный · не NPV") and row[1] == 100.0
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("base · не NPV") and row[1] == 200.0
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Базовый · не NPV") and row[1] == 200.0
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300.0
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Оптимистичный · не NPV") and row[1] == 300.0
                             for row in summary))
         self.assertEqual(len(book["Итог"]._charts), 1)
         revenue_header = next(i for i, row in enumerate(summary, 1)
@@ -177,41 +177,41 @@ class CommercialExportTest(unittest.TestCase):
         result = preliminary_with_revenue_contract()
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
         summary = list(workbook["Итог"].values)
-        self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
+        self.assertTrue(any(row[0].startswith("Когорта · численность целевой группы · synthetic condition") and row[1] == 120
                             for row in summary))
         self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Оценка выручки досье") and row[1] is None
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("pessimistic · не NPV") and row[1] == 100000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Пессимистичный · не NPV") and row[1] == 100000
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("base · не NPV") and row[1] == 200000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Базовый · не NPV") and row[1] == 200000
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Оптимистичный · не NPV") and row[1] == 300000
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Revenue contract используется в NPV?")
-                            and row[1] is False for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Сценарная выручка включена в NPV?")
+                            and row[1] == "Нет" for row in summary))
         self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Применимость критериев протокола")
-                            and "verified" in str(row[1]) for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Допущения сценариев revenue_contract")
+                            and "Подтверждено источником" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Допущения сценариев выручки")
                             and "Synthetic access sensitivity" in str(row[1]) for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Ограничение revenue_contract")
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Ограничение оценки выручки")
                             and "Synthetic 52-week" in row[1] for row in summary))
         self.assertEqual(len(workbook["Итог"]._charts), 1)
         funnel = list(workbook["Воронка"].values)
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.actual_estimate.eligible_patients") and row[1] == 120
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Оценка выручки.Фактическая оценка.Целевая когорта") and row[1] == 120
                             for row in funnel))
-        self.assertTrue(any(isinstance(row[0], str) and "manufacturer_net_rub_per_pack" in str(row[1]) for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.scenario_assumptions.access_basis")
+        self.assertTrue(any(isinstance(row[0], str) and "Чистая цена производителя за упаковку" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Оценка выручки.Допущения сценариев.Основа доли доступа")
                             and row[1] == "Synthetic access sensitivity" for row in funnel))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.protocol_applicability")
-                            and row[1] == "verified" for row in funnel))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Оценка выручки.Применимость критериев протокола")
+                            and row[1] == "Подтверждено источником" for row in funnel))
         sources = list(workbook["Источники"].values)
         self.assertTrue(any(isinstance(row[1], str) and row[1] == "https://example.org/cohort" for row in sources))
         evidence = list(workbook["Доказательства"].values)
         cohort_evidence = next(row for row in evidence
                                if isinstance(row[0], str) and row[0].endswith("actual_estimate.eligible_patients"))
-        self.assertEqual(cohort_evidence[3], "estimate")
+        self.assertEqual(cohort_evidence[3], "Оценка")
         self.assertEqual(cohort_evidence[5], "RU")
-        self.assertEqual(cohort_evidence[6], "year")
+        self.assertEqual(cohort_evidence[6], "год")
 
 
 
@@ -268,8 +268,8 @@ class CommercialExportTest(unittest.TestCase):
         ]
         self.assertEqual([row[1] for row in scenario_rows], [100000, 200000, 300000])
         self.assertTrue(any(
-            isinstance(row[0], str) and row[0].startswith("Revenue contract используется в NPV?")
-            and row[1] is False for row in summary
+            isinstance(row[0], str) and row[0].startswith("Сценарная выручка включена в NPV?")
+            and row[1] == "Нет" for row in summary
         ))
         self.assertEqual(len(workbook["Итог"]._charts), 1)
 
@@ -284,9 +284,9 @@ class CommercialExportTest(unittest.TestCase):
         summary = list(workbook["Итог"].values)
         self.assertTrue(any(isinstance(row[0], str) and row[0] == "Коммерческий вывод · synthetic condition"
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0] == "Когорта · численность eligible · synthetic condition"
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Когорта · численность целевой группы · synthetic condition")
                             and row[1] == 120 for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV")
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("Оптимистичный · не NPV")
                             and row[1] == 300000 for row in summary))
         self.assertEqual(len(workbook["Итог"]._charts), 1)
 
@@ -298,7 +298,7 @@ class CommercialExportTest(unittest.TestCase):
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
         summary = list(workbook["Итог"].values)
         eligible = next(row for row in summary
-                        if row[0] == "Когорта · численность eligible · synthetic condition")
+                        if row[0].startswith("Когорта · численность целевой группы · synthetic condition"))
         annual = next(row for row in summary
                       if isinstance(row[0], str) and row[0].startswith("Оценка выручки досье"))
         self.assertEqual(eligible[1], 120)
@@ -347,12 +347,12 @@ class CommercialExportTest(unittest.TestCase):
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
         summary = list(workbook["Итог"].values)
         eligible = next(row for row in summary
-                        if row[0] == "Когорта · численность eligible · synthetic condition")
+                        if row[0].startswith("Когорта · численность целевой группы · synthetic condition"))
         candidate = next(row for row in summary
                          if isinstance(row[0], str) and row[0].startswith("Непроверенный кандидат когорты"))
         self.assertIsNone(eligible[1])
-        self.assertIn('"value":800', candidate[1])
-        self.assertIn('"status":"benchmark"', candidate[1])
+        self.assertIn("Значение: 800 пациентов (Россия)", candidate[1])
+        self.assertIn("Ориентир · не подтверждённый факт", candidate[1])
         scenario_rows = [row for row in summary
                          if isinstance(row[0], str) and row[0].startswith("Сценарная выручка досье")]
         self.assertEqual(len(scenario_rows), 3)
@@ -361,16 +361,16 @@ class CommercialExportTest(unittest.TestCase):
         funnel = list(workbook["Воронка"].values)
         candidate_funnel = next(row for row in funnel
                                 if isinstance(row[0], str)
-                                and row[0].endswith("revenue_contract.benchmarks.protocol_unverified_cohort"))
+                                and row[0].endswith("Оценка выручки.Справочные ориентиры.Непроверенный кандидат когорты"))
         self.assertEqual(candidate_funnel[1], 800)
-        self.assertEqual(candidate_funnel[3], "benchmark")
+        self.assertEqual(candidate_funnel[3], "Ориентир · не подтверждённый факт")
         evidence = list(workbook["Доказательства"].values)
         candidate_evidence = next(row for row in evidence
                                   if isinstance(row[0], str)
                                   and row[0].endswith("benchmarks.protocol_unverified_cohort"))
         self.assertEqual(candidate_evidence[11], "Candidate is not eligible until protocol criteria are matched.")
         missing_row = next(row for row in funnel
-                           if isinstance(row[0], str) and row[0].endswith("revenue_contract.first_missing_link"))
+                           if isinstance(row[0], str) and row[0].endswith("Оценка выручки.Первое недостающее звено"))
         self.assertEqual(missing_row[9], "The selected study is only partially applicable.")
         self.assertEqual(missing_row[10], "Resolve severity and treatment-line criteria.")
         self.assertEqual(missing_row[11], "Verify the selected protocol against the source-defined target cohort.")
