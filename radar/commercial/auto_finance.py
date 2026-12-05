@@ -485,6 +485,8 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         missing.append("protocol_applicability")
     if scenario_count != len(SCENARIOS):
         missing.append("complete_pessimistic_base_optimistic_revenue_scenarios")
+    for field in scenario_rows["base"]["patient_forecast_input_suggestions"]["missing_inputs"]:
+        missing.append("patient_forecast." + field)
     missing.extend([
         "expert_selected_demand_kind",
         "multi_year_base_year_and_horizon",
@@ -576,10 +578,12 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             "horizon_years": None,
             "missing_inputs": [
                 "expert-selected demand model",
+                "base year and forecast horizon",
                 "annual eligible cohort inflow or annual episodes/courses",
-                "reviewed treatment duration and exact pack coefficient",
+                "reviewed treatment duration and monthly discontinuation",
                 "multi-year access and prescribing-share profiles",
                 "manufacturer net price per exact treatment unit",
+                "COGS, royalties and fixed annual costs",
             ],
             "scenario_input_suggestions": {
                 name: scenario_rows[name]["patient_forecast_input_suggestions"]
