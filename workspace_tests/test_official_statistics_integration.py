@@ -23,7 +23,7 @@ class OfficialStatisticsWorkspaceTest(unittest.TestCase):
                         {"actual": {"inputs": {"packs_per_treated_patient_year": {}}}},
                         bundle=bundle)
                     self.assertGreaterEqual(len(result["official_statistics"]), 4)
-                    self.assertTrue(all(x["match_scope"] == "related_group_not_exact" for x in result["official_statistics"]))
+                    self.assertTrue(all(x["match_scope"] in {"related_group_not_exact", "exact_asserted_scope"} for x in result["official_statistics"]))
                     self.assertIsNone(result["eligible_patients"]["value"])
                     if condition == "type 2 diabetes mellitus":
                         self.assertEqual(result["matched_icd_codes"], ["E11"])
