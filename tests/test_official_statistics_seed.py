@@ -18,7 +18,10 @@ class NationalFactsTest(unittest.TestCase):
 
     def test_no_subtype_projection_or_duplicate_ids(self):
         rows = records()
-        self.assertEqual(len({r['id'] for r in rows}), 8)
+        self.assertEqual(len({r['id'] for r in rows}), 12)
+        e11 = matching(rows, 'E11', str.casefold)
+        self.assertEqual(len(e11), 4)
+        self.assertEqual({r['value'] for r in e11 if r['year'] == 2023 and r['unit'] == 'persons'}, {5168374})
         self.assertEqual(matching(rows, 'N18.4', str.casefold), [])
         self.assertEqual(matching(rows, 'G40.0', str.casefold), [])
 
