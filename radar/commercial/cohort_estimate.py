@@ -529,6 +529,10 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
                    "; missing: " + ", ".join(gaps) +
                    "; conflicts: " + ", ".join(x.get("field", "") for x in conflicts) +
                    ". Confirm age, subtype, severity, treatment line and exclusions before using the candidate count.")
+        if official_denominators:
+            latest = max(official_denominators, key=lambda x: int(x["period"]))
+            missing += (f" Official Russian registered disease total: {latest['value']} persons, "
+                        f"{latest['period']} ({', '.join(latest['icd_codes'])}); this is not the eligible cohort.")
     if ad and not definition:
         missing += " Adult moderate/severe AD suitable for dupilumab, not historical systemic-treatment proxy."
     pack = funnel["actual"]["inputs"]["packs_per_treated_patient_year"]
