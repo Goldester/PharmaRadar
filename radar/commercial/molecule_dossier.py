@@ -330,7 +330,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             row["official_statistics_search"] = dict(status="source_unavailable", reason=type(exc).__name__)
             _merge_official_statistics(cohort_bundle, {
                 "status": "source_unavailable",
-                "search": {"provider": "federal_diabetes_registry", "status": "source_unavailable",
+                "search": {"provider": "diaregistry", "status": "source_unavailable",
                            "value": 0, "unit": "observations", "network_status": "error",
                            "matched_indication": group["condition"],
                            "reason": type(exc).__name__, "usable_in_financial_model": False},

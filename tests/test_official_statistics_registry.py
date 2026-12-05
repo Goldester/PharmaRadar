@@ -69,6 +69,16 @@ class FederalDiabetesRegistryTest(unittest.TestCase):
         self.assertEqual(client.net.stage_value, "Российская статистика · Type 2 Diabetes Mellitus")
         self.assertEqual(result["search"]["network_status"], "downloaded")
 
+    def test_registry_row_can_be_parsed_from_non_table_text(self):
+        page = """<html><body>
+        <h2>Распространенность СД 2 типа в РФ на 01.01.2026</h2>
+        <div>РФ 89 регионов | 5 366 995 | 3569</div>
+        </body></html>""".encode("utf-8")
+        result = discover("E11", fetch=lambda url: (page, {"url": url}, "downloaded"),
+                          aliases=None, codes=None)
+        self.assertEqual({r["unit"]: r["value"] for r in result["records"]},
+                         {"persons": 5366995, "per_100000_population": 3569.0})
+
     def test_unmatched_indication_does_not_query_registry(self):
         calls = []
         for indication in ("retatrutide obesity", "pulmonary arterial hypertension", "obesity"):

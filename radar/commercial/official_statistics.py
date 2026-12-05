@@ -20,7 +20,7 @@ CELL = re.compile(r'[A-Z]{1,3}[1-9]\d{0,5}')
 ICD = re.compile(r'[A-Z]\d{2}(?:\.[A-Z0-9]{1,4})?')
 
 DIAREGISTRY_SOURCE = {
-    "provider": "federal_diabetes_registry",
+    "provider": "diaregistry",
     "url": "https://sd.diaregistry.ru/content/o-proekte.html",
     "codes": ["E11"],
     "aliases": [
@@ -29,7 +29,7 @@ DIAREGISTRY_SOURCE = {
         "type 2 diabetes mellitus", "type 2 diabetes", "diabetes mellitus type 2",
     ],
     "title": "Распространенность СД 2 типа в РФ",
-    "organization": "ФГБУ «НМИЦ эндокринологии им. академика И.И. Дедова» Минздрава России",
+    "organization": "ГНЦ РФ ФГБУ «НМИЦ эндокринологии им. академика И.И. Дедова» Минздрава России",
 }
 
 
@@ -233,20 +233,37 @@ def parse_diaregistry(raw, *, retrieved_at=None, sha256=None, network_status="un
     tables = heading.xpath(".//table")
     if not tables:
         tables = heading.xpath("following::table[1]")
-    if not tables:
-        raise ValueError("registry_t2d_table_missing")
     national = None
-    for row in tables[0].xpath(".//tr"):
-        cells = row.xpath("./th|./td")
-        if len(cells) < 3:
-            continue
-        labels = [" ".join(" ".join(cell.itertext()).split()) for cell in cells[:3]]
-        region = _registry_key(labels[0])
-        region_count = re.search(r"(\d+)\s*регион", labels[0], re.I)
-        if not region.startswith("рф") or not region_count:
-            continue
-        national = (int(region_count.group(1)), _registry_count(labels[1]), _registry_rate(labels[2]), labels[0])
-        break
+    if tables:
+        for row in tables[0].xpath(".//tr"):
+            cells = row.xpath("./th|./td")
+            if len(cells) < 3:
+                continue
+            labels = [" ".join(" ".join(cell.itertext()).split()) for cell in cells[:3]]
+            region = _registry_key(labels[0])
+            region_count = re.search(r"(\d+)\s*регион", labels[0], re.I)
+            if not region.startswith("рф") or not region_count:
+                continue
+            national = (int(region_count.group(1)), _registry_count(labels[1]), _registry_rate(labels[2]), labels[0])
+            break
+    if national is None:
+        text_nodes = [" ".join(str(x).split()) for x in root.xpath("//text()") if str(x).strip()]
+        heading_index = next((i for i, x in enumerate(text_nodes)
+                              if "распространенность сд 2 типа" in _registry_key(x)), 0)
+        section_nodes = text_nodes[heading_index:]
+        for index, token in enumerate(section_nodes):
+            region_count = re.search(r"рф\s+(\d+)\s+регион\w*", token, re.I)
+            if not region_count:
+                continue
+            tail = token[region_count.end():]
+            if not tail.strip():
+                tail = " ".join(section_nodes[index + 1:index + 6])
+            numbers = re.findall(r"\d+(?:[\s\u00a0\u202f]\d{3})*(?:[.,]\d+)?", tail)
+            if len(numbers) >= 2:
+                regions = int(region_count.group(1))
+                national = (regions, _registry_count(numbers[0]), _registry_rate(numbers[1]),
+                            "РФ " + str(regions) + " регионов")
+                break
     if national is None:
         raise ValueError("registry_national_row_missing")
     regions, count, rate, region_label = national
@@ -289,6 +306,8 @@ def parse_diaregistry(raw, *, retrieved_at=None, sha256=None, network_status="un
 
 def discover(indication, *, fetch, aliases=(), codes=(), network_enabled=True):
     """Match an indication/ICD code to the permitted source index and fetch its dated aggregate."""
+    aliases = aliases or ()
+    codes = codes or ()
     terms = {_registry_key(x) for x in [indication, *aliases, *codes] if x}
     supported = {_registry_key(x) for x in [*DIAREGISTRY_SOURCE["codes"], *DIAREGISTRY_SOURCE["aliases"]]}
     if not terms.intersection(supported):
