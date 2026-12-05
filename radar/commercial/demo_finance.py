@@ -50,7 +50,7 @@ def _evidence(value, label, unit=None):
 
 def _snapshot():
     return {
-        "url": "https://clinicaltrials.gov/study/" + DEMO_NCT,
+        "url": "https://example.org/pharmaradar-demo/clinicaltrials/" + DEMO_NCT,
         "sha256": _sha("synthetic registry snapshot · Retatrutide · obesity · NCT99999999"),
         "retrieved_at": REVIEW_DATE + "T00:00:00Z",
         "synthetic_demo": True,
