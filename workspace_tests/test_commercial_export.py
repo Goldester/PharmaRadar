@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 
 from pharmaradar.api import create_app
 from pharmaradar.jobs import Job
-from radar.commercial.xlsx_export import COUNT_FORMAT, MONEY_FORMAT, render
+from radar.commercial.xlsx_export import COUNT_FORMAT, MONEY_FORMAT, _label_token, render
 
 
 def preliminary_with_revenue_contract():
@@ -454,6 +454,17 @@ class CommercialExportTest(unittest.TestCase):
         )
         self.assertEqual(protocol_row[1][3], "Подтверждено источником")
 
+    def test_source_evidence_statuses_have_localized_non_equivalent_labels(self):
+        expected = {
+            "found_metadata_only": "Найдены только метаданные",
+            "indexed_verified": "Рекомендация проверена",
+            "source_checked_needs_clinical_review": "Сверено с источником · нужна клиническая проверка",
+            "manual_source_checked_directive": "Положение сверено с источником",
+        }
+        for status, label in expected.items():
+            self.assertEqual(_label_token(status), label)
+        self.assertNotEqual(_label_token("found_metadata_only"), _label_token("found"))
+        self.assertIn("клиническая проверка", _label_token("source_checked_needs_clinical_review").lower())
     def test_formula_text_is_exported_as_text(self):
         molecule = "=HYPERLINK(" + chr(34) + "https://evil" + chr(34) + ")"
         book = load_workbook(BytesIO(render({"status": "draft", "molecule": molecule})), data_only=True)
