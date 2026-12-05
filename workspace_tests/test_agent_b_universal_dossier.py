@@ -77,9 +77,11 @@ def _trial_client(nct, intervention, conditions, eligibility):
     }
 
     class Client:
-        def get(self, url):
+        def trial(self, requested_nct):
+            if requested_nct != nct:
+                raise ValueError("unexpected NCT")
             return SimpleNamespace(
-                payload={"studies": [{"protocolSection": protocol}]},
+                payload={"protocolSection": protocol},
                 reference=lambda: {"url": "https://clinicaltrials.gov/study/" + nct,
                                    "source_date": "2026-06-03"},
             )
@@ -115,8 +117,8 @@ class AgentBUniversalDossierTests(unittest.TestCase):
             "eligibilityModule": {"eligibilityCriteria": "Adults", "minimumAge": "18 Years",
                                   "maximumAge": None, "sex": "ALL"},
         }
-        client = SimpleNamespace(get=lambda url: SimpleNamespace(
-            payload={"studies": [{"protocolSection": protocol}]}, reference=lambda: {"url": "https://clinicaltrials.gov/study/NCT00000001"}))
+        client = SimpleNamespace(trial=lambda nct: SimpleNamespace(
+            payload={"protocolSection": protocol}, reference=lambda: {"url": "https://clinicaltrials.gov/study/NCT00000001"}))
         result = resolve_trial_identifier(client, "NCT00000001")
         self.assertEqual(result["status"], "ambiguous")
         self.assertEqual(len(result["identity_choices"]), 2)
