@@ -227,7 +227,8 @@ def _summary_rows(result, cases):
         ("Предупреждение", "Предварительные и сценарные данные не являются подтверждёнными фактами."),
     ]
     new_revenue_contracts = list(_revenue_contracts(result))
-    new_revenue_keys = {(indication, nct) for indication, nct, _contract in new_revenue_contracts}
+    new_revenue_keys = {(indication, nct) for indication, nct, contract in new_revenue_contracts
+                         if contract.get("revenue_scenarios")}
     for indication, nct, contract in _contracts(result):
         funnel = contract.get("funnel") or {}
         if not isinstance(funnel, dict):
