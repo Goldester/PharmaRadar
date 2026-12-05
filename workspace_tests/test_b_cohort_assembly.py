@@ -109,16 +109,24 @@ class CohortAssemblyTests(unittest.TestCase):
             self.assertEqual(len(bundle["import_receipts"]),4)
             row["preliminary_potential"]=build_potential(row,[],target_names=[records[0]["inn"]],cohort_bundle=bundle)
             f=row["preliminary_potential"]["indication_funnel"]
-            self.assertEqual(f["cohort_estimate"]["eligible_patients"]["value"],100)
-            self.assertEqual([s["value"] for s in f["actual"]["stages"]],[100,None,None,None,None,None])
-            self.assertEqual(f["actual"]["first_blocked_stage"],"access")
+            cohort=f["cohort_estimate"]
+            self.assertIsNone(cohort["eligible_patients"]["value"])
+            self.assertEqual(cohort["protocol_unverified_candidate"]["value"],100)
+            self.assertEqual([s["value"] for s in f["actual"]["stages"]],[None,None,None,None,None,None])
+            self.assertEqual(f["actual"]["first_blocked_stage"],"eligible")
+            contract=row["preliminary_potential"]["revenue_contract"]
+            self.assertEqual(contract["benchmarks"]["protocol_unverified_cohort"]["value"],100)
+            self.assertFalse(contract["usable_in_financial_model"])
             p=project({"schema":DOSSIER,"status":"preliminary_not_approved","molecule":records[0]["inn"],"test_fixture":True,"indication_dossiers":[row]})
             self.assertFalse(p["usable_in_financial_model"])
             source_rows=[r for r in p["cards"][0]["rows"] if r["group"]=="Расчёт когорты · источники"]
             self.assertEqual([r["value"] for r in source_rows],[1000,"0.4","0.25"])
             self.assertTrue(all(YEAR in r["dates"] and "example.invalid" in r["links"] for r in source_rows))
             book=load_workbook(BytesIO(workbook(p)))
-            self.assertEqual(book["Карточка"]["E2"].value,100)
+            self.assertIsNone(book["Карточка"]["E2"].value)
+            funnel_rows=list(book["Воронка"].iter_rows(values_only=True))
+            self.assertTrue(any("revenue_contract.benchmarks.protocol_unverified_cohort" in str(row[0])
+                                and row[1]==100 and row[3]=="benchmark" for row in funnel_rows))
             book.close()
     def test_replayed_numeric_candidates_prepare_only_reviewed_steps(self):
         row,records=fixture()
