@@ -79,7 +79,7 @@ FIELD_LABELS = {
     "missing_reason": "Причина отсутствия данных", "required_evidence": "Требуемое доказательство",
     "next_action": "Следующее действие", "reconsider_if": "Условия пересмотра",
     "reviewer": "Проверяющий", "reviewed_at": "Дата проверки", "review_gates": "Подтверждения",
-    "scope": "Область оценки", "territory": "Территория", "period": "Период",
+    "scope": "Область оценки", "revenue_contract": "Оценка выручки", "territory": "Территория", "period": "Период",
     "population_id": "Идентификатор популяции", "population_definition": "Определение популяции",
     "eligible_patients": "Целевая когорта", "existing_eligible": "Исходная целевая когорта",
     "new_eligible_annual": "Новая когорта за год", "access_fraction": "Доля доступа к терапии",
@@ -502,7 +502,7 @@ def _summary_rows(result, cases):
                     "eligible_evidence": eligible,
                     "historical_estimates": contract.get("historical_cohort_estimates"),
                 }),
-                (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+                (f"Когорта · численность целевой группы · {indication} · {_label_token(eligible.get('unit')) if eligible.get('unit') else 'единица не указана'}", eligible.get("value")),
             ])
         conclusion = contract.get("commercial_conclusion") or {}
         if not isinstance(conclusion, dict):
@@ -518,11 +518,13 @@ def _summary_rows(result, cases):
         ])
     for name, route, case in cases:
         candidate = case.get("candidate") or {}
+        route_label = ROUTE_NAMES.get(route, "Досье" if route is None else _label_token(route))
+        scenario_label = SCENARIO_LABELS.get(name, _label_token(name))
         rows.extend([
-            (f"Сценарий · {route or 'маршрут'} · {name}", case.get("status")),
-            (f"Кандидат · {route or 'маршрут'} · {name}", candidate.get("label")),
-            (f"Показание · {route or 'маршрут'} · {name}", candidate.get("indication")),
-            (f"NCT · {route or 'маршрут'} · {name}", candidate.get("nct")),
+            (f"Сценарий · {route_label} · {scenario_label}", case.get("status")),
+            (f"Кандидат · {route_label} · {scenario_label}", candidate.get("label")),
+            (f"Показание · {route_label} · {scenario_label}", candidate.get("indication")),
+            (f"NCT · {route_label} · {scenario_label}", candidate.get("nct")),
         ])
     for indication, nct, revenue_contract in new_revenue_contracts:
         scope = revenue_contract.get("scope") or {}
@@ -547,21 +549,21 @@ def _summary_rows(result, cases):
         if not isinstance(protocol, dict):
             protocol = {}
         rows.extend([
-            (f"Когорта · scope revenue_contract · {indication}", scope),
+            (f"Когорта · область оценки · {indication}", scope),
             (f"Когорта · численность eligible · {indication}", eligible.get("value")),
-            (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · не NPV · {indication}", annual.get("value")),
-            (f"Подтверждённые входы и оценка revenue_contract · {indication}", actual),
-            (f"Benchmark · зарегистрированный ceiling · {indication}",
+            (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · {_label_token(annual.get('unit')) if annual.get('unit') else 'единица не указана'} · не NPV · {indication}", annual.get("value")),
+            (f"Проверенные входы и оценка выручки · {indication}", actual),
+            (f"Справочный ориентир · зарегистрированная предельная цена · {indication}",
              benchmarks.get("registered_ceiling")),
-            (f"Revenue contract используется в NPV? · {indication}", revenue_contract.get("usable_in_financial_model")),
+            (f"Сценарная выручка включена в NPV? · {indication}", "Да" if revenue_contract.get("usable_in_financial_model") is True else "Нет"),
             (f"Применимость критериев протокола · {indication}", protocol),
-            (f"Допущения сценариев revenue_contract · {indication}", scenario_assumptions),
-            (f"Ограничение revenue_contract · {indication}", revenue_contract.get("limitation")),
+            (f"Допущения сценариев выручки · {indication}", scenario_assumptions),
+            (f"Ограничение оценки выручки · {indication}", revenue_contract.get("limitation")),
             (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
         ])
         protocol_candidate = benchmarks.get("protocol_unverified_cohort")
         if isinstance(protocol_candidate, dict) and protocol_candidate.get("value") is not None:
-            rows.append((f"Непроверенный кандидат когорты · benchmark · не eligible · {indication}", protocol_candidate))
+            rows.append((f"Непроверенный кандидат когорты · справочный ориентир · не целевая группа · {indication}", protocol_candidate))
     for indication, nct, revenue_contract in new_revenue_contracts:
         for revenue in _scenario_revenue_rows({
             "indication_dossiers": [{
@@ -569,8 +571,9 @@ def _summary_rows(result, cases):
                 "preliminary_potential": {"revenue_contract": revenue_contract},
             }]
         }):
+            scenario_label = SCENARIO_LABELS.get(revenue[3], _label_token(revenue[3]))
             rows.append((
-                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {scenario_label} · не NPV",
                 revenue[4],
             ))
     for indication, nct, contract in _contracts(result):
@@ -597,7 +600,7 @@ def _summary_rows(result, cases):
             ("Блокеры маршрутов", (result.get("decision") or {}).get("route_blockers")),
             ("Следующее действие по маршрутам", (result.get("decision") or {}).get("next_action")),
             ("Пересмотреть при", (result.get("decision") or {}).get("reconsider_if")),
-            ("Отказ / no-project", result.get("refusal")),
+            ("Отказ от проекта", result.get("refusal")),
             ("Ограничение сравнения", result.get("limitations")),
         ])
     return rows
