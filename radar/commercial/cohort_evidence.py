@@ -136,110 +136,216 @@ def _criteria_tokens(value):
                                        "patient", "patients", "disease", "therapy", "treatment"}}
 
 
+
+
+CRITERION_STATES = {"required", "not_applicable", "unknown"}
+_CRITERION_NA = {"not_applicable", "not applicable", "n/a", "na", "неприменимо", "не применимо"}
+_CRITERION_UNKNOWN = {"", "unknown", "unresolved", "not known", "неизвестно", "не определено"}
+
+
+def criterion_states(definition):
+    """Return explicit source-defined applicability for every target criterion.
+
+    Legacy records with five populated criteria remain fully required. A
+    criterion is skipped only when the source explicitly marks it
+    not_applicable; absent/unknown criteria remain unresolved.
+    """
+    definition = definition if isinstance(definition, dict) else {}
+    criteria = definition.get("criteria") or {}
+    supplied = definition.get("criteria_applicability")
+    supplied = supplied if isinstance(supplied, dict) else {}
+    states = {}
+    for field in CRITERIA:
+        raw = supplied.get(field)
+        state = str(raw or "").strip().casefold()
+        if state in CRITERION_STATES:
+            states[field] = state
+            continue
+        value = criteria.get(field)
+        normalized = str(value or "").strip().casefold()
+        if normalized in _CRITERION_NA:
+            states[field] = "not_applicable"
+        elif isinstance(value, str) and normalized not in _CRITERION_UNKNOWN:
+            states[field] = "required"
+        else:
+            states[field] = "unknown"
+    return states
+
+
+def _age_range(value):
+    """Parse an explicit age range; 'adults' means 18+ only."""
+    text = str(value or "").casefold()
+    numbers = [int(x) for x in re.findall(r"(?<![a-z])\d{1,3}(?![a-z])", text)]
+    if len(numbers) >= 2:
+        return numbers[0], numbers[1]
+    if len(numbers) == 1:
+        if re.search(r"\b(?:under|younger than|less than|up to|below|до)\b", text):
+            return None, numbers[0]
+        return numbers[0], None
+    if re.search(r"\b(?:adult|adults|совершеннолетн\w*)\b", text):
+        return 18, None
+    return None
+
+
+def _text_match(expected, observed, threshold=0.75):
+    left, right = _criteria_tokens(expected), _criteria_tokens(observed)
+    if not left or not right:
+        return False, 0.0
+    overlap = len(left & right) / len(left)
+    required_numbers = {x for x in left if x.isdigit()}
+    required_negation = left & {"no", "not", "without", "не", "без", "исключая"}
+    if not required_numbers.issubset(right) or not required_negation.issubset(right):
+        return False, overlap
+    return overlap >= threshold, overlap
+
+
+def _exclusion_text(value):
+    text = str(value or "")
+    match = re.search(
+        r"(?:key\s+)?exclusion\s+criteria\s*:?(.*?)(?=(?:key\s+)?inclusion\s+criteria\s*:|$)",
+        text, re.I | re.S,
+    )
+    return match.group(1).strip() if match else ""
+
+
 def _protocol_age(value):
     match = re.search(r"(\d+)\s*(?:years?|лет)", str(value or ""), re.I)
     return int(match.group(1)) if match else None
 
 
 def assess_protocol_applicability(trial, definition, indication):
-    """Match trial eligibility filters to a source-defined RU market cohort.
+    """Match only source-required criteria; explicit N/A fields are not blockers.
 
-    Exact structured cohort_criteria are preferred. Otherwise the assessment
-    conservatively checks protocol age, conditions, severity, prior-treatment
-    language and exclusions. Unknown criteria remain partial, never inferred.
+    Exact structured protocol criteria are preferred. Otherwise the matcher
+    uses registry age/conditions and explicit eligibility text. It never uses
+    the trial title, enrollment, or the requested indication itself as proof.
     """
     trial = trial if isinstance(trial, dict) else {}
     criteria = (definition or {}).get("criteria") or {}
+    states = criterion_states(definition)
     source = trial.get("source")
-    structured = trial.get("cohort_criteria") or trial.get("market_criteria") or trial.get("protocol_criteria")
-    matched, missing, mismatches = [], [], []
-    method = "Conservative comparison of ClinicalTrials.gov age, conditions and eligibility text with source-defined target criteria; trial enrollment is not used."
+    matched, missing, mismatches, not_applicable = [], [], [], []
+    required = [field for field in CRITERIA if states[field] == "required"]
+    method = (
+        "Source-defined criterion applicability plus exact age-range comparison, "
+        "trial condition/eligibility text and explicit exclusion-text matching; "
+        "trial enrollment is not used as a Russian patient denominator."
+    )
 
     if not definition:
-        return {"status": "partial", "matched_criteria": [], "missing_criteria": list(CRITERIA),
+        missing = list(CRITERIA)
+        return {"status": "partial", "matched_criteria": [], "required_criteria": list(CRITERIA),
+                "not_applicable_criteria": [], "missing_criteria": missing,
                 "mismatches": [], "source": source, "method": method,
                 "reason": "No unique source-defined target cohort criteria are available."}
 
+    for field in CRITERIA:
+        if states[field] == "not_applicable":
+            not_applicable.append(field)
+        elif states[field] == "unknown":
+            missing.append(field)
+
+    structured = (trial.get("cohort_criteria") or trial.get("market_criteria")
+                  or trial.get("protocol_criteria"))
     if isinstance(structured, dict):
-        for field in CRITERIA:
+        for field in required:
             expected, observed = criteria.get(field), structured.get(field)
-            if not isinstance(expected, str) or not isinstance(observed, str) or not observed.strip():
-                missing.append(field)
+            if not isinstance(expected, str) or not expected.strip():
+                if field not in missing:
+                    missing.append(field)
                 continue
-            left, right = _criteria_tokens(expected), _criteria_tokens(observed)
-            overlap = len(left & right) / max(1, len(left))
-            if expected.strip().casefold() == observed.strip().casefold() or overlap >= 0.6:
+            if not isinstance(observed, str) or not observed.strip():
+                if field not in missing:
+                    missing.append(field)
+                continue
+            if field == "age":
+                target_range, protocol_range = _age_range(expected), _age_range(observed)
+                if target_range is not None and target_range == protocol_range:
+                    matched.append(field)
+                elif target_range is not None and protocol_range is not None:
+                    mismatches.append({"field": field, "target": expected, "protocol": observed})
+                else:
+                    missing.append(field)
+                continue
+            ok, overlap = _text_match(expected, observed, threshold=0.8)
+            if ok:
                 matched.append(field)
-            else:
+            elif overlap < 0.35:
                 mismatches.append({"field": field, "target": expected, "protocol": observed})
+            else:
+                missing.append(field)
     else:
         eligibility = str(trial.get("eligibility") or "")
         conditions = trial.get("conditions") or []
         if isinstance(conditions, str):
             conditions = [conditions]
-        protocol_text = " ".join([eligibility, *[str(x) for x in conditions]])
+        condition_text = " ".join(str(x) for x in conditions if x)
+        protocol_text = " ".join([condition_text, eligibility])
         protocol_norm = protocol_text.casefold()
-        # Age: use the registry's structured minimum/maximum, never trial enrollment.
-        age_min, age_max = _protocol_age(trial.get("age_min")), _protocol_age(trial.get("age_max"))
-        target_age = str(criteria.get("age") or "").casefold()
-        if age_min is not None and ("adult" in target_age or "18" in target_age):
-            if age_min >= 18:
-                matched.append("age")
-            else:
-                missing.append("age")  # the trial includes younger participants; adult-only effect is not isolated
-        elif age_min is not None and any(x.isdigit() for x in target_age):
-            target_min = _protocol_age(target_age)
-            if target_min is not None and age_min >= target_min:
-                matched.append("age")
-            elif target_min is not None:
-                mismatches.append({"field": "age", "target": criteria.get("age"), "protocol": trial.get("age_min")})
-            else:
-                missing.append("age")
-        else:
-            missing.append("age")
-        # Disease/subtype must be represented by the exact study condition or eligibility text.
-        subtype = str(criteria.get("subtype") or "")
-        subtype_tokens = _criteria_tokens(subtype)
-        condition_tokens = _criteria_tokens(" ".join([str(indication), *[str(x) for x in conditions], eligibility]))
-        if subtype_tokens and len(subtype_tokens & condition_tokens) / max(1, len(subtype_tokens)) >= 0.5:
-            matched.append("subtype")
-        else:
-            missing.append("subtype")
-        # Severity and treatment line use explicit protocol terms; no assumptions from study title.
-        severity_words = {"mild", "moderate", "severe", "symptomatic", "nyha", "bmi", "class", "stage", "score", "obstructive"}
-        severity_target = _criteria_tokens(criteria.get("severity"))
-        severity_hits = severity_target & severity_words & _criteria_tokens(protocol_text)
-        if severity_hits:
-            matched.append("severity")
-        else:
-            missing.append("severity")
-        treatment_words = {"inadequate", "response", "failed", "failure", "refractory", "prior",
-                           "previous", "topical", "diet", "attempt", "surgery", "septal", "reduction",
-                           "naive", "line", "therapy"}
-        treatment_target = _criteria_tokens(criteria.get("treatment_line")) & treatment_words
-        treatment_hits = treatment_target & _criteria_tokens(protocol_text)
-        if treatment_hits and (len(treatment_hits) >= 2 or len(treatment_target) <= 1):
-            matched.append("treatment_line")
-        else:
-            missing.append("treatment_line")
-        contraindications = str(criteria.get("contraindications") or "").casefold()
-        contraindication_tokens = _criteria_tokens(contraindications)
-        protocol_tokens = _criteria_tokens(protocol_text)
-        has_exclusions = bool(re.search(r"exclusion criteria|exclusion|excluded|not eligible", protocol_norm))
-        if has_exclusions and (
-            "contraindication" in contraindications or "exclusion" in contraindications
-            or bool(contraindication_tokens & protocol_tokens)
-        ):
-            matched.append("contraindications")
-        else:
-            missing.append("contraindications")
 
-    status = "mismatch" if mismatches else "verified" if len(matched) == len(CRITERIA) else "partial"
-    reason = ("All five target criteria are matched to the protocol." if status == "verified" else
-              "Protocol criteria conflict with the source-defined target cohort." if status == "mismatch" else
-              "Protocol criteria are only partially mapped; do not promote the candidate cohort to an eligible-patient estimate.")
-    return {"status": status, "matched_criteria": matched, "missing_criteria": missing,
-            "mismatches": mismatches, "source": source, "method": method, "reason": reason}
+        if "age" in required:
+            target_range = _age_range(criteria.get("age"))
+            min_age, max_age = _protocol_age(trial.get("age_min")), _protocol_age(trial.get("age_max"))
+            if min_age is None and max_age is None:
+                # The free-text age field is not a substitute for structured
+                # registry age bounds when the population is being quantified.
+                missing.append("age")
+            else:
+                protocol_range = (min_age, max_age)
+                if target_range is not None and target_range == protocol_range:
+                    matched.append("age")
+                elif target_range is not None:
+                    mismatches.append({"field": "age", "target": criteria.get("age"),
+                                       "protocol": {"age_min": trial.get("age_min"),
+                                                    "age_max": trial.get("age_max")}})
+                else:
+                    missing.append("age")
+
+        if "subtype" in required:
+            expected = criteria.get("subtype")
+            ok, overlap = _text_match(expected, protocol_text, threshold=0.6)
+            if ok:
+                matched.append("subtype")
+            else:
+                missing.append("subtype")
+
+        if "severity" in required:
+            ok, overlap = _text_match(criteria.get("severity"), protocol_text, threshold=0.6)
+            if ok:
+                matched.append("severity")
+            else:
+                missing.append("severity")
+
+        if "treatment_line" in required:
+            ok, overlap = _text_match(criteria.get("treatment_line"), protocol_text, threshold=0.6)
+            if ok:
+                matched.append("treatment_line")
+            else:
+                missing.append("treatment_line")
+
+        if "contraindications" in required:
+            exclusions = _exclusion_text(eligibility)
+            ok, overlap = _text_match(criteria.get("contraindications"), exclusions, threshold=0.6)
+            if ok:
+                matched.append("contraindications")
+            else:
+                missing.append("contraindications")
+
+    # Keep deterministic field order and avoid duplicates.
+    missing = [field for field in CRITERIA if field in set(missing)]
+    matched = [field for field in CRITERIA if field in set(matched)]
+    status = "mismatch" if mismatches else "verified" if not missing and len(matched) == len(required) else "partial"
+    reason = (
+        "All source-required target criteria are matched; explicitly non-applicable criteria were excluded."
+        if status == "verified" else
+        "The trial conflicts with the source-defined target cohort."
+        if status == "mismatch" else
+        "Trial criteria are only partially mapped; do not promote the candidate count to eligible patients."
+    )
+    return {"status": status, "matched_criteria": matched,
+            "required_criteria": required, "not_applicable_criteria": not_applicable,
+            "missing_criteria": missing, "mismatches": mismatches,
+            "source": source, "method": method, "reason": reason}
 
 
 def normalize(row, names, bundle, *, as_of=None, observation_year=None):
@@ -291,9 +397,14 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
         r["period"] = period
         if r.get("kind") == "target_definition":
             c = r.get("criteria")
-            if (not isinstance(c, dict) or any(not isinstance(c.get(k), str) or not c[k].strip()
-                    or c[k].strip().casefold() in {"unknown", "unresolved", "not known"} for k in CRITERIA)
-                    or not r.get("population_id") or MEASURES.get(r.get("metric")) != r.get("unit")
+            states = criterion_states(r)
+            required_fields = [field for field in CRITERIA if states[field] == "required"]
+            criteria_invalid = (not isinstance(c, dict) or states.get("subtype") != "required"
+                or any(not isinstance(c.get(field), str) or not c[field].strip()
+                       or c[field].strip().casefold() in (_CRITERION_UNKNOWN | _CRITERION_NA)
+                       for field in required_fields))
+            if (criteria_invalid or not r.get("population_id")
+                    or MEASURES.get(r.get("metric")) != r.get("unit")
                     or r.get("clinical_scope") != "drug_specific_market_eligibility"):
                 audit.append({"kind": "target_definition", "candidate": r, "decision": "rejected",
                               "reason": "Missing drug-specific age/subtype/severity/line/contraindications or demand unit"})
@@ -301,7 +412,8 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
                 definitions.append(r)
         else:
             scoped.append(r)
-    signature = lambda r: json.dumps([r["population_id"], r["metric"], r["unit"], r["criteria"]], sort_keys=True)
+    signature = lambda r: json.dumps([r["population_id"], r["metric"], r["unit"], r["criteria"],
+                                      criterion_states(r)], sort_keys=True)
     definition = definitions[0] if definitions and len({signature(r) for r in definitions}) == 1 else None
     for r in definitions:
         audit.append({"kind": "target_definition", "candidate": r,
@@ -322,6 +434,7 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     target.update({k: definition[k] for k in ("population_id", "metric", "unit")})
     target["definition_status"] = "source_defined_preliminary"
     target["criteria"] = definition["criteria"]
+    target["criteria_applicability"] = criterion_states(definition)
     applicability = assess_protocol_applicability(trial, definition, indication)
     applicability.update({"unit": "protocol_criteria_match", "country": target.get("territory"),
                            "date": ((trial.get("source") or {}).get("source_date") or
@@ -333,7 +446,8 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     for r in scoped:
         if r.get("kind") == "direct":
             # A target population identifier is not enough if criteria differ.
-            if r.get("criteria") == definition["criteria"]:
+            if (r.get("criteria") == definition["criteria"]
+                    and criterion_states(r) == criterion_states(definition)):
                 direct.append(r)
                 continue
             reason = "Direct count clinical criteria mismatch"
@@ -343,7 +457,8 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
                     and all(isinstance(f, dict) for f in filters)
                     and all(source_ok(x) and dated_record(x, as_of) and key(x.get("inn")) in names
                             and concept(x.get("indication")) == indication for x in [base, *filters])
-                    and filters[-1].get("criteria") == definition["criteria"]):
+                    and filters[-1].get("criteria") == definition["criteria"]
+                    and criterion_states(filters[-1]) == criterion_states(definition)):
                 # Each nested step retains its own territory, year and unit.
                 def normalize_step(x):
                     return {**x, "indication": concept(x["indication"]),
