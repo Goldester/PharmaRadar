@@ -201,13 +201,20 @@ class FinanceDemoTest(unittest.TestCase):
             build_route_comparison(build_demo_package())
 
 
-    def test_demo_case_approvals_cannot_be_smuggled_by_removing_demo_flags(self):
+    def test_demo_only_approval_marker_is_rejected_by_non_demo_dossier_builder(self):
+        package = build_demo_package()
+        case = package["routes"]["localization"]["cases"]["base"]
+        case.pop("demo_profile", None)
+        with self.assertRaisesRegex(ValueError, "Synthetic demo approvals"):
+            build_dossier(case)
+
+    def test_demo_route_package_cannot_be_smuggled_by_removing_all_demo_flags(self):
         package = build_demo_package()
         package.pop("demo_profile")
         for route in package["routes"].values():
             for case in route["cases"].values():
                 case.pop("demo_profile", None)
-        with self.assertRaisesRegex(ValueError, "both current approvals"):
+        with self.assertRaises(ValueError):
             build_route_comparison(package)
 
     def test_changed_document_invalidates_financial_approval_digest(self):

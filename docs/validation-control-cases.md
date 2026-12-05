@@ -69,7 +69,7 @@ The following are source-discovery controls, not evidence that every document is
 |---|---|---|---|
 | RU | Ministry guideline CR265_3, edition 2024; includes topical and systemic treatment and references dupilumab in the appropriate severity context | Ministry guideline CR741_1, edition 2022; covers G40.0–G40.9 and related codes; stated review deadline 2024 | L20 source text available via official-text mirrors and official CR record; G40 official preview did not yield readable text in this check. Do not label the 2022 edition latest without a fresh catalog confirmation. |
 | US | AAD systemic-treatment guideline 2023 plus focused update 2025; AAD lists dupilumab among strongly recommended adult systemic options | AES official index lists focused epilepsy guidelines by scope, including 2026 infantile epilepsy and epilepsy surgery, 2018 new-onset and treatment-resistant epilepsy, and 2016 convulsive status epilepticus | Do not collapse the scoped epilepsy documents into one universal G40 recommendation. FDA registration and market availability remain separate. |
-| JP | Japanese Dermatological Association / Japanese Allergy Society guideline 2024; biologic options include dupilumab for refractory moderate-to-severe disease | Japanese Neurological Society epilepsy guideline 2018 with 2022 supplement; official index continues to list both | Public JDS and Neurology Society pages are available. Minds is a separate catalog and its text access remains rights-restricted. |
+| JP | Japanese Dermatological Association / Japanese Allergy Society guideline 2024; biologic options include dupilumab for refractory moderate-to-severe disease | Japanese Neurological Society epilepsy guideline 2018 with 2022 supplement; official index continues to list both | Public JDS and Neurology Society pages are available, but are not yet queried by the automated Asia adapter. The current adapter returns early when Minds permission is absent; PR #4 handoff requests continuing with public JDS/Neurology-JP catalogs while recording Minds as rights-restricted. |
 | CN | Chinese Society of Dermatology AD guideline 2020 is the direct AD source found | Chinese Neurology Society sources include the 2025 initial antiseizure medication guideline for newly diagnosed epilepsy, 2025 adult convulsive status guideline, and 2026 neuromodulation guideline | Yiigle and MedNexus/Chinese Journal sources are rights-restricted in the adapter unless explicit permissions are configured. Preserve metadata candidates and access receipts; do not copy full text or mark extracted recommendations verified without authorized review. The 2026 general dermatitis/eczema guideline explicitly excludes AD and must not be used as an L20-specific recommendation source. |
 
 Checked public source catalogs and documents:
@@ -84,3 +84,19 @@ Checked public source catalogs and documents:
 - CN G40: https://cs.medjournals.cn/cn/toc/69199 and https://cs.medjournals.cn/cn/zhsjkzz/collections/6734
 
 For all rows above, the first documented recommendation-inclusion date is unknown in the checked material and must remain \`null\`. The publication/edition date must not be copied into that field.
+
+## ClinicalTrials.gov control record dates and filters
+
+The live ClinicalTrials.gov records were checked on 2026-12-05. Preserve the registry's \`last_update\` separately from the local retrieval/source receipt.
+
+| NCT | Registry update | Actual enrollment | Directly relevant criteria |
+|---|---:|---:|---|
+| NCT05929066 / TRIUMPH-1 | 2026-06-03 | 2,335 | Age 18+; BMI ≥30 or ≥27 with specified comorbidity; at least one unsuccessful dietary effort; diabetes mellitus excluded. Knee OA and OSA have separate GOA1/GSA1 subset criteria in the same master protocol. |
+| NCT01859988 / dupilumab AD | 2017-08-28 | 380 | Adults 18+; chronic AD for at least 3 years; inadequate response to topical treatment or topical treatment inadvisable. |
+| NCT04349072 / VALOR-HCM | 2025-05-23 | 112 | Age 18+; symptomatic obstructive HCM; referred/under consideration for septal reduction; LVEF ≥60%; prior invasive septal reduction excluded. |
+
+The TRIUMPH-1 official title names obesity/overweight, while the brief summary identifies knee OA and OSA as subsets. Automatic indication discovery therefore treats obesity/overweight as title-supported candidates and keeps OA/OSA visible as research contexts unless explicitly selected. This is a conservative classification, not an assertion that the subsets are unimportant.
+
+ClinicalTrials.gov enrollment values above are retained only as study metadata. They are never used as Russian prevalence, eligible patients, treatment volume or revenue denominators.
+
+Mavacamten is the independent third-area molecule control without a prepared dossier card. ChEMBL record \`CHEMBL4297517\` resolves the INN \`mavacamten\`; research-code alias \`MYK-461\` is retained as a search term and resolves to the same candidate. The exact VALOR-HCM study identifier \`NCT04349072\` is then verified against the ClinicalTrials.gov record. This proves identity/study discovery only; it does not imply Russian registration or availability.

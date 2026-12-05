@@ -228,8 +228,11 @@ def _text_match(expected, observed, threshold=0.75):
         return False, 0.0
     overlap = len(left & right) / len(left)
     required_numbers = {x for x in left if x.isdigit()}
-    required_negation = left & {"no", "not", "without", "не", "без", "исключая"}
-    if not required_numbers.issubset(right) or not required_negation.issubset(right):
+    negation_tokens = {"no", "not", "without", "exclude", "excluded", "excluding",
+                       "не", "без", "исключая", "исключен", "исключены"}
+    required_negation = left & negation_tokens
+    observed_negation = right & negation_tokens
+    if not required_numbers.issubset(right) or (required_negation and not observed_negation):
         return False, overlap
     return overlap >= threshold, overlap
 
@@ -290,7 +293,7 @@ def assess_protocol_applicability(trial, definition, indication):
 
     if not definition:
         missing = list(CRITERIA)
-        return {"status": "partial", "matched_criteria": [], "required_criteria": list(CRITERIA),
+        return {"status": "missing", "match_status": "partial", "matched_criteria": [], "required_criteria": list(CRITERIA),
                 "not_applicable_criteria": [], "missing_criteria": missing,
                 "mismatches": [], "source": source, "method": method,
                 "reason": "No unique source-defined target cohort criteria are available."}
@@ -381,6 +384,9 @@ def assess_protocol_applicability(trial, definition, indication):
 
         if "contraindications" in required:
             exclusions = _exclusion_text(eligibility)
+            # The section heading itself gives exclusion semantics; normalize
+            # that context so equivalent "no"/"excluded" wording can match.
+            exclusions = "excluded " + exclusions if exclusions else ""
             ok, overlap = _text_match(criteria.get("contraindications"), exclusions, threshold=0.6)
             if ok:
                 matched.append("contraindications")
@@ -390,15 +396,16 @@ def assess_protocol_applicability(trial, definition, indication):
     # Keep deterministic field order and avoid duplicates.
     missing = [field for field in CRITERIA if field in set(missing)]
     matched = [field for field in CRITERIA if field in set(matched)]
-    status = "mismatch" if mismatches else "verified" if not missing and len(matched) == len(required) else "partial"
+    match_status = "mismatch" if mismatches else "verified" if not missing and len(matched) == len(required) else "partial"
+    evidence_status = "verified" if match_status == "verified" else "missing"
     reason = (
         "All source-required target criteria are matched; explicitly non-applicable criteria were excluded."
-        if status == "verified" else
+        if match_status == "verified" else
         "The trial conflicts with the source-defined target cohort."
-        if status == "mismatch" else
+        if match_status == "mismatch" else
         "Trial criteria are only partially mapped; do not promote the candidate count to eligible patients."
     )
-    return {"status": status, "matched_criteria": matched,
+    return {"status": evidence_status, "match_status": match_status, "matched_criteria": matched,
             "required_criteria": required, "not_applicable_criteria": not_applicable,
             "missing_criteria": missing, "mismatches": mismatches,
             "source": source, "method": method, "reason": reason}
@@ -416,10 +423,15 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     names = sorted({key(n) for n in names if key(n)})
     pair = sha256(json.dumps([names, indication], ensure_ascii=False).encode()).hexdigest()[:24]
     trial = (row.get("discovery") or {}).get("cohort") or {}
+    record_last_update, record_last_update_precision = _source_date_fields(
+        {"source_date": trial.get("last_update")}
+    )
     protocol = {"age_min": trial.get("age_min"), "age_max": trial.get("age_max"),
                 "sex": trial.get("sex"), "eligibility": trial.get("eligibility"),
                 "conditions": trial.get("conditions") or [],
                 "cohort_criteria": trial.get("cohort_criteria") or trial.get("market_criteria") or trial.get("protocol_criteria"),
+                "record_last_update": record_last_update,
+                "record_last_update_precision": record_last_update_precision,
                 "source": trial.get("source"), "anchor_nct": row["anchor_nct"],
                 "status": "protocol_criteria_pending"}
     target = {"indication": indication, "territory": "RU", "period": period,

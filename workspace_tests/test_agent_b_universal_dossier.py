@@ -19,7 +19,7 @@ from radar.commercial.cohort_evidence import (
 from radar.commercial.cohort_estimate import build_cohort_estimate
 from radar.commercial.identity_resolution import resolve_molecule, resolve_trial_identifier
 from radar.commercial.preliminary_potential import build_revenue_contract
-from radar.commercial.molecule_dossier import _partition_indication_groups
+from radar.commercial.molecule_dossier import _indication_role, _partition_indication_groups, _trial_count_evidence
 from radar.commercial.sources import Snapshot
 from radar.therapy_map import resolve as resolve_disease, timing as therapy_timing
 
@@ -159,7 +159,8 @@ class AgentBUniversalDossierTests(unittest.TestCase):
              "eligibility": "Adults with atopic dermatitis. Exclusion Criteria: protocol exclusions."},
             {"criteria": criteria}, "atopic dermatitis",
         )
-        self.assertEqual(partial["status"], "partial")
+        self.assertEqual(partial["status"], "missing")
+        self.assertEqual(partial["match_status"], "partial")
         self.assertIn("severity", partial["missing_criteria"])
 
     def test_demo_records_are_isolated_and_protocol_partial_blocks_cohort(self):
@@ -194,7 +195,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
     def test_protocol_applicability_is_first_missing_link_and_blocks_revenue(self):
         co = _cohort()
         co["protocol_applicability"] = {
-            "status": "partial", "matched_criteria": ["age", "subtype"],
+            "status": "missing", "match_status": "partial", "matched_criteria": ["age", "subtype"],
             "missing_criteria": ["severity", "treatment_line", "contraindications"],
             "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
             "method": "Conservative protocol criteria comparison.",
@@ -220,6 +221,19 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(result["edition_date"], "2024")
         self.assertEqual(result["first_documented_inclusion_date"], "2021-08")
         self.assertEqual(result["first_documented_inclusion_precision"], "month")
+        self.assertEqual(result["first_documented_inclusion_status"], "verified")
+        self.assertEqual(result["first_documented_inclusion_unit"], "calendar_date")
+        self.assertEqual(result["first_documented_inclusion_country"], "RU")
+        self.assertTrue(result["first_documented_inclusion_method"])
+        year_only = therapy_timing(
+            {"doc_id": doc["id"], "polarity": "positive"}, {doc["id"]: doc},
+            [{"doc_id": doc["id"], "polarity": "positive"}],
+        )
+        self.assertEqual(year_only["edition_date"], "2024")
+        self.assertEqual(year_only["edition_status"], "verified")
+        self.assertEqual(year_only["edition_precision"], "year")
+        self.assertIsNone(year_only["first_documented_inclusion_date"])
+        self.assertEqual(year_only["first_documented_inclusion_status"], "missing")
         index = {"diseases": [
             {"id": "ad", "name_en": "Atopic dermatitis", "name_ru": "Атопический дерматит", "codes": ["L20"], "aliases": []},
             {"id": "epilepsy", "name_en": "Epilepsy", "name_ru": "Эпилепсия", "codes": ["G40"], "aliases": []},
@@ -305,7 +319,8 @@ class AgentBUniversalDossierTests(unittest.TestCase):
              "eligibility": "Adults with moderate-to-severe atopic dermatitis and inadequate response to topical therapy. Exclusion Criteria: no relevant contraindication to the illustrative regimen."},
             {"criteria": criteria}, "atopic dermatitis",
         )
-        self.assertEqual(narrower["status"], "mismatch")
+        self.assertEqual(narrower["status"], "missing")
+        self.assertEqual(narrower["match_status"], "mismatch")
         self.assertTrue(any(x["field"] == "age" for x in narrower["mismatches"]))
 
 
@@ -320,6 +335,13 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         candidates, contexts = _partition_indication_groups(groups)
         self.assertEqual([x["condition"] for x in candidates], ["Obesity", "Overweight"])
         self.assertEqual([x["condition"] for x in contexts], ["Osteoarthritis, Knee", "Obstructive Sleep Apnea"])
+        self.assertEqual(_indication_role(candidates[0], candidates),
+                         ("therapeutic_indication_candidate", True))
+        self.assertEqual(_indication_role(contexts[0], candidates), ("research_context", False))
+        provisional = [{"condition": "Epilepsy", "trials": [{"title": "A study of a new treatment"}]}]
+        provisional_candidates, _ = _partition_indication_groups(provisional)
+        self.assertEqual(_indication_role(provisional_candidates[0], provisional_candidates),
+                         ("provisional_registry_condition", False))
 
     def test_nct_input_reaches_exact_registry_fallback_when_name_search_misses(self):
         nct = "NCT04349072"
@@ -400,7 +422,8 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         result = assess_protocol_applicability(
             {"cohort_criteria": criteria}, definition, "atopic dermatitis"
         )
-        self.assertEqual(result["status"], "partial")
+        self.assertEqual(result["status"], "missing")
+        self.assertEqual(result["match_status"], "partial")
         self.assertIn("age", result["missing_criteria"])
 
 
@@ -454,6 +477,161 @@ class AgentBUniversalDossierTests(unittest.TestCase):
                                     grls_lookup=lambda name: wrong_snapshot)
         self.assertEqual(result["status"], "missing")
         self.assertIsNone(result["value"])
+
+
+
+
+    def test_retatrutide_triumph1_protocol_filters_match_and_subsets_stay_contextual(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Obesity or overweight without type 2 diabetes",
+            "severity": "BMI at least 30 kg/m2 or 27 kg/m2 with comorbidity",
+            "treatment_line": "At least one unsuccessful dietary effort",
+            "contraindications": "No type 2 diabetes",
+        }
+        trial = {
+            "age_min": "18 Years", "age_max": None,
+            "conditions": ["Obesity", "Overweight", "Osteoarthritis, Knee", "Obstructive Sleep Apnea"],
+            "eligibility": (
+                "Participants without type 2 diabetes who have obesity or overweight with "
+                "BMI at least 30 kg/m2 or at least 27 kg/m2 with one comorbidity. "
+                "Participants must have made at least one unsuccessful dietary effort. "
+                "Exclusion Criteria: history of type 2 diabetes."
+            ),
+            "enrollment": 2335,
+            "source": {"url": "https://clinicaltrials.gov/study/NCT05929066", "source_date": "2026-06-03"},
+        }
+        result = assess_protocol_applicability(trial, {"criteria": criteria}, "obesity")
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["match_status"], "verified")
+        self.assertEqual(result["matched_criteria"], [
+            "age", "subtype", "severity", "treatment_line", "contraindications"
+        ])
+        self.assertNotIn("enrollment", result)
+
+    def test_trial_enrollment_is_not_the_russian_eligible_denominator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            demo_home, live_home = root / "pharmaradar-demo", root / "pharmaradar-live"
+            import_demo_profile(demo_home, live_home=live_home)
+            visible = _load_cache_bundle(demo_home / "cache", allow_demo_records=True)
+            criteria = {
+                "age": "Adults aged 18 years and older",
+                "subtype": "Atopic dermatitis",
+                "severity": "Moderate-to-severe disease",
+                "treatment_line": "Inadequate response to topical therapy",
+                "contraindications": "No relevant contraindication to the illustrative regimen",
+            }
+            row = {
+                "indication": "atopic dermatitis", "anchor_nct": "NCT01859988",
+                "discovery": {"cohort": {
+                    "age_min": "18 Years", "age_max": None, "conditions": ["Atopic dermatitis"],
+                    "eligibility": "Adults with moderate-to-severe atopic dermatitis and inadequate response to topical treatment. Exclusion Criteria: no relevant contraindication to the illustrative regimen.",
+                    "cohort_criteria": criteria, "enrollment": 2335,
+                    "source": {"url": "https://clinicaltrials.gov/study/NCT01859988", "source_date": "2026-06-03"},
+                }},
+            }
+            result = build_cohort_estimate(
+                {"indication": "atopic dermatitis", "territory": "RU", "period": "2026"},
+                ["dupilumab"], [], [], {"published_scenarios": []},
+                {"actual": {"inputs": {"packs_per_treated_patient_year": {}}}},
+                row=row, bundle={"records": visible["records"]}, as_of=date(2026, 12, 5),
+            )
+            self.assertEqual(result["protocol_applicability"]["status"], "verified")
+            self.assertEqual(result["eligible_estimate"]["value"], 800)
+            self.assertNotEqual(result["eligible_estimate"]["value"], row["discovery"]["cohort"]["enrollment"])
+
+
+
+
+    def test_mavacamten_without_prepared_card_resolves_through_chembl(self):
+        class ChEMBL:
+            def get(self, url):
+                return SimpleNamespace(
+                    payload={
+                        "molecules": [{
+                            "molecule_chembl_id": "CHEMBL4297517",
+                            "pref_name": "MAVACAMTEN",
+                            "molecule_synonyms": [{"molecule_synonym": "MYK-461", "syn_type": "RESEARCH_CODE"}],
+                        }],
+                        "page_meta": {"total_count": 1, "next": None},
+                    },
+                    reference=lambda: {"url": "https://www.ebi.ac.uk/chembl/explore/compound/CHEMBL4297517",
+                                       "source_date": "2026-12-05"},
+                )
+        result = resolve_molecule(
+            ChEMBL(), "mavacamten",
+            grls_loader=lambda query, identity_lookup=False: {"products": []},
+            crosswalk_path=None,
+        )
+        self.assertEqual(result["status"], "unique_source_candidate")
+        self.assertEqual(result["international_inn_candidate"], "MAVACAMTEN")
+        self.assertIn("MAVACAMTEN", result["clinical_search_terms"])
+        self.assertEqual(result["chembl"]["exact"][0]["chembl_id"], "CHEMBL4297517")
+        code_result = resolve_molecule(
+            ChEMBL(), "MYK-461",
+            grls_loader=lambda query, identity_lookup=False: {"products": []},
+            crosswalk_path=None,
+        )
+        self.assertEqual(code_result["status"], "unique_source_candidate")
+        self.assertEqual(code_result["international_inn_candidate"], "MAVACAMTEN")
+        self.assertIn("MYK-461", code_result["clinical_search_terms"])
+
+
+
+
+    def test_trial_count_has_benchmark_provenance_and_is_not_population(self):
+        group = {"trials": [
+            {"nct": "NCT00000001", "last_update": "2026-06-03",
+             "source": {"url": "https://clinicaltrials.gov/study/NCT00000001", "source_date": "2026-06-03"}},
+            {"nct": "NCT00000001", "last_update": "2026-06-03",
+             "source": {"url": "https://clinicaltrials.gov/study/NCT00000001", "source_date": "2026-06-03"}},
+            {"nct": "NCT00000002", "last_update": "2025-01-01",
+             "source": {"url": "https://clinicaltrials.gov/study/NCT00000002", "source_date": "2025-01-01"}},
+        ]}
+        evidence = _trial_count_evidence(group)
+        self.assertEqual(evidence["value"], 2)
+        self.assertEqual(evidence["status"], "benchmark")
+        self.assertEqual(evidence["unit"], "studies")
+        self.assertEqual(evidence["country"], "global")
+        self.assertEqual(evidence["date"], "2026-06-03")
+        self.assertEqual(len(evidence["source"]), 2)
+        self.assertIn("never a patient", evidence["method"])
+
+
+
+
+    def test_protocol_is_not_reported_as_first_missing_without_a_cohort_candidate(self):
+        co = _cohort()
+        co["eligible_estimate"] = None
+        co["eligible_patients"] = {
+            "value": None, "unit": "patients_RU", "status": "missing",
+            "source": [], "method": "No source-backed Russian cohort count.",
+        }
+        co["protocol_applicability"] = {
+            "status": "missing", "match_status": "partial",
+            "missing_criteria": ["age", "severity"],
+            "reason": "Protocol applicability cannot be assessed without a target cohort definition.",
+        }
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertNotEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertIsNone(result["benchmarks"]["protocol_unverified_cohort"])
+
+
+
+
+    def test_protocol_gate_wraps_legacy_eligible_estimate_as_benchmark(self):
+        co = _cohort()
+        co["protocol_applicability"] = {
+            "status": "missing", "match_status": "partial",
+            "missing_criteria": ["severity"], "reason": "Protocol criteria are only partially mapped.",
+        }
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        candidate = result["benchmarks"]["protocol_unverified_cohort"]
+        self.assertEqual(candidate["value"], 800)
+        self.assertEqual(candidate["status"], "benchmark")
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
 
 
 if __name__ == "__main__":

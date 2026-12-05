@@ -78,6 +78,60 @@ def _partition_indication_groups(groups):
     return candidates, contexts
 
 
+
+
+def _indication_role(group, candidate_groups):
+    if _title_supported_condition(group):
+        return "therapeutic_indication_candidate", True
+    if group in candidate_groups:
+        return "provisional_registry_condition", False
+    return "research_context", False
+
+
+def _indication_selection_basis(group, candidate_groups, explicit_indication):
+    if _title_supported_condition(group):
+        return ("Exact drug/biological intervention; condition appears in the study title. "
+                "Population and approval still require independent review.")
+    if explicit_indication:
+        return ("Explicit user-selected registry condition; the study title does not independently "
+                "support it. Treat as research context until source validation.")
+    if group in candidate_groups:
+        return ("No condition is title-supported; retained as a provisional registry-condition "
+                "candidate, not a confirmed indication.")
+    return ("Condition appears in the registry record but not the study title; retained as research context.")
+
+
+
+
+def _trial_count_evidence(group):
+    unique = {}
+    for trial in group.get("trials", []):
+        nct = trial.get("nct")
+        if nct:
+            unique.setdefault(nct, trial)
+    sources, dates = [], []
+    for trial in unique.values():
+        source = trial.get("source")
+        if isinstance(source, dict):
+            sources.append(source)
+            raw_date = trial.get("last_update") or source.get("source_date") or source.get("retrieved_at")
+        else:
+            raw_date = trial.get("last_update")
+        if isinstance(raw_date, str) and raw_date.strip():
+            value = raw_date.strip()
+            dates.append(value[:10] if re.match(r"^\d{4}-\d{2}-\d{2}T", value) else value)
+    latest = max(dates) if dates else None
+    precision = ("day" if latest and re.fullmatch(r"\d{4}-\d{2}-\d{2}", latest) else
+                 "month" if latest and re.fullmatch(r"\d{4}-\d{2}", latest) else
+                 "year" if latest and re.fullmatch(r"\d{4}", latest) else None)
+    return {
+        "value": len(unique), "status": "benchmark", "unit": "studies",
+        "country": "global", "date": latest, "date_precision": precision,
+        "source": sources,
+        "method": "Count of distinct NCT records returned by the bounded ClinicalTrials.gov discovery result; not the total trial universe and never a patient/population denominator.",
+    }
+
+
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
@@ -139,14 +193,15 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
               "total": min(len(chosen), max_indications), "condition": group["condition"]})
         options = [t for t in group["trials"] if not nct or t["nct"] == nct]
         anchor = max(options, key=_priority)
+        trial_count_evidence = _trial_count_evidence(group)
         row = {"indication": group["condition"], "anchor_nct": anchor["nct"],
+               "trial_count": trial_count_evidence["value"],
+               "trial_count_evidence": trial_count_evidence,
                "indication_concept": concept(group["condition"]),
                "synonym_contexts": [{"condition": g["condition"], "ncts": sorted({t["nct"] for t in g["trials"]})}
                                     for g in deferred if g.get("representative") == group["condition"]],
                "selection_status": "provisional_not_approved",
-               "selection_basis": ("Exact drug/biological name; condition is supported by the study title; highest listed phase, completed status, update date and NCT tie-break. Role and population still require review."
-                    if group in groups else
-                    "Explicit user-selected registry condition; the condition list alone does not establish an indication. Role and population require review."),
+               "selection_basis": _indication_selection_basis(group, groups, bool(indication)),
                "alternative_ncts": sorted({t["nct"] for t in group["trials"] if t["nct"] != anchor["nct"]}),
                "discovery": None, "cointervention_candidates": [], "therapeutic_alternatives": None, "error": None}
         try:
@@ -255,14 +310,27 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 "exact_ncts": len(exact)},
             "indication_inventory": [
                 {"condition": g["condition"], "concept": concept(g["condition"]),
-                 "role": "therapeutic_indication_candidate" if g in groups else "research_context",
-                 "commercial_eligible": g in groups,
+                 "role": _indication_role(g, groups)[0],
+                 "trial_count": _trial_count_evidence(g)["value"],
+                 "trial_count_evidence": _trial_count_evidence(g),
+                 "commercial_eligible": False,
+                 "commercial_candidate": _indication_role(g, groups)[1],
+                 "commercial_eligibility_status": "missing",
+                 "commercial_eligibility_reason": "No source-defined Russian eligible cohort is attached at registry discovery stage.",
+                 "title_supported": _title_supported_condition(g),
                  "ncts": sorted({t["nct"] for t in g["trials"]})}
                 for g in [*groups, *research_contexts]],
-            "research_contexts": [{"condition": g["condition"], "commercial_eligible": False,
+            "research_contexts": [{"condition": g["condition"], "role": "research_context",
+                "trial_count": _trial_count_evidence(g)["value"],
+                "trial_count_evidence": _trial_count_evidence(g),
+                "commercial_eligible": False, "commercial_candidate": False,
+                "commercial_eligibility_status": "missing",
                 "ncts": sorted({t["nct"] for t in g["trials"]})} for g in research_contexts],
             "deferred_indications": [g["condition"] for g in deferred],
             "deferred_indication_contexts": [{"condition": g["condition"], "concept": concept(g["condition"]),
+                "role": "deferred_indication_candidate",
+                "trial_count": _trial_count_evidence(g)["value"],
+                "trial_count_evidence": _trial_count_evidence(g),
                 "reason": g.get("defer_reason"), "representative": g.get("representative"),
                 "ncts": sorted({t["nct"] for t in g["trials"]})} for g in deferred],
             "preliminary_potential_summary": coverage_summary(dossiers, deferred),

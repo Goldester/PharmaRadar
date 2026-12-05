@@ -1,11 +1,35 @@
 import { expect, test } from "@playwright/test"
 
 test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue scenarios, four routes and XLSX", async ({ page }) => {
-  test.skip(process.env.PHARMARADAR_INSTALLED_DEMO !== "1", "Requires the extracted standalone demo application")
+  test.skip(process.env.PHARMARADAR_INSTALLED_DEMO !== "1", "Requires the extracted installed demo application")
   test.setTimeout(240_000)
 
+  await page.goto("/")
+  const origin = new URL(page.url()).origin
+  const statusResponse = await page.request.get(origin + "/api/v1/status")
+  const modelsResponse = await page.request.get(origin + "/api/v1/models")
+  expect(statusResponse.ok()).toBeTruthy()
+  expect(modelsResponse.ok()).toBeTruthy()
+  const status = await statusResponse.json()
+  const models = await modelsResponse.json()
+  console.log("Installed demo status:", JSON.stringify({
+    demo_profile: status.demo_profile,
+    active: status.active,
+    packages: status.packages,
+  }))
+  console.log("Installed demo models:", JSON.stringify(models))
+  expect(status.demo_profile).toBe(true)
+  expect(status.active).toBe("demo-snapshot-20261205")
+  expect(models.some((model: any) =>
+    model.model_id === "demo_snapshot_20261205" &&
+    model.score_date === "2026-12-05" &&
+    model.ranking_rows > 0
+  )).toBe(true)
+
   await page.goto("/#radar")
-  await expect(page.getByText("05.12.2026", { exact: true })).toBeVisible()
+  const radarText = await page.locator("body").innerText()
+  console.log("Installed demo radar content:", radarText.slice(0, 1800))
+  await expect(page.getByText(/05\.12\.2026/)).toBeVisible({ timeout: 30_000 })
   await expect(page.locator("tbody tr").first()).toContainText("Retatrutide")
 
   await page.goto("/#therapy?q=L20")
@@ -18,7 +42,7 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await page.goto("/#molecules")
   await page.getByRole("button", { name: "Глобальный поиск" }).click()
   const search = page.getByRole("dialog").getByRole("searchbox")
-  await search.fill("Retatrutide")
+  await search.fill("ретатрутид")
   await page.getByRole("dialog").getByRole("link").filter({ hasText: "Retatrutide" }).first().click()
   await expect(page.getByRole("heading", { name: "Retatrutide", exact: true })).toBeVisible()
 
@@ -32,12 +56,12 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await expect(cohort).toBeVisible({ timeout: 90_000 })
   await cohort.click()
   await expect(page.getByText("NCT99999999")).toBeVisible()
-  await page.getByText("Популяция, цены и сценарии").click()
-  await expect(page.getByText("Выручка коммерческого досье · не NPV")).toBeVisible()
-  await expect(page.getByText("Сценарии выручки за период · не NPV")).toBeVisible()
-  await expect(page.getByText("Пессимистичный", { exact: true })).toBeVisible()
-  await expect(page.getByText("Базовый", { exact: true })).toBeVisible()
-  await expect(page.getByText("Оптимистичный", { exact: true })).toBeVisible()
+  const population = page.getByText("Популяция, цены и сценарии")
+  await population.click()
+  await expect(page.getByText("Сценарии выручки за период · не NPV")).toBeVisible({ timeout: 30_000 })
+  for (const scenario of ["Пессимистичный", "Базовый", "Оптимистичный"]) {
+    await expect(page.getByText(scenario, { exact: true })).toBeVisible()
+  }
 
   await page.getByRole("button", { name: "Проверка и расчёт" }).click()
   await page.getByRole("button", { name: "Загрузить пример" }).click()

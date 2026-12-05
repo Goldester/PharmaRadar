@@ -292,10 +292,12 @@ test("financial JSON upload preserves the exact original text for server validat
 
 test("demo package is available only when the server confirms the isolated demo profile", async ({ page }) => {
   let isDemoProfile = false
-  await page.route("**/api/v1/status", async (route) => {
-    const response = await route.fetch()
-    const status = await response.json()
-    await route.fulfill({ response, json: { ...status, demo_profile: isDemoProfile } })
+  await page.route("**/api/v1/status*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "cache-control": "no-store" },
+      json: { demo_profile: isDemoProfile },
+    })
   })
   await page.goto("/#commercial?tab=1")
   await expect(page.getByRole("button", { name: "Загрузить пример" })).toHaveCount(0)

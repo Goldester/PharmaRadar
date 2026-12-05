@@ -74,16 +74,26 @@ def timing(row, docs, rows):
         "status": "already_recommended_in_edition",
         "exact_date": None, "precision": None,
         "edition": edition, "edition_date": edition,
+        "edition_status": ("verified" if edition and (doc.get("source_url") or doc.get("url"))
+                          else "benchmark" if edition else "missing"),
         "edition_precision": _edition_precision(edition),
+        "edition_unit": "calendar_date", "edition_country": doc.get("country"),
+        "edition_source": {"doc_id": doc.get("id"), "url": doc.get("source_url") or doc.get("url")},
+        "edition_method": "Edition metadata from the source document; not inferred from recommendation history.",
         "publication_date": doc.get("publication_date"),
         "first_documented_inclusion_date": None,
+        "first_documented_inclusion_unit": "calendar_date",
+        "first_documented_inclusion_country": doc.get("country"),
+        "first_documented_inclusion_method": "No explicit historical inclusion evidence; exact date remains null.",
         "first_documented_inclusion_precision": None,
+        "first_documented_inclusion_status": "missing",
         "first_documented_inclusion_source": None,
         "first_documented_inclusion_interval": None,
         "interval": None, "evidence_doc_ids": [doc["id"]],
     }
     if row["polarity"] == "negative":
         base["status"] = "negative_in_edition"
+        base["first_documented_inclusion_method"] = "This edition records a negative recommendation; no first positive inclusion date is established."
         return base
     exact = row.get("explicit_inclusion")
     if exact and exact.get("source_url") and exact.get("section") and exact.get("precision") in ("day", "month", "year"):
@@ -100,7 +110,9 @@ def timing(row, docs, rows):
             "precision": precision, "explicit_evidence": exact,
             "first_documented_inclusion_date": value,
             "first_documented_inclusion_precision": precision,
+            "first_documented_inclusion_status": "verified",
             "first_documented_inclusion_source": exact,
+            "first_documented_inclusion_method": "Explicit dated first-inclusion statement in the cited source section.",
         }
     history = row.get("history", {})
     previous = docs.get(history.get("prior_doc_id"))
@@ -118,6 +130,14 @@ def timing(row, docs, rows):
             interval = {"after_edition": previous["edition"], "by_edition": doc["edition"]}
             return {
                 **base, "status": "interval", "precision": history["precision"],
+                "first_documented_inclusion_status": "benchmark",
+                "first_documented_inclusion_method": "Bounded interval between a source-verified prior absence and the first positive edition; exact date unknown.",
+                "first_documented_inclusion_source": [
+                    {"doc_id": previous["id"], "url": previous.get("source_url") or previous.get("url"),
+                     "edition": previous["edition"], "role": "verified_absence"},
+                    {"doc_id": doc["id"], "url": doc.get("source_url") or doc.get("url"),
+                     "edition": doc["edition"], "role": "first_positive_edition"},
+                ],
                 "interval": interval, "first_documented_inclusion_interval": interval,
                 "evidence_doc_ids": [previous["id"], doc["id"]],
                 "comparison": history,

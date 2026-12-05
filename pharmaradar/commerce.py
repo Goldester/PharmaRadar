@@ -31,10 +31,12 @@ def safe(name):
 
 
 def identity(store, client, query, grls):
+    # A study identifier is always resolved against its exact registry record;
+    # a stale local synonym or product crosswalk must not bypass NCT validation.
+    if isinstance(query, str) and ids.NCT_ID.fullmatch(query.strip()):
+        return ids.resolve_trial_identifier(client, query)
     folder = store.active()
     hits = links.find(folder, query)
-    if not hits and ids.NCT_ID.fullmatch(query.strip().upper()):
-        return ids.resolve_trial_identifier(client, query.strip())
     external = None
     initial = dict(
         schema="pharmaradar.commercial.identity_resolution.v1",

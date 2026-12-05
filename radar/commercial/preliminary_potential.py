@@ -438,6 +438,12 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     scope = cohort.get("scope") or {}
     protocol_applicability = cohort.get("protocol_applicability") or scope.get("protocol_applicability") or {}
     protocol_candidate = cohort.get("protocol_unverified_candidate")
+    if protocol_applicability and protocol_applicability.get("status") != "verified":
+        raw_candidate = protocol_candidate or cohort.get("eligible_estimate") or cohort.get("eligible_patients")
+        if isinstance(raw_candidate, dict) and raw_candidate.get("value") is not None:
+            protocol_candidate = {**raw_candidate, "status": "benchmark"}
+        else:
+            protocol_candidate = None
     indication = scope.get("indication")
     country = scope.get("territory") or "RU"
     period = str(scope.get("period")) if scope.get("period") is not None else None
@@ -511,7 +517,8 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
         "manufacturer_net_rub_per_pack": net_price,
     }
     missing = _first_missing(actual_fields)
-    if protocol_applicability and protocol_applicability.get("status") != "verified":
+    if (protocol_applicability and protocol_applicability.get("status") != "verified"
+            and protocol_candidate):
         protocol_reason = protocol_applicability.get("reason") or "Trial eligibility criteria are not fully matched to the source-defined target cohort."
         eligible = evidence_fact(unit="patients_RU", country=country, date=period,
                                  reason=protocol_reason)
