@@ -271,6 +271,10 @@ class AutoFinanceIntakeTest(unittest.TestCase):
             "auto_finance_intake.scenarios.base.inputs.access_fraction" in str(row[0])
             for row in evidence_rows[1:]
         ))
+        self.assertTrue(any(
+            "auto_finance_intake.decision.action_fact" in str(row[0])
+            for row in evidence_rows[1:]
+        ))
         source_rows = list(workbook["Источники"].values)
         self.assertTrue(any("example.org" in str(row[1]) for row in source_rows[1:]))
 
