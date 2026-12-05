@@ -81,6 +81,7 @@ jobs:
       - name: Check API and source adapters in the exported tree
         run: |
           cd ../candidate
+          export PYTHONDONTWRITEBYTECODE=1
           python -m venv ../freeze
           if test -f ../freeze/Scripts/activate; then
             source ../freeze/Scripts/activate
@@ -91,6 +92,14 @@ jobs:
           python -m pip check
           python -m unittest discover -s tests
           python -m unittest discover -s workspace_tests
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          for directory in sorted(Path(".").rglob("__pycache__"), key=lambda p: len(p.parts), reverse=True):
+              shutil.rmtree(directory, ignore_errors=True)
+          for path in Path(".").rglob("*.pyc"):
+              path.unlink(missing_ok=True)
+          PY
           python -m pip wheel . --no-deps -w ../wheel
           wheel="$(find ../wheel -maxdepth 1 -name '*.whl' -print -quit)"
           test -n "$wheel"
