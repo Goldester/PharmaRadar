@@ -124,12 +124,7 @@ AAN_ROWS = [
         statement=("Avoid dopamine agonists in early Parkinson disease when medication-adverse-effect "
                    "risk is high, including older age or the listed neuropsychiatric/sleep risk factors."),
         polarity="negative", strength="Level B",
-        timing=_timing(
-            first_date="2002-01-08", precision="day", first_edition="2002",
-            status="first_documented_initial_therapy_option",
-            basis="The 2002 AAN practice parameter states either levodopa or a dopamine agonist can be used to initiate symptomatic therapy.",
-            scope="Drug-class option in initial symptomatic therapy; not the same age/risk restrictions as the 2021 recommendation.",
-        ),
+        timing=_timing(),
     ),
     _row(
         section="2a", locator_page=86, original="levodopa immediate-release", kind="drug",

@@ -26,7 +26,7 @@ one_attempt = _HELPERS.one_attempt
 report = _HELPERS.report
 run = _HELPERS.run
 
-MOLECULE_CASES = ("levodopa", "macitentan", "canakinumab")
+MOLECULE_CASES = ("levodopa", "macitentan", "canakinumab", "ralinepag")
 CASE_TIMEOUT_SECONDS = 180
 
 
