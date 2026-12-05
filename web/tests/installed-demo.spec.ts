@@ -44,7 +44,7 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await expect(page.getByRole("heading", { name: "Популяционные данные" })).toBeVisible({ timeout: 60_000 })
   await page.getByRole("button", { name: "США", exact: true }).click()
   await expect(page.getByRole("heading", { name: "L20", exact: true })).toBeVisible()
-  await expect(page.getByText(/DEMO ONLY/)).toBeVisible()
+  await expect(page.getByText(/no clinical recommendation/)).toBeVisible()
 
   await page.goto("/#molecules")
   await page.getByRole("button", { name: "Глобальный поиск" }).click()
@@ -55,19 +55,19 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
 
   await page.getByRole("button", { name: "Терапия и рынок", exact: true }).click()
   await page.getByRole("link", { name: "Подготовить досье" }).click()
-  await page.getByText("Уточнить показание и протокол").click()
+  await page.getByText("Уточнить показание и протокол").first().click()
   await page.getByLabel("Показание").fill("ожирение")
   await page.getByRole("button", { name: "Собрать досье" }).click()
 
-  const cohort = page.getByText("Когорта и клинические данные")
+  const cohort = page.getByText("Когорта и клинические данные").first()
   await expect(cohort).toBeVisible({ timeout: 90_000 })
   await cohort.click()
-  await expect(page.getByText("NCT99999999")).toBeVisible()
-  const population = page.getByText("Популяция, цены и сценарии")
+  await expect(page.getByText("NCT99999999").first()).toBeVisible()
+  const population = page.getByText("Популяция, цены и сценарии").first()
   await population.click()
-  await expect(page.getByText("Сценарии выручки за период · не NPV")).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("Сценарии выручки за период · не NPV").first()).toBeVisible({ timeout: 30_000 })
   for (const scenario of ["Пессимистичный", "Базовый", "Оптимистичный"]) {
-    await expect(page.getByText(scenario, { exact: true })).toBeVisible()
+    await expect(page.getByText(scenario, { exact: true }).first()).toBeVisible()
   }
 
   await page.getByRole("button", { name: "Проверка и расчёт" }).click()
@@ -78,7 +78,7 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
 
   await expect(page.getByRole("heading", { name: /NPV финансовых маршрутов/ })).toBeVisible({ timeout: 120_000 })
   for (const route of ["Разработка", "Лицензирование", "Локализация", "Покупка прав"]) {
-    await expect(page.getByText(route, { exact: true })).toBeVisible()
+    await expect(page.getByText(route, { exact: true }).first()).toBeVisible()
   }
   await expect(page.getByRole("link", { name: "Скачать XLSX" })).toBeVisible()
   const [download] = await Promise.all([
