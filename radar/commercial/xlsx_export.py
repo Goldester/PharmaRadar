@@ -342,6 +342,12 @@ def _summary_rows(result, cases):
     if result.get("schema") == ROUTE_SCHEMA:
         rows.extend([
             ("Решение по маршрутам", (result.get("decision") or {}).get("action")),
+            ("Маршрут для первого изучения", (result.get("decision") or {}).get("first_route_to_study")),
+            ("Почему этот маршрут изучать первым", (result.get("decision") or {}).get("first_route_reason")),
+            ("Приоритет по сценариям", (result.get("decision") or {}).get("scenario_priority")),
+            ("Параметры, меняющиеся между сценариями", (result.get("decision") or {}).get("sensitivity_drivers")),
+            ("Пороги цены и когорты", (result.get("decision") or {}).get("break_even")),
+            ("Блокеры маршрутов", (result.get("decision") or {}).get("route_blockers")),
             ("Следующее действие по маршрутам", (result.get("decision") or {}).get("next_action")),
             ("Пересмотреть при", (result.get("decision") or {}).get("reconsider_if")),
             ("Отказ / no-project", result.get("refusal")),
@@ -349,6 +355,31 @@ def _summary_rows(result, cases):
         ])
     return rows
 
+
+
+def _decision_rows(result):
+    decision = result.get("decision") or {}
+    break_even = decision.get("break_even") or {}
+    first_route = decision.get("first_route_to_study")
+    currency = (result.get("basis") or {}).get("currency")
+    sensitivity = decision.get("sensitivity_drivers") or {}
+    rows = []
+    for route in ("development", "licensing", "localization", "rights_acquisition"):
+        item = break_even.get(route) or {"status": "not_modelled"}
+        populations = item.get("break_even_population_inputs") or [{}]
+        for population in populations:
+            if not isinstance(population, dict):
+                population = {}
+            rows.append((
+                ROUTE_NAMES[route], item.get("status"), route == first_route,
+                item.get("expected_npv"), currency,
+                item.get("current_net_price_per_unit"), item.get("break_even_net_price_per_unit"),
+                item.get("price_unit"), population.get("field"), population.get("current_value"),
+                population.get("break_even_value"), population.get("unit"),
+                item.get("cohort_scale_factor"), item.get("blockers"), item.get("next_action"),
+                decision.get("scenario_priority"), sensitivity.get(route),
+            ))
+    return rows
 
 def _flatten_funnel(value, path):
     out = []
@@ -449,7 +480,8 @@ def _scenario_rows(cases):
                          metrics.get("expected_inflows_pv"), metrics.get("expected_outflows_pv"),
                          metrics.get("irr"), metrics.get("discounted_payback_year"),
                          metrics.get("peak_funding_expected"), metrics.get("peak_funding_p90"),
-                         metrics.get("probability_positive_npv"), perspective.get("missing_inputs")))
+                         metrics.get("probability_positive_npv"), perspective.get("missing_inputs"),
+                         metrics.get("probabilistic_model_specified"), metrics.get("npv_basis")))
     return rows
 
 
@@ -602,13 +634,21 @@ def render(result):
                 f"{SCENARIO_LABELS[scenario]} · NPV производителя",
             ])
         _sheet(book, "Матрица маршрутов", route_headers, _route_matrix_rows(result))
+        _sheet(book, "Приоритет и пороги", [
+            "Маршрут", "Статус порога", "Первым изучать", "NPV Изварино", "Валюта",
+            "Текущая цена нетто", "Цена безубыточности", "Единица цены",
+            "Поле когорты", "Текущая когорта", "Когорта безубыточности", "Единица когорты",
+            "Множитель когорты", "Блокеры", "Следующее действие",
+            "Приоритет по сценариям", "Параметры чувствительности",
+        ], _decision_rows(result))
     _sheet(book, "Воронка", ["Путь показателя", "Значение", "Единица", "Статус",
         "Дата источника", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска",
         "Требуемое доказательство", "Следующее действие"], _funnel_rows(result))
     _sheet(book, "Сценарии", ["Сценарий / маршрут", "Статус досье", "Владелец", "Статус расчёта",
         "Маршрут", "Ожидаемый NPV", "Валюта NPV", "PV поступлений", "PV расходов", "IRR (доля)",
         "Окупаемость, год", "Пиковое финансирование", "P90 финансирование",
-        "Вероятность NPV > 0", "Пропущенные входы"], _scenario_rows(cases))
+        "Вероятность NPV > 0", "Пропущенные входы",
+        "Вероятностная модель задана", "Основа NPV"], _scenario_rows(cases))
     _sheet(book, "Годовой прогноз", ["Сценарий / маршрут", "Год", "Начала терапии", "Пациенто-месяцы",
         "Активные пациенты на конец года", "Курсы", "SKU / упаковка", "Упаковок / единиц",
         "Выручка", "Переменные затраты Изварино", "Плата производителю",

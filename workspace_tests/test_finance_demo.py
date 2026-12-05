@@ -65,6 +65,10 @@ class FinanceDemoTest(unittest.TestCase):
             "localization": (1_880_000, 2_370_000, 2_860_000),
             "rights_acquisition": (-100_000, 400_000, 900_000),
         }
+        self.assertEqual(result["decision"]["first_route_to_study"], "development")
+        self.assertEqual(result["decision"]["scenario_priority"]["pessimistic"], "localization")
+        self.assertEqual(result["decision"]["scenario_priority"]["base"], "development")
+        self.assertEqual(result["decision"]["scenario_priority"]["optimistic"], "development")
         for route_name, expected_values in expected_company_npv.items():
             for scenario_name, expected_value in zip(
                 ("pessimistic", "base", "optimistic"), expected_values
@@ -114,6 +118,15 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(matrix["E5"].value, result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
         self.assertEqual(matrix["E4"].value, 2_370_000)
         self.assertEqual(matrix["E5"].value, 400_000)
+        self.assertIn("Приоритет и пороги", workbook.sheetnames)
+        decision_sheet = workbook["Приоритет и пороги"]
+        decision_rows = list(decision_sheet.values)
+        first_row = next(row for row in decision_rows[1:] if row[2] is True)
+        first_route = result["decision"]["first_route_to_study"]
+        first_threshold = result["decision"]["break_even"][first_route]
+        self.assertEqual(first_row[0], first_route)
+        self.assertEqual(first_row[3], first_threshold["expected_npv"])
+        self.assertEqual(first_row[6], first_threshold["break_even_net_price_per_unit"])
         self.assertEqual([matrix[cell].value for cell in ("C6", "E6", "G6")], [0, 0, 0])
         self.assertEqual([matrix[cell].value for cell in ("D6", "F6", "H6")], [None, None, None])
         summary = list(workbook["Итог"].values)
@@ -316,6 +329,10 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(company["status"], "complete")
         self.assertEqual(company["metrics"]["expected_npv"], 0)
         self.assertEqual(company["missing_inputs"], [])
+        self.assertFalse(company["metrics"]["probabilistic_model_specified"])
+        self.assertEqual(company["metrics"]["npv_basis"], "deterministic_cash_flows")
+        self.assertIsNone(company["metrics"]["probability_positive_npv"])
+        self.assertIsNone(company["metrics"]["npv_p50"])
 
 
 if __name__ == "__main__":

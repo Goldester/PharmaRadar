@@ -648,11 +648,19 @@ function FinanceCase({ r }: { r: Obj }) {
             <h3>{owner === "izvarino" ? "Изварино Фарма" : owner === "manufacturing_partner" ? "Контрактный производитель" : owner}</h3>
             <Facts entries={{
               "Статус": str(object(val).status),
-              "Ожидаемый NPV": formatted(m.expected_npv),
+              "NPV": formatted(m.expected_npv),
+              "Основа NPV": m.npv_basis === "probability_weighted_event_paths"
+                ? "Ожидаемый NPV по заданным вероятностям событий"
+                : m.npv_basis === "deterministic_cash_flows" ? "Детерминированные денежные потоки"
+                  : "Вероятностная модель неполна",
               "Валюта": currency,
               "Поступления (PV)": formatted(m.expected_inflows_pv),
-              "Результат P10 / P50 / P90": [m.npv_p10, m.npv_p50, m.npv_p90].map(formatted).join(" / "),
-              "Число сценариев": formatted(m.scenario_count),
+              "Расходы (PV)": formatted(m.expected_outflows_pv),
+              ...(m.probabilistic_model_specified === true ? {
+                "P(NPV > 0)": formatted(m.probability_positive_npv),
+                "P10 / P50 / P90": [m.npv_p10, m.npv_p50, m.npv_p90].map(formatted).join(" / "),
+                "Число вероятностных сценариев": formatted(m.scenario_count),
+              } : {}),
             }} />
             <Evidence label="Показатели и допущения" value={val} />
           </div>
@@ -743,6 +751,12 @@ function FinanceReport({ r }: { r: Obj }) {
         scenario, object(value).feasibility,
       ]))]
     }))
+    const decision = object(r.decision)
+    const firstRoute = str(decision.first_route_to_study, "")
+    const breakEven = object(decision.break_even)
+    const scenarioPriority = object(decision.scenario_priority)
+    const sensitivityDrivers = object(decision.sensitivity_drivers)
+    const routeBlockers = object(decision.route_blockers)
     return (
       <section>
         <h2>NPV финансовых маршрутов · {currency}</h2>
@@ -780,6 +794,51 @@ function FinanceReport({ r }: { r: Obj }) {
           </tbody>
         </table></div>
         <p className="caption mt-2">Отказ показывается как отдельная база, только если явно подтверждено отсутствие дополнительных обязательств. Нулевая база не предполагается автоматически.</p>
+        <section className="line mt-4">
+          <h3>Какой маршрут изучать первым</h3>
+          {firstRoute ? (
+            <p><strong>{routeNames[firstRoute] || firstRoute}</strong> · {money(decision.first_route_expected_npv, currency)}. {str(decision.first_route_reason)}</p>
+          ) : (
+            <p>{str(decision.first_route_reason, "Недостаточно сопоставимых полных маршрутов для приоритета.")}</p>
+          )}
+          <p className="caption">Приоритет строится по NPV Изварино в базовом сценарии. Это порядок дальнейшей проверки, а не автоматический выбор инвестиции. Денежные потоки производителя остаются отдельными.</p>
+          <div className="scrollTable">
+            <table>
+              <thead><tr><th>Сценарий</th><th>Первый маршрут</th></tr></thead>
+              <tbody>{scenarioNames.map((name) => {
+                const route = str(scenarioPriority[name], "")
+                return <tr key={name}><td>{scenarioLabels[name]}</td><td>{routeNames[route] || "Не определён"}</td></tr>
+              })}</tbody>
+            </table>
+          </div>
+          <h3 className="mt-4">Цена и когорта безубыточности</h3>
+          <p className="caption">Порог рассчитан по дисконтированным денежным потокам Изварино. Если COGS, роялти или постоянные затраты не внесены в ledger, порог является нижней оценкой, а не полной маржой.</p>
+          <div className="scrollTable">
+            <table>
+              <thead><tr><th>Маршрут</th><th>Статус</th><th>Цена нетто для NPV = 0</th><th>Когорта для NPV = 0</th><th>Блокер / действие</th></tr></thead>
+              <tbody>{Object.entries(breakEven).map(([route, raw]) => {
+                const item = object(raw)
+                const cohort = array(item.break_even_population_inputs).map((rawPopulation) => {
+                  const population = object(rawPopulation)
+                  return str(population.field) + ": " + formatted(population.break_even_value) + " " + str(population.unit)
+                }).join("; ")
+                const blockers = array(item.blockers).map((value) => String(value)).join("; ")
+                const price = item.break_even_net_price_per_unit == null
+                  ? "н/д"
+                  : money(item.break_even_net_price_per_unit, currency) + " / " + str(item.price_unit)
+                return <tr key={route}>
+                  <td>{routeNames[route] || route}</td>
+                  <td>{str(item.status)}</td>
+                  <td className="num">{price}</td>
+                  <td>{cohort || "н/д"}</td>
+                  <td>{blockers || str(item.next_action)}</td>
+                </tr>
+              })}</tbody>
+            </table>
+          </div>
+          <Evidence label="Параметры, меняющиеся между сценариями" value={sensitivityDrivers} />
+          <Evidence label="Блокеры и действия по маршрутам" value={routeBlockers} />
+        </section>
         {Object.entries(routes).some(([_, raw]) => Object.values(object(object(raw).scenarios)).some((scenario) => {
           const feasibility = object(object(scenario).feasibility)
           return array(feasibility.missing_evidence).length > 0 || array(feasibility.blocking_evidence).length > 0
