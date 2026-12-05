@@ -325,8 +325,9 @@ def render_competitors(report):
         out.append(f"<p>Сопоставление упаковки: {escape(str(pack_summary.get('status')))}; точных вариантов: {escape(str(pack_summary.get('exact_pack_matches', 0)))}; требуют проверки: {escape(str(pack_summary.get('needs_manual_review', 0)))}. {escape(str(pack_summary.get('reason') or ''))}</p>")
         out.append(f"<p>Ручной импорт при недоступности источника: {escape(str(pack_summary.get('manual_import_path')))} · {escape(str(pack_summary.get('manual_import_endpoint')))}</p>")
     out.append("<table><tr><th>Реестровая запись</th><th>РУ</th><th>Форма / дозировка / упаковка</th><th>Цена без НДС, ₽</th><th>Действует</th><th>Совпадение с ГРЛС</th><th>Статус упаковки</th><th>Разобранные атрибуты</th><th>URL записи</th><th>Причина / ограничение</th></tr>")
-    price_rows = list(report.get("price_rows_matched_to_grls_all")
-                      or report.get("price_rows_matched_to_grls") or [])
+    price_rows = list(report.get("price_rows_matched_to_grls") or [])
+    price_rows.extend(report.get("price_rows_needing_pack_review") or [])
+    price_rows.extend(report.get("price_rows_inactive") or [])
     price_rows.extend(report.get("price_rows_without_grls_match") or [])
     for item in price_rows:
         row = item.get("price") or item

@@ -71,7 +71,10 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
             {"price": inactive, "grls_match": self.grls(), "match_basis": "exact registration"},
         ], without=[self.price_row("Капсулы, 50 мг, 30 шт.", "REG-4")])
         _annotate_price_pack_matches(report)
-        self.assertEqual(len(report["price_rows_matched_to_grls_all"]), 4)
+        self.assertEqual(len(report["price_rows_matched_to_grls"]) +
+                         len(report["price_rows_needing_pack_review"]) +
+                         len(report["price_rows_inactive"]), 4)
+        self.assertNotIn("price_rows_matched_to_grls_all", report)
         self.assertEqual(len(report["price_rows_matched_to_grls"]), 1)
         self.assertEqual(len(report["price_rows_needing_pack_review"]), 2)
         self.assertEqual(len(report["price_rows_inactive"]), 1)

@@ -417,7 +417,6 @@ def _annotate_price_pack_matches(result):
         summary_status = "source_unavailable_or_import_required"
     else:
         summary_status = "no_exact_registration_match"
-    result["price_rows_matched_to_grls_all"] = all_matches
     result["price_rows_matched_to_grls"] = exact
     result["price_rows_needing_pack_review"] = review
     result["price_rows_inactive"] = inactive
