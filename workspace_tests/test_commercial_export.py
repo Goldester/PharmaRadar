@@ -441,9 +441,13 @@ class CommercialExportTest(unittest.TestCase):
                         self.assertFalse(value.lstrip().startswith("{"))
                         self.assertFalse(value.lstrip().startswith("["))
         funnel = workbook["Воронка"]
-        self.assertEqual(funnel["C2"].value, "пациентов (Россия)")
-        self.assertEqual(funnel["D2"].value, "Подтверждено источником")
-        self.assertEqual(funnel["B2"].number_format, COUNT_FORMAT)
+        cohort_row = next(
+            (index, row) for index, row in enumerate(funnel.iter_rows(min_row=2, values_only=True), start=2)
+            if "Целевая когорта" in str(row[0])
+        )
+        self.assertEqual(cohort_row[1][2], "пациентов (Россия)")
+        self.assertEqual(cohort_row[1][3], "Подтверждено источником")
+        self.assertEqual(funnel.cell(cohort_row[0], 2).number_format, COUNT_FORMAT)
 
     def test_formula_text_is_exported_as_text(self):
         molecule = "=HYPERLINK(" + chr(34) + "https://evil" + chr(34) + ")"
