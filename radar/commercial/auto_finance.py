@@ -31,16 +31,17 @@ _ROUTE_CASHFLOW_INPUTS = {
         "commercialization", "working_capital", "tax",
     ),
     "licensing": (
-        "license_upfront", "license_milestone", "royalty",
+        "license_upfront", "license_advance", "license_milestone", "royalty",
         "sales_revenue", "tax",
     ),
     "localization": (
-        "technology_transfer_fee", "manufacturing_service", "capex",
-        "production_cogs", "manufacturing_revenue", "sales_revenue", "tax",
+        "technology_transfer_fee", "transfer_advance", "transfer_milestone",
+        "manufacturing_service", "capex", "production_cogs",
+        "manufacturing_revenue", "sales_revenue", "tax",
     ),
     "rights_acquisition": (
-        "rights_acquisition", "acquisition_milestone", "royalty",
-        "product_cogs", "commercialization", "sales_revenue", "tax",
+        "rights_acquisition", "acquisition_advance", "acquisition_milestone",
+        "royalty", "product_cogs", "commercialization", "sales_revenue", "tax",
     ),
 }
 
@@ -596,6 +597,14 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
                 "status": "not_modelled",
                 "required_evidence": route_evidence[route],
                 "required_cashflow_categories": list(_ROUTE_CASHFLOW_INPUTS[route]),
+                "terms_to_capture": [
+                    "payer and payee",
+                    "currency and payment year/date",
+                    "upfront or advance amount and whether recoupable",
+                    "milestone trigger, amount and conditional probability",
+                    "royalty base, rate, cap/floor and payment period",
+                    "COGS, transfer price, manufacturing margin and tax treatment",
+                ],
                 "missing_reason": "Route-specific rights, costs and contractual terms have not been independently reviewed.",
             }
             for route in ROUTES
@@ -615,6 +624,7 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         "npv": {
             "status": "not_calculated", "expected_npv": None,
             "probability_positive_npv": None, "npv_p10": None, "npv_p50": None, "npv_p90": None,
+            "probabilistic_model_status": "insufficient",
             "reason": "No approved multi-year patient forecast and no complete route cash-flow ledger.",
         },
         "no_project_baseline": {
