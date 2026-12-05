@@ -949,7 +949,8 @@ def render(result):
             cell.fill = PatternFill("solid", fgColor="24445C")
             cell.alignment = Alignment(wrap_text=True, vertical="top")
         for row_index, row in enumerate(revenue_rows, start + 2):
-            chart_label = " · ".join(str(part) for part in (row[0], row[2], row[3]) if part not in (None, ""))
+            scenario_label = SCENARIO_LABELS.get(row[3], _label_token(row[3]))
+            chart_label = " · ".join(str(part) for part in (row[0], row[2], scenario_label) if part not in (None, ""))
             for column, value in enumerate((*row, chart_label), 1):
                 summary.cell(row_index, column, _cell(value))
         numeric_end = start + 1 + len(revenue_rows)
