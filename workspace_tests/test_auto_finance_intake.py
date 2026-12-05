@@ -296,6 +296,47 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         source_rows = list(workbook["Источники"].values)
         self.assertTrue(any("example.org" in str(row[1]) for row in source_rows[1:]))
 
+    def test_forecast_prefill_keeps_facts_and_approvals_separate(self):
+        original = _packet()
+        original["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
+        original["patient_forecast"] = {"inputs": {}}
+        packet = attach_auto_finance_intake(original, _draft(), INDICATION, NCT, as_of="2026-12-05")
+        candidate = packet["candidate"]
+        intake = candidate["research_context"]["auto_finance_intake"]
+        inputs = packet["patient_forecast"]["inputs"]
+        self.assertEqual(candidate["review_decisions"]["kind"], "chronic")
+        self.assertEqual(inputs["existing_eligible"]["value"], 1000)
+        self.assertEqual(inputs["units_per_month"]["value"], 1)
+        self.assertEqual(inputs["net_price_per_unit"]["value"], 700)
+        self.assertEqual(inputs["net_price_per_unit"]["status"], "scenario")
+        self.assertEqual(inputs["net_price_per_unit"]["confidence"], "low")
+        self.assertNotIn("duration_months", inputs)
+        self.assertNotIn("new_eligible_annual", inputs)
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
+        self.assertEqual(candidate["identity_review"]["status"], "pending")
+        self.assertEqual(candidate["review"]["status"], "pending")
+        self.assertEqual(original["patient_forecast"]["inputs"], {})
+        self.assertEqual([intake["scenarios"][name]["forecast_prefill"]["inputs"]["net_price_per_unit"]["value"]
+                          for name in ("pessimistic", "base", "optimistic")], [500, 700, 900])
+
+    def test_missing_or_incompatible_population_does_not_prefill_pack_or_cohort(self):
+        for draft in (_draft(cohort=False, scenarios=False, price=False), _draft(scope_territory="DE")):
+            packet = _packet()
+            packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
+            packet["patient_forecast"] = {"inputs": {}}
+            result = attach_auto_finance_intake(packet, draft, INDICATION, NCT, as_of="2026-12-05")
+            self.assertIsNone(result["candidate"]["review_decisions"]["kind"])
+            for key in ("existing_eligible", "units_per_month", "net_price_per_unit"):
+                self.assertNotIn(key, result["patient_forecast"]["inputs"])
+
+    def test_prefill_does_not_overwrite_existing_expert_values(self):
+        packet = _packet()
+        packet["candidate"]["review_decisions"] = {"kind": "chronic", "reviews": {}, "assumptions": {}}
+        existing = {"value": 0.1, "status": "scenario", "assumption": "Expert input"}
+        packet["patient_forecast"] = {"inputs": {"access_fraction": existing}}
+        result = attach_auto_finance_intake(packet, _draft(), INDICATION, NCT, as_of="2026-12-05")
+        self.assertEqual(result["patient_forecast"]["inputs"]["access_fraction"], existing)
+
     def test_auto_intake_cannot_be_attached_after_either_approval(self):
         packet = _packet()
         packet["candidate"]["identity_review"]["status"] = "approved"
