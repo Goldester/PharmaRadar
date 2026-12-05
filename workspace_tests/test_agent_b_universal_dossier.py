@@ -19,7 +19,7 @@ from radar.commercial.cohort_evidence import (
 from radar.commercial.cohort_estimate import build_cohort_estimate
 from radar.commercial.identity_resolution import resolve_molecule, resolve_trial_identifier
 from radar.commercial.preliminary_potential import build_revenue_contract
-from radar.commercial.molecule_dossier import _indication_role, _partition_indication_groups
+from radar.commercial.molecule_dossier import _indication_role, _partition_indication_groups, _trial_count_evidence
 from radar.commercial.sources import Snapshot
 from radar.therapy_map import resolve as resolve_disease, timing as therapy_timing
 
@@ -575,6 +575,27 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(code_result["status"], "unique_source_candidate")
         self.assertEqual(code_result["international_inn_candidate"], "MAVACAMTEN")
         self.assertIn("MYK-461", code_result["clinical_search_terms"])
+
+
+
+
+    def test_trial_count_has_benchmark_provenance_and_is_not_population(self):
+        group = {"trials": [
+            {"nct": "NCT00000001", "last_update": "2026-06-03",
+             "source": {"url": "https://clinicaltrials.gov/study/NCT00000001", "source_date": "2026-06-03"}},
+            {"nct": "NCT00000001", "last_update": "2026-06-03",
+             "source": {"url": "https://clinicaltrials.gov/study/NCT00000001", "source_date": "2026-06-03"}},
+            {"nct": "NCT00000002", "last_update": "2025-01-01",
+             "source": {"url": "https://clinicaltrials.gov/study/NCT00000002", "source_date": "2025-01-01"}},
+        ]}
+        evidence = _trial_count_evidence(group)
+        self.assertEqual(evidence["value"], 2)
+        self.assertEqual(evidence["status"], "benchmark")
+        self.assertEqual(evidence["unit"], "studies")
+        self.assertEqual(evidence["country"], "global")
+        self.assertEqual(evidence["date"], "2026-06-03")
+        self.assertEqual(len(evidence["source"]), 2)
+        self.assertIn("never a patient", evidence["method"])
 
 
 if __name__ == "__main__":
