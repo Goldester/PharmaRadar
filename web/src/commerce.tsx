@@ -163,7 +163,7 @@ function revenueStatus(raw: unknown) {
     estimate: "Расчётная оценка",
     derived: "Расчётное значение",
     scenario: "Сценарное допущение",
-    benchmark: "Ориентир, не подтверждённый факт",
+    benchmark: "Ориентир, не фактическая цена",
     missing: "Нет данных",
     partial: "Частичные данные",
     partial_scenarios: "Частичные сценарии",
@@ -180,9 +180,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
   const contract = object(value)
   if (!Object.keys(contract).length) return null
   const actual = object(contract.actual_estimate)
-  const benchmarks = object(contract.benchmarks)
-  const benchmark = object(benchmarks.registered_ceiling)
-  const protocolCandidate = object(benchmarks.protocol_unverified_cohort)
+  const benchmark = object(object(contract.benchmarks).registered_ceiling)
   const scenarios = array(contract.revenue_scenarios).map(object)
   const scenarioLabels: Record<string, string> = {
     pessimistic: "Пессимистичный",
@@ -241,24 +239,17 @@ function RevenueContractSummary({ value }: { value: unknown }) {
         </table>
       </div>
       <p className="caption mt-2">Benchmark · зарегистрированный ceiling: {revenueFact(benchmark)} · {revenueStatus(benchmark.status)}</p>
-      {protocolCandidate.value !== null && protocolCandidate.value !== undefined && (
-        <div className="notice mt-2">
-          <strong>Непроверенный кандидат когорты · {revenueStatus(protocolCandidate.status || "benchmark")}</strong>
-          <p className="caption my-1">{revenueFact(protocolCandidate)}. Это ориентир: он не подменяет подтверждённую численность eligible и не используется в NPV.</p>
-          {Boolean(protocolCandidate.reason) && <p className="caption">Причина: {str(protocolCandidate.reason)}</p>}
-        </div>
-      )}
       <h4 className="mt-3">Сценарии выручки за период · не NPV</h4>
       <div className="scrollTable">
         <table>
-          <thead><tr><th>Сценарий</th><th>Выручка производителя</th><th>Статус</th><th>Блокирует / причина</th></tr></thead>
+          <thead><tr><th>Сценарий</th><th>Выручка производителя</th><th>Статус</th><th>Блокирует</th></tr></thead>
           <tbody>{scenarios.map((scenario, i) => {
             const revenue = object(scenario.manufacturer_revenue)
             return <tr key={str(scenario.scenario_id, String(i))}>
               <td>{scenarioLabels[str(scenario.scenario_id)] || str(scenario.scenario_id)}</td>
               <td>{revenueFact(revenue)}</td>
               <td>{revenueStatus(revenue.status || scenario.status)}</td>
-              <td>{array(scenario.blocked_by).map(String).join(", ") || str(revenue.reason || scenario.first_blocked_stage, "—")}{array(scenario.blocked_by).length > 0 && Boolean(revenue.reason) ? " · " + str(revenue.reason) : ""}</td>
+              <td>{array(scenario.blocked_by).map(String).join(", ") || str(scenario.first_blocked_stage, "—")}</td>
             </tr>
           })}</tbody>
         </table>
@@ -266,7 +257,6 @@ function RevenueContractSummary({ value }: { value: unknown }) {
       {Boolean(missing.field) && (
         <div className="notice mt-3">
           <strong>Первый недостающий элемент: {missingFieldLabels[str(missing.field)] || str(missing.field)} · {missingStageLabels[str(missing.stage)] || str(missing.stage)}</strong>
-          {Boolean(missing.reason) && <p className="caption my-1">Причина: {str(missing.reason)}</p>}
           <p className="caption my-1">Требуемое доказательство: {str(missing.required_evidence)}</p>
           <p className="caption">Следующее действие: {str(missing.next_action)}</p>
         </div>

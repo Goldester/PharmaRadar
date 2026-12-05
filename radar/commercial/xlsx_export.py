@@ -530,7 +530,7 @@ def _evidence_rows(result):
                 rows.append((path, value.get("value"), value.get("unit"), value.get("status"),
                     value.get("source_date") or value.get("date") or value.get("observed_on"),
                     value.get("country"), value.get("date_precision"), value.get("source"), value.get("locator"),
-                    value.get("method"), value.get("assumption"), value.get("missing_reason"),
+                    value.get("method"), value.get("assumption"), value.get("missing_reason") or value.get("reason"),
                     value.get("sha256")))
             url = value.get("url") or value.get("source_url")
             if isinstance(url, str) and url.startswith("https://"):

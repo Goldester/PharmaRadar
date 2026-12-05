@@ -21,7 +21,7 @@ MODULES = {
     "radar/catalog": "build_molecule_crosswalk ingredient_names intervention_kind molecule_catalog molecule_normalization registry_alias_mapper registry_synonyms unii_aact unii_cards unii_dictionary update_registry_synonyms",
     "radar/commercial": """__main__ cashflow_engine catboost catboost_dossier chronic_sku cohort_coverage cohort_discovery cohort_estimate cohort_evidence
          cohort_reference cohort_reference_seed official_statistics official_statistics_seed
-         competitors demo_finance direct_review discovery dossier evidence_triage exposure_mix extended_regimen funnel_applicability identity_resolution indication_funnel label_dossiers
+         competitors direct_review discovery dossier evidence_triage exposure_mix extended_regimen funnel_applicability identity_resolution indication_funnel label_dossiers
          manifest market market_reference molecule_dossier multi_pack numeric_evidence patient_cashflow_adapter patient_forecast preliminary_potential
          presentation prices ranking_views regimen_candidates regimen_exposure report review ru_regimen_candidates source_catalog sku_finance source_market_evidence sources therapeutic_alternatives valuation workflow xlsx_export""",
     "phase_rank": "extract features historical_mira identity panel train verify",
@@ -31,7 +31,7 @@ FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitigno
     .github/workflows/workspace.yml tools/python_notices.py tools/package_workspace.py tools/export_workspace.py tools/client_bundle.py
     tools/accept_sources_live.py
     tools/check_distribution.py tools/test_installed.py
-    docs/packaging.md docs/finance-demo.md docs/engine-setup.md docs/workspace.md docs/sources.md
+    docs/packaging.md docs/engine-setup.md docs/workspace.md docs/sources.md
     docs/ru-directive-names.md docs/ru-directive-scope.md docs/ru-class-directives.md docs/guideline-source-followup.md docs/authorized-asia-guidelines.md docs/cohort-discovery.md docs/cohort-reference.md docs/official-statistics.md
     pharmaradar/sources.json pharmaradar/packages.json phase_rank/archives.json phase_rank/FEATURES.md
     radar/commercial/templates/cashflow_model.template.json radar/commercial/templates/patient_forecast.template.json
