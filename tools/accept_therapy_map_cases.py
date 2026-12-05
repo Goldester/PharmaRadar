@@ -3,6 +3,7 @@
 The new case is Parkinson disease (G20); E11, C34 and I27.0 are controls.
 All runs use a fresh profile and metadata-only source access.
 """
+from argparse import ArgumentParser
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -127,6 +128,12 @@ def therapy_detail(result):
 
 
 def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--therapy-only", action="store_true",
+        help="Run the ICD therapy map matrix only; commercial INNs are probed by the independent workflow.",
+    )
+    args = parser.parse_args()
     with TemporaryDirectory(prefix="pharmaradar-therapy-matrix-") as profile:
         assert all(
             not (Path(profile) / (name + ".json")).exists()
@@ -147,29 +154,30 @@ def main():
                         raise RuntimeError(
                             f"ICD resolver selected {summary['selected']!r}, expected {code!r}"
                         )
-                for inn in MOLECULE_CASES:
-                    result = run(
-                        client, kind="commercial", query=inn, live=True, timeout=150,
-                    )
-                    summary = commerce_summary(result)
-                    summary["identity_resolution_detail"] = result.get("identity_resolution")
-                    summary["global_literature_detail"] = result.get("global_literature")
-                    for index, dossier in enumerate(result.get("indication_dossiers", [])):
-                        if index >= len(summary.get("indications", [])):
-                            break
-                        potential = dossier.get("preliminary_potential") or {}
-                        summary["indications"][index]["price_anchors_detail"] = [
-                            compact(anchor, (
-                                "role", "status", "price_type", "price", "value", "currency",
-                                "unit", "pack", "source_date", "date", "period", "territory",
-                                "geography", "source", "locator", "reason", "limitations",
-                                "comparison_basis", "parsed", "raw_value",
-                            ))
-                            for anchor in potential.get("price_anchors", [])[:20]
-                        ]
-                    report(f"INN {inn} · linked commercial dossier", summary)
-                    if summary["job"] != "done" or summary["error"]:
-                        raise RuntimeError(f"Commercial source run failed for {inn}: {summary}")
+                if not args.therapy_only:
+                    for inn in MOLECULE_CASES:
+                        result = run(
+                            client, kind="commercial", query=inn, live=True, timeout=150,
+                        )
+                        summary = commerce_summary(result)
+                        summary["identity_resolution_detail"] = result.get("identity_resolution")
+                        summary["global_literature_detail"] = result.get("global_literature")
+                        for index, dossier in enumerate(result.get("indication_dossiers", [])):
+                            if index >= len(summary.get("indications", [])):
+                                break
+                            potential = dossier.get("preliminary_potential") or {}
+                            summary["indications"][index]["price_anchors_detail"] = [
+                                compact(anchor, (
+                                    "role", "status", "price_type", "price", "value", "currency",
+                                    "unit", "pack", "source_date", "date", "period", "territory",
+                                    "geography", "source", "locator", "reason", "limitations",
+                                    "comparison_basis", "parsed", "raw_value",
+                                ))
+                                for anchor in potential.get("price_anchors", [])[:20]
+                            ]
+                        report(f"INN {inn} · linked commercial dossier", summary)
+                        if summary["job"] != "done" or summary["error"]:
+                            raise RuntimeError(f"Commercial source run failed for {inn}: {summary}")
 
 
 if __name__ == "__main__":

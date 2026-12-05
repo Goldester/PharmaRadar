@@ -35,4 +35,4 @@ jobs:
       - name: Install source acceptance dependencies
         run: python -m pip install '.[test]'
       - name: Run cross-area therapy map and INN source acceptance
-        run: python tools/accept_therapy_map_cases.py
+        run: python tools/accept_therapy_map_cases.py --therapy-only
