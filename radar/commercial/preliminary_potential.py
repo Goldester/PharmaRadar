@@ -369,6 +369,7 @@ def _fact_from(raw, *, unit, country, date, missing_reason):
         value=raw.get("value"), unit=unit, status=status,
         country=raw.get("country") or raw.get("territory") or country,
         date=source_date, source=source, method=method,
+        assumption=raw.get("assumption"),
         reason=reason, low=raw.get("low"), high=raw.get("high"),
     )
 

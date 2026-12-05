@@ -35,6 +35,7 @@ def funnel(*, actual_pack=True, market_inputs=None, reference_scope=None):
     }
     pack = {"value": 13, "status": "estimate", "source": source("regimen"),
             "method": "52-week dosage units divided by pack size.",
+            "assumption": "Reference maintenance only; no loading, interruptions, wastage or population assignment.",
             "applicability": "reference_regimen_only", "reference_scope": scope}
     return {
         "actual": {"inputs": {"packs_per_treated_patient_year": pack if actual_pack else None},
@@ -64,6 +65,7 @@ def test_indirect_estimate_and_registered_ceiling_create_scenarios_not_actual_re
     assert result["actual_estimate"]["eligible_patients"]["value"] == 800
     assert result["actual_estimate"]["eligible_patients"]["status"] == "estimate"
     assert result["actual_estimate"]["packs_per_treated_patient_year"]["status"] == "benchmark"
+    assert result["actual_estimate"]["packs_per_treated_patient_year"]["assumption"].startswith("Reference maintenance only")
     assert result["actual_estimate"]["annual_manufacturer_revenue"]["value"] is None
     assert result["actual_estimate"]["annual_manufacturer_revenue"]["status"] == "missing"
     assert result["benchmarks"]["registered_ceiling"]["status"] == "benchmark"
