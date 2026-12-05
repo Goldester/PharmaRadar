@@ -39,3 +39,5 @@ The two existing approval gates are retained:
 2. candidate/input approval, with its approved-input SHA-256.
 
 Changing reviewed source evidence or financial inputs invalidates the corresponding digest and requires renewed approval. Synthetic test approvals are confined to automated test fixtures and the isolated demo profile; they are not valid for a working molecule.
+
+The interface exposes the study order, scenario winners, price/cohort thresholds and route blockers; the workbook repeats the same decision fields on the `Приоритет и пороги` sheet.
