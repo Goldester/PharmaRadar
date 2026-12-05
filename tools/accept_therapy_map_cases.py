@@ -3,6 +3,7 @@
 The new case is Parkinson disease (G20); E11, C34 and I27.0 are controls.
 All runs use a fresh profile and metadata-only source access.
 """
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -10,9 +11,20 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from pharmaradar.api import create_app
-from tools.accept_sources_live import (
-    commerce_summary, one_attempt, report, run, therapy_summary,
+
+_HELPERS_SPEC = spec_from_file_location(
+    "pharmaradar_accept_sources_live",
+    Path(__file__).with_name("accept_sources_live.py"),
 )
+if _HELPERS_SPEC is None or _HELPERS_SPEC.loader is None:
+    raise ImportError("Cannot load sibling accept_sources_live.py")
+_HELPERS = module_from_spec(_HELPERS_SPEC)
+_HELPERS_SPEC.loader.exec_module(_HELPERS)
+commerce_summary = _HELPERS.commerce_summary
+one_attempt = _HELPERS.one_attempt
+report = _HELPERS.report
+run = _HELPERS.run
+therapy_summary = _HELPERS.therapy_summary
 
 THERAPY_CASES = (
     ("E11", "control"),

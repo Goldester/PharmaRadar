@@ -1,3 +1,4 @@
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -7,7 +8,16 @@ from pharmaradar.api import Operation
 from pharmaradar.jobs import Job
 from pharmaradar.packages import Store
 from radar import cn_guideline_facts, jp_guideline_facts
-from tools.accept_therapy_map_cases import MOLECULE_CASES, THERAPY_CASES
+_MATRIX_SPEC = spec_from_file_location(
+    "pharmaradar_accept_therapy_map_cases",
+    Path(__file__).resolve().parents[1] / "tools" / "accept_therapy_map_cases.py",
+)
+if _MATRIX_SPEC is None or _MATRIX_SPEC.loader is None:
+    raise ImportError("Cannot load accept_therapy_map_cases.py")
+_MATRIX = module_from_spec(_MATRIX_SPEC)
+_MATRIX_SPEC.loader.exec_module(_MATRIX)
+MOLECULE_CASES = _MATRIX.MOLECULE_CASES
+THERAPY_CASES = _MATRIX.THERAPY_CASES
 
 
 def test_live_matrix_contains_required_controls_and_a_preselected_new_area():
