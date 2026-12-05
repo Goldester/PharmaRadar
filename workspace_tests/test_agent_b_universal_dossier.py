@@ -539,7 +539,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
                         "molecules": [{
                             "molecule_chembl_id": "CHEMBL4297517",
                             "pref_name": "MAVACAMTEN",
-                            "molecule_synonyms": [{"molecule_synonym": "MYK-461", "syn_type": "TRADE_NAME"}],
+                            "molecule_synonyms": [{"molecule_synonym": "MYK-461", "syn_type": "RESEARCH_CODE"}],
                         }],
                         "page_meta": {"total_count": 1, "next": None},
                     },
@@ -555,6 +555,14 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(result["international_inn_candidate"], "MAVACAMTEN")
         self.assertIn("MAVACAMTEN", result["clinical_search_terms"])
         self.assertEqual(result["chembl"]["exact"][0]["chembl_id"], "CHEMBL4297517")
+        code_result = resolve_molecule(
+            ChEMBL(), "MYK-461",
+            grls_loader=lambda query, identity_lookup=False: {"products": []},
+            crosswalk_path=None,
+        )
+        self.assertEqual(code_result["status"], "unique_source_candidate")
+        self.assertEqual(code_result["international_inn_candidate"], "MAVACAMTEN")
+        self.assertIn("MYK-461", code_result["clinical_search_terms"])
 
 
 if __name__ == "__main__":
