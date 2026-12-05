@@ -119,6 +119,7 @@ class ScenarioRangeTests(unittest.TestCase):
         item = result["input_ranges"]["access_fraction"]
         self.assertEqual(item["provenance_tier"], "analog")
         self.assertEqual(item["original_status"], "reference_only")
+        self.assertEqual(item["source_statuses"], ["reference_only"])
         self.assertEqual(item["confidence"], "low")
         self.assertLess(item["low"], 0.699)
         self.assertEqual(item["base"], 0.699)
@@ -302,7 +303,26 @@ class ScenarioRangeTests(unittest.TestCase):
         )
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
 
-    def test_route_rights_and_manufacturing_are_separate_conditions(self):
+
+    def test_explicit_analogue_marker_cannot_be_promoted_from_direct_input(self):
+        analogue = _fact(
+            0.699, "fraction_of_eligible", status="reference_only",
+            scope_match="same_indication",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension"},
+        )
+        result = build_scenario_ranges(SCOPE, {"access_fraction": analogue})
+        self.assertEqual(result["input_ranges"]["access_fraction"]["status"], "missing")
+
+    def test_wrong_molecule_or_presentation_cannot_supply_direct_net_price(self):
+        price = _fact(
+            125000, "RUB_per_pack_manufacturer_net", status="verified",
+            price_basis="manufacturer_net",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "molecule": "selexipag", "presentation_id": "selexipag-200-mcg-N60"},
+        )
+        result = build_scenario_ranges(SCOPE, {"manufacturer_net_rub_per_pack": price})
+        self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
+\n    def test_route_rights_and_manufacturing_are_separate_conditions(self):
         result = build_scenario_ranges(
             SCOPE, {},
             route_conditions={
