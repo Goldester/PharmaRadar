@@ -19,7 +19,7 @@ from .network import Client, Network, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
 from radar.oa_guideline_rights import checked_article
-from radar import va_guidelines, jp_guideline_facts
+from radar import va_guidelines, jp_guideline_facts, cn_guideline_facts
 
 INPUTS = [
     *library.COUNTRY,
@@ -587,7 +587,7 @@ def read_index(store):
 
 def cache_version(store):
     has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
-    return "official-asia-v7:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    return "official-asia-v8:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
 
 
 def population_context(store, net, selected):
@@ -642,7 +642,7 @@ def build(store, request, job):
     personal(store, code, pages)
     # Edition facts are independent of language resolution and network success.
     # Keep them separate from the old reviewed map and never promote to approval.
-    for country, source in (("US", va_guidelines), ("JP", jp_guideline_facts)):
+    for country, source in (("US", va_guidelines), ("JP", jp_guideline_facts), ("CN", cn_guideline_facts)):
         docs, rows = source.checked_facts(s)
         pages[country]["documents"].extend(docs)
         pages[country].setdefault("guideline_evidence", []).extend(rows)

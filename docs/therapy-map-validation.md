@@ -1,0 +1,80 @@
+# Cross-area therapy-map source validation
+
+Checked: **2026-12-05**. The new, previously untested therapeutic-area case was selected before the source lookups: **G20, Parkinson disease**. Control cases are **E11**, **C34**, and **I27.0**. I27.0 means primary pulmonary hypertension; it is not a synonym for every PAH or pulmonary-hypertension subtype.
+
+## Source inventory from the first source pass
+
+The dates below distinguish guideline edition/publication date from the date the document was found. The discovery date for this pass is 2026-12-05. A metadata match is not a verified recommendation.
+
+### G20 — Parkinson disease (new case)
+
+| Country | Document | Edition / publication date | Treatment scope and search state |
+|---|---|---|---|
+| Russia | Ministry of Health clinical recommendation, ID 716 | 2022 | Found for G20, but also covers secondary parkinsonism and related syndromes; adult scope. Official catalogue entry is linked from [the developer catalogue](https://minzdrav.clinirec.ru/razrabotchiki/nacionalnoe-obschestvo-po-izucheniyu-bolezni-parkinsona-i/); the catalogue says it was synchronised with the official rubricator on 2026-09-17. |
+| United States | AAN, *Dopaminergic Therapy for Motor Symptoms in Early Parkinson Disease* | 2021-11-16 | Found. Applies to initiation of dopaminergic therapy for early motor symptoms, not all stages. [AAN guideline](https://www.aan.com/Guidelines/Home/GetGuidelineContent/1048), [PubMed record](https://pubmed.ncbi.nlm.nih.gov/34782410/). |
+| Japan | Japanese Society of Neurology, *Parkinson's Disease Clinical Practice Guideline 2018* | 2018 | Official catalogue page found. It lists chapters on L-dopa, dopamine agonists, MAO-B/COMT inhibitors, other medicines, surgery and rehabilitation. The society page prohibits printing/reproduction and limits AI reuse; metadata only, no recommendation extraction. [Official page](https://neurology-jp.org/guidelinem/parkinson_2018.html). |
+| China | *Chinese Guidelines for the Treatment of Parkinson's Disease*, fifth edition | 2026-06-08 | Found. The abstract describes stage-specific care, motor/non-motor symptoms, pharmacological and non-pharmacological treatment; individual regimens were not extracted. [DOI](https://doi.org/10.3760/cma.j.cn113694-20260101-00001). |
+
+### E11 — type 2 diabetes (control)
+
+| Country | Document | Edition / publication date | Treatment scope and search state |
+|---|---|---|---|
+| Russia | Ministry of Health, *Type 2 diabetes in adults*, ID 290_2 | 2022 | Found for E11 subcodes E11.2–E11.9, adults. A parent-category query must not imply every E11 subtype has identical applicability. [Official rubricator](https://cr.minzdrav.gov.ru/view-cr/290_2). |
+| United States | ADA, *Standards of Care in Diabetes—2026*, pharmacologic approaches | 2026 | Found. Treatment choice is comorbidity- and patient-specific; the guideline discusses GLP-1-based and SGLT2 therapies for relevant cardiovascular/renal profiles and reserves insulin consideration for severe hyperglycaemia or catabolic features. [ADA chapter](https://diabetesjournals.org/care/article/49/Supplement_1/S183/163934). |
+| Japan | Japan Diabetes Society consensus algorithm for pharmacotherapy in type 2 diabetes, second edition | 2024-09 | Found at metadata/abstract level. Abstract notes updates for safety, fatty-liver comorbidity and tirzepatide; exact treatment placement needs source review. [DOI](https://doi.org/10.1111/jdi.14202). |
+| China | *Guideline for the Prevention and Treatment of Diabetes Mellitus in China*, 2024 edition | 2024 edition; exact publication date not established in the retrieved record | Found at metadata level. The indexed record identifies a 20-chapter guideline including type 2 diabetes and pharmacological treatment. [Sinomed record](https://www.sinomed.ac.cn/article.do?ui=2025169706). |
+
+### C34 — bronchus/lung malignancy (control)
+
+| Country | Document | Edition / publication date | Treatment scope and search state |
+|---|---|---|---|
+| Russia | Ministry of Health, *Malignant neoplasm of bronchus and lung*, ID 30_5 | 2025 | Found; adult scope, exact C34 family. [Official preview](https://cr.minzdrav.gov.ru/preview-cr/30_5). |
+| United States | ASCO Living Guideline, *Therapy for Stage IV NSCLC With Driver Alterations*, version 2026.3.4 | 2026-10-29 | Found, but only stage IV NSCLC with driver alterations. It is not a complete C34 treatment map. [ASCO thoracic guidelines](https://www.asco.org/thoracic-cancer-guidelines). |
+| Japan | Japanese Lung Cancer Society, *Lung Cancer Clinical Practice Guidelines* | 2026 web edition | Official catalogue lists the 2026 edition and 2025/2024 archives. Histology, stage, biomarkers and line must be resolved before a regimen is applicable. [Official catalogue](https://www.haigan.gr.jp/publication/guideline/examination/). |
+| China | Oncology Society of Chinese Medical Association, *Guideline for Clinical Diagnosis and Treatment of Lung Cancer* | 2026-09-23 | Found. Abstract reports updated perioperative/stage III treatment and molecularly stratified EGFR, ALK, KRAS G12C, HER2 and MET strategies. Regimens require full-text and patient-stratum review. [DOI](https://doi.org/10.3760/cma.j.cn112152-20260511-00228). |
+
+### I27.0 — primary pulmonary hypertension (control)
+
+| Country | Document | Edition / publication date | Treatment scope and search state |
+|---|---|---|---|
+| Russia | Ministry of Health, *Pulmonary hypertension, including chronic thromboembolic pulmonary hypertension*, ID 159_2 | 2024 | Found; broad pulmonary hypertension and CTEPH scope. It is broader than group 1 PAH. [Official rubricator](https://cr.minzdrav.gov.ru/view-cr/159_2). |
+| United States | CHEST, *Therapy for Pulmonary Arterial Hypertension in Adults: Update of the CHEST Guideline and Expert Panel Report* | 2019 | Found as a PAH-specific adult therapy guideline; older than the 2022 ESC/ERS guideline, which is European rather than a US national guideline. [PubMed](https://pubmed.ncbi.nlm.nih.gov/30660783/). |
+| Japan | JCS/JPCPHS, *2025 Guideline on Pulmonary Hypertension and Pulmonary Embolism/Deep Vein Thrombosis* | 2025 edition; published 2026-09-25 | Found. Broad PH/PE/DVT scope, not I27.0-only. The full-text page is CC BY-NC-ND 4.0; metadata only. [J-STAGE](https://www.jstage.jst.go.jp/article/circj/90/10/90_CJ-25-1144/_article). |
+| China | *Chinese Guidelines for the Diagnosis and Treatment of Pulmonary Hypertension* | 2021-01-05 | Found; general PH source includes PAH, but the haemodynamic/WHO-group subtype must be checked. [DOI](https://doi.org/10.3760/cma.j.cn112137-20201008-02778). |
+| China | CTEPH diagnosis and treatment guideline | 2024-06-25 | Found as a related document only; CTEPH is not interchangeable with primary/idiopathic PAH. [DOI](https://doi.org/10.3760/cma.j.cn112137-20240116-00117). |
+| China | Adult congenital-heart-disease-associated PAH guideline | 2026-01-24 | Found as a related subtype only; do not project it to all PAH. [DOI](https://doi.org/10.3760/cma.j.cn112148-20251003-00690). |
+
+## First-inclusion dates and document dates
+
+- Edition and publication date are separate fields. A year-only edition is not a publication day.
+- Checked/discovery date is 2026-12-05 and is not the document publication date.
+- No exact first-inclusion date for an individual medicine was established in this pass. A document's edition year, or a guideline's first publication, is not proof of when a specific drug first entered a recommendation. Keep first_documented_inclusion_date null until a version history or archived recommendation table establishes it.
+- Metadata-only JP/CN documents are returned with needs_manual_review; they must not create recommendations rows.
+
+## Numeric evidence and finance handoff
+
+The therapy-map response contract keeps the following separate:
+
+- countries.documents, recommendations, guideline_evidence, guideline_candidates, and discovery.sources;
+- recommendations.guideline_mention, registration_evidence, market_availability, and market_signals;
+- population_context.literature, reference_observations, and official_statistics;
+- the molecule dossier's cohort_estimate fields: protocol criteria/source, denominator observations, geography, period, unit, status, limitations, usable_in_financial_model;
+- price anchors with price/value, currency, unit, pack, date/period, source, locator and reason.
+
+Do not turn disease prevalence, an ICD group total, or clinical-trial enrolment into an eligible treatment cohort. Do not mix adult and paediatric populations, different disease stages, lines of therapy, periods or geographic coverage.
+
+Current Russian seed example for E11: **5,366,995 registered T2D patients**, unit persons, geography Russia across 89 regions, source date 2026-01-01, status benchmark. The source record explicitly excludes undiagnosed patients and is **not** a clinically eligible cohort or finance-ready denominator; the seed marks network status as not checked at runtime. The rate record is 3,569 per 100,000 and has the same scope limitation.
+
+Specific denominator gaps for this first pass:
+- G20: no exact Russian Parkinson disease denominator in the checked seed; neurological group totals are not a Parkinson-specific cohort.
+- C34: no stage/histology/biomarker/line-matched Russian eligible population was established here.
+- I27.0: no exact primary-PAH denominator was established; broader PH/CTEPH statistics are not interchangeable.
+- E11: the registry observation is a national registered total, not a treated/eligible cohort; need age, complications, renal/cardiovascular profile, therapy line and access filters before financial use.
+
+Foreign prices are not inferred from guidelines. For every price passed to finance, retain price type (list, tender, reimbursement, ex-factory, etc.), currency, date, pack/strength, geography, source, comparison basis and limitation. If those fields are absent, the price remains a gap rather than a normalized comparable value.
+
+## Live adapter acceptance
+
+tools/accept_therapy_map_cases.py runs G20 plus E11/C34/I27.0 in a clean profile, then checks the linked INNs levodopa and macitentan. It reports per-country source state, document dates, evidence rows, population observations, units, geography, period, price anchors and limitations. The dedicated workflow is Therapy map cross-area source matrix; it is triggered on this PR and can also be run manually.
+
+A successful job means the app completed the search and returned a resolution. It does not mean every country supplied a usable recommendation or finance-ready cohort; source_unavailable, not_found_in_checked_search, needs_manual_review and missing numeric fields remain explicit outcomes.
