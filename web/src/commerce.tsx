@@ -129,8 +129,8 @@ function CommercialContract({ value }: { value: Obj }) {
         )
       })}
       <Evidence label="Регистрация РФ и программы доступа" value={value.registration_access_context} />
-      <Evidence label="Маршруты: разработка, лицензирование, локализация и отказ" value={value.route_options} />
-      <Evidence label="Референсные сценарии и когортные оценки" value={{
+      <Evidence label="Маршруты: разработка, лицензирование, локализация и покупка прав; отказ — отдельная база" value={value.route_options} />
+      <Evidence label="Сценарная выручка досье · три сценария (не NPV) и когортные оценки" value={{
         reference_scenario_groups: value.reference_scenario_groups,
         historical_cohort_estimates: value.historical_cohort_estimates,
         generic_procurement_references: value.generic_procurement_references,
@@ -760,15 +760,17 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             </button>
           </div>
           {demoProfile && (
-            <div className="notice my-3">
-              <strong>Демопрофиль · условные данные</strong>
-              <p className="caption">Все суммы, когорты, источники и отметки проверки искусственные. Демо-подтверждения нельзя использовать в рабочем профиле.</p>
-              <button className="btn primary mt-2" type="button" disabled={demo.busy || busy} onClick={() => demo.submit("Загрузка финансового примера", {
-                kind: "finance", query: "", operation: "demo-package", demo_profile: true,
-              })}>Загрузить пример</button>
-            </div>
+            <>
+              <div className="notice my-3">
+                <strong>Демопрофиль · условные данные</strong>
+                <p className="caption">Все суммы, когорты, источники и отметки проверки искусственные. Демо-подтверждения нельзя использовать в рабочем профиле.</p>
+                <button className="btn primary mt-2" type="button" disabled={demo.busy || busy} onClick={() => demo.submit("Загрузка финансового примера", {
+                  kind: "finance", query: "", operation: "demo-package", demo_profile: true,
+                })}>Загрузить пример</button>
+              </div>
+              <Progress state={demo}>{(r, id) => <DemoPackageLoader r={r} id={id} onLoad={edit} />}</Progress>
+            </>
           )}
-          <Progress state={demo}>{(r, id) => <DemoPackageLoader r={r} id={id} onLoad={edit} />}</Progress>
           <RouteGuide />
           <h2>Две независимые проверки</h2>
           <ol className="list-decimal pl-5 mt-3 space-y-2">
