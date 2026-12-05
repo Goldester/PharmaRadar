@@ -8,13 +8,13 @@
         "indication": "pulmonary arterial hypertension",
         "nct": "NCT03626688",
         "territory": "RU",
-        "population_definition": "adult WHO Group 1 PAH, functional class II-III on background PAH therapy; Russian eligible denominator not established",
+        "population_definition": "adults with WHO Group 1 PAH on standard-of-care or PAH-specific background therapy; exact Russian eligible denominator not established",
         "protocol_applicability": {
           "status": "partial",
           "missing_criteria": [
             "RU national denominator",
             "functional-class and background-therapy distribution",
-            "molecule-specific access and treatment-line match"
+            "target subgroup mapping to the trial criteria"
           ]
         }
       },
@@ -139,9 +139,10 @@
             "nct": "NCT02755649"
           },
           "source": {
-            "url": "https://clinicaltrials.gov/study/NCT02755649"
+            "url": "https://doi.org/10.1111/bjd.16156",
+            "locator": "LIBERTY AD CAFÉ, treatment period"
           },
-          "source_date": "2020-08-20",
+          "source_date": "2018",
           "method": "Phase 3 LIBERTY AD CAFÉ study treatment period: 16 weeks.",
           "assumption": "Trial period is not observed patient treatment duration."
         },
@@ -191,10 +192,12 @@
           "population": "adults with severe AD inadequately controlled by or unsuitable for ciclosporin",
           "regimen": "dupilumab 300 mg weekly or every two weeks with topical corticosteroids",
           "source": {
-            "url": "https://clinicaltrials.gov/study/NCT02755649"
+            "url": "https://doi.org/10.1111/bjd.16156",
+            "locator": "LIBERTY AD CAFÉ, treatment period"
           },
-          "source_date": "2020-08-20",
-          "limitation": "Clinical-trial population and duration are not a Russian denominator or patient-level treatment duration."
+          "source_date": "2018",
+          "limitation": "Clinical-trial population and duration are not a Russian denominator or patient-level treatment duration.",
+          "loading_dose": "600 mg on Day 1"
         },
         "price_request": {
           "value": 71597.65,
