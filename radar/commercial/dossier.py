@@ -54,13 +54,22 @@ def candidate_approval_digest(payload):
     return _canonical_sha256(unsigned)
 
 
-def _validate_snapshot_reference(source, name):
+def _validate_snapshot_reference(source, name, *, allow_demo=False):
     if not isinstance(source, dict):
         raise ValueError(f"{name}: source snapshot is required")
     source_url = source.get("url")
     parsed = urlparse(source_url if isinstance(source_url, str) else "")
-    if parsed.scheme != "https" or parsed.hostname != "clinicaltrials.gov":
-        raise ValueError(f"{name}: expected a ClinicalTrials.gov source URL")
+    official_registry = parsed.scheme == "https" and parsed.hostname == "clinicaltrials.gov"
+    synthetic_placeholder = (
+        allow_demo
+        and source.get("synthetic_demo") is True
+        and source.get("source_type") == "synthetic_clinicaltrials_api_cache"
+        and parsed.scheme == "https"
+        and parsed.hostname == "example.org"
+        and "NCT99999999" in parsed.path
+    )
+    if not (official_registry or synthetic_placeholder):
+        raise ValueError(f"{name}: expected a ClinicalTrials.gov source URL or an explicitly marked demo-only placeholder")
     if not SHA256_PATTERN.fullmatch(str(source.get("sha256", ""))):
         raise ValueError(f"{name}: expected a valid SHA-256")
     try:
@@ -114,9 +123,17 @@ def _reviewed_evidence(inputs):
     return normalized
 
 
-def _validate_candidate(candidate, payload):
+def _validate_candidate(candidate, payload, *, allow_demo=False):
     if not isinstance(candidate, dict):
         raise ValueError("candidate: expected an object")
+    if not allow_demo:
+        for field in ("identity_review", "review"):
+            approval = candidate.get(field)
+            if isinstance(approval, dict) and (
+                approval.get("demo_only") is True
+                or str(approval.get("reviewer") or "").strip().casefold().startswith("demo only")
+            ):
+                raise ValueError("Synthetic demo approvals are invalid outside the isolated demo profile")
     nct = _text(candidate.get("nct"), "candidate.nct").upper()
     if len(nct) != 11 or not nct.startswith("NCT") or not nct[3:].isdigit():
         raise ValueError("candidate.nct: expected NCT followed by eight digits")
@@ -170,11 +187,15 @@ def _validate_candidate(candidate, payload):
             isinstance(value, str) and value.strip() for value in values
         ):
             raise ValueError(f"candidate.registry_match.{field} must contain retained exact-match values")
-    _validate_snapshot_reference(registry_match.get("source"), "candidate.registry_match.source")
+    _validate_snapshot_reference(registry_match.get("source"), "candidate.registry_match.source",
+                                 allow_demo=allow_demo)
 
     identity_review = candidate.get("identity_review")
     if not isinstance(identity_review, dict) or identity_review.get("status") != "approved":
         raise ValueError("candidate.identity_review.status must be approved before dossier modeling")
+    review = candidate.get("review")
+    if not isinstance(review, dict) or review.get("status") != "approved":
+        raise ValueError("candidate.review.status must be approved before financial modeling")
     _text(identity_review.get("reviewer"), "candidate.identity_review.reviewer")
     _text(identity_review.get("rationale"), "candidate.identity_review.rationale")
     _text(identity_review.get("evidence_locator"), "candidate.identity_review.evidence_locator")
@@ -197,9 +218,6 @@ def _validate_candidate(candidate, payload):
             "candidate identity evidence changed after review; recalculate identity-digest and obtain approval again"
         )
 
-    review = candidate.get("review")
-    if not isinstance(review, dict) or review.get("status") != "approved":
-        raise ValueError("candidate.review.status must be approved before financial modeling")
     _text(review.get("reviewer"), "candidate.review.reviewer")
     _text(review.get("rationale"), "candidate.review.rationale")
     try:
@@ -219,7 +237,8 @@ def _validate_candidate(candidate, payload):
     cohort = discovery.get("cohort")
     if not isinstance(cohort, dict) or cohort.get("nct") != nct:
         raise ValueError("candidate.discovery.cohort.nct must match candidate.nct")
-    _validate_snapshot_reference(cohort.get("source"), "candidate.discovery.cohort.source")
+    _validate_snapshot_reference(cohort.get("source"), "candidate.discovery.cohort.source",
+                                 allow_demo=payload.get("demo_profile") is True)
     if decisions.get("nct") != nct:
         raise ValueError("candidate.review_decisions.nct must match candidate.nct")
     reviewed = reviewed_inputs(discovery, decisions)
@@ -296,11 +315,162 @@ def _validate_cashflow_coverage(coverage, model):
             )
 
 
-def build_dossier(payload):
+
+def _partial_cashflow(model, integration, coverage, forecast):
+    model = model if isinstance(model, dict) else {}
+    integration = integration if isinstance(integration, dict) else {}
+    coverage = coverage if isinstance(coverage, dict) else {}
+    flows = model.get("cash_flows") if isinstance(model.get("cash_flows"), list) else []
+    routes = model.get("routes") if isinstance(model.get("routes"), dict) else {}
+    global_missing = []
+    for field in ("currency", "base_year", "horizon_years", "money_basis", "discount_rate_basis"):
+        if model.get(field) is None:
+            global_missing.append("cashflow_model." + field)
+    for field in ("currency", "treatment_unit", "price_basis", "launch_event_id"):
+        if integration.get(field) is None:
+            global_missing.append("integration." + field)
+    if not isinstance(model.get("tax_treatment"), dict):
+        global_missing.append("cashflow_model.tax_treatment")
+    else:
+        for owner in ("izvarino", "manufacturing_partner"):
+            if model["tax_treatment"].get(owner) is None:
+                global_missing.append("cashflow_model.tax_treatment." + owner)
+    if not isinstance(model.get("discount_rate"), dict):
+        global_missing.append("cashflow_model.discount_rate")
+    if not isinstance(model.get("routes"), dict):
+        global_missing.append("cashflow_model.routes")
+    else:
+        for owner in ("izvarino", "manufacturing_partner"):
+            if owner not in routes:
+                global_missing.append("cashflow_model.routes." + owner)
+    if not flows:
+        global_missing.append("cashflow_model.cash_flows")
+    for event in model.get("events") or []:
+        if isinstance(event, dict):
+            probability = event.get("conditional_probability")
+            if not isinstance(probability, dict) or probability.get("status") == "missing" or probability.get("value") is None:
+                global_missing.append("cashflow_model.events." + str(event.get("id")) + ".conditional_probability")
+    metrics = {
+        "expected_npv": None, "expected_inflows_pv": None, "expected_outflows_pv": None,
+        "irr": None, "irr_note": None, "simple_payback_year": None,
+        "discounted_payback_year": None, "peak_funding_expected": None,
+        "probability_positive_npv": None, "npv_p10": None, "npv_p50": None,
+        "npv_p90": None, "peak_funding_p90": None, "scenario_count": None,
+    }
+    perspectives = {}
+    all_missing = list(global_missing)
+    for owner in ("izvarino", "manufacturing_partner"):
+        owned = [row for row in flows if isinstance(row, dict) and row.get("owner") == owner]
+        partner_not_modelled = (
+            owner == "manufacturing_partner" and isinstance(model.get("routes"), dict)
+            and owner in routes and routes.get(owner) is None and not owned
+        )
+        missing = list(global_missing)
+        if owner == "izvarino" and routes.get(owner) is None:
+            missing.append("cashflow_model.routes.izvarino")
+        rates = model.get("discount_rate") if isinstance(model.get("discount_rate"), dict) else {}
+        rate = rates.get(owner)
+        if not isinstance(rate, dict) or rate.get("status") == "missing" or rate.get("value") is None:
+            missing.append("cashflow_model.discount_rate." + owner)
+        if not partner_not_modelled and not owned:
+            missing.append("cashflow_model.cash_flows." + owner)
+        for row in owned:
+            amount = row.get("amount")
+            if not isinstance(amount, dict) or amount.get("status") == "missing" or amount.get("value") is None:
+                missing.append("cashflow_model.cash_flows." + str(row.get("id")) + ".amount")
+        record = coverage.get(owner)
+        if not isinstance(record, dict) or not all(record.get(key) for key in ("status", "reviewer", "rationale", "reviewed_at")):
+            missing.append("cashflow_coverage." + owner)
+        missing = sorted(set(missing))
+        if not partner_not_modelled:
+            all_missing.extend(missing)
+        perspectives[owner] = {
+            "status": "not_modelled" if partner_not_modelled else "incomplete",
+            "route": routes.get(owner),
+            "missing_inputs": missing,
+            "metrics": {} if partner_not_modelled else deepcopy(metrics),
+            "expected_cash_flow_by_year": [],
+        }
+    return {
+        "status": "incomplete",
+        "perspectives": perspectives,
+        "missing_inputs": sorted(set(all_missing)),
+    }
+
+
+def _finance_inputs_ready(forecast, integration, model, coverage):
+    metadata = forecast.get("metadata") or {}
+    if metadata.get("base_year") is None or metadata.get("horizon_years") is None or not forecast.get("annual_schedule"):
+        return False
+    if not isinstance(integration, dict) or not all(integration.get(key) for key in (
+        "currency", "treatment_unit", "price_basis", "launch_event_id"
+    )):
+        return False
+    if integration.get("price_basis") == "per_sku_pack" and not isinstance(model, dict):
+        return False
+    if not isinstance(model, dict) or not all(model.get(key) is not None for key in (
+        "currency", "base_year", "horizon_years", "money_basis", "discount_rate_basis"
+    )):
+        return False
+    tax = model.get("tax_treatment")
+    rates = model.get("discount_rate")
+    routes = model.get("routes")
+    if not isinstance(tax, dict) or any(tax.get(owner) not in {"pre_tax", "tax_cash_flows_included"}
+                                       for owner in ("izvarino", "manufacturing_partner")):
+        return False
+    if not isinstance(rates, dict) or any(not isinstance(rates.get(owner), dict)
+                                          for owner in ("izvarino", "manufacturing_partner")):
+        return False
+    if (not isinstance(routes, dict) or routes.get("izvarino") not in
+            {"own_development", "license_in", "rights_acquisition"} or
+            "manufacturing_partner" not in routes or
+            routes.get("manufacturing_partner") not in {None, "contract_manufacturing"}):
+        return False
+    if not isinstance(model.get("events"), list):
+        return False
+    if not isinstance(model.get("cash_flows"), list) or not model["cash_flows"]:
+        return False
+    if not isinstance(coverage, dict) or any(
+        not isinstance(coverage.get(owner), dict) or
+        not all(coverage[owner].get(key) for key in ("status", "reviewer", "rationale", "reviewed_at"))
+        for owner in ("izvarino", "manufacturing_partner")
+    ):
+        return False
+    return True
+
+
+def _partial_dossier(payload, candidate, reviewed, forecast, integration, model, coverage):
+    cashflow = _partial_cashflow(model, integration, coverage, forecast)
+    missing = ["patient_forecast." + key for key in forecast.get("missing_inputs") or []]
+    missing.extend(cashflow.get("missing_inputs") or [])
+    return {
+        "schema_version": 1,
+        "status": "incomplete",
+        **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
+           if payload.get("demo_profile") is True else {}),
+        "candidate": candidate,
+        "reviewed_forecast_inputs": reviewed,
+        "patient_forecast": forecast,
+        "integration": deepcopy(integration) if isinstance(integration, dict) else {},
+        "cashflow_coverage": deepcopy(coverage) if isinstance(coverage, dict) else {},
+        "cashflow_model": deepcopy(model) if isinstance(model, dict) else {},
+        "cashflow": cashflow,
+        "missing_inputs": sorted(set(missing)),
+        "warnings": [
+            "The identity and commercial approval gates passed, but the financial model is incomplete.",
+            "Missing inputs remain null. No NPV, IRR or payback value is inferred from an empty field.",
+            "Supply the forecast period, integration basis, both owner ledgers, discount rates and coverage attestations; then recalculate both SHA-256 approvals.",
+        ],
+    }
+
+
+def build_dossier(payload, *, allow_demo=False):
     """Run the deterministic, evidence-gated pipeline for one approved candidate."""
+    if isinstance(payload, dict) and payload.get("demo_profile") is True and not allow_demo:
+        raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise ValueError("Dossier input must be an object with schema_version=1")
-    candidate = _validate_candidate(payload.get("candidate"), payload)
+    candidate = _validate_candidate(payload.get("candidate"), payload, allow_demo=allow_demo)
 
     patient_config = payload.get("patient_forecast")
     if not isinstance(patient_config, dict) or not isinstance(patient_config.get("inputs"), dict):
@@ -316,9 +486,8 @@ def build_dossier(payload):
         for entry in entries:
             if not isinstance(entry, dict):
                 raise ValueError(f"patient_forecast.inputs.{field}: expected an evidence object")
-            if entry.get("status") == "missing" and (entry.get("value") is not None or
-                    not isinstance(entry.get("missing_reason"), str) or not entry["missing_reason"].strip()):
-                raise ValueError(f"patient_forecast.inputs.{field}: missing values require null and missing_reason")
+            if entry.get("status") == "missing" and entry.get("value") is not None:
+                raise ValueError(f"patient_forecast.inputs.{field}: missing values require null")
 
     reviewed = _reviewed_evidence(candidate["reviewed_inputs"]["inputs"])
     duplicates = sorted(set(reviewed) & set(supplied))
@@ -328,25 +497,14 @@ def build_dossier(payload):
             + ", ".join(duplicates)
         )
     forecast_inputs = {**reviewed, **supplied}
-    for field in ("base_year", "horizon_years"):
-        item = forecast_inputs.get(field)
-        if not isinstance(item, dict) or item.get("status") == "missing" or item.get("value") is None:
-            raise ValueError(
-                f"patient_forecast.inputs.{field} must be explicitly supplied; "
-                "base_year is the first full treatment calendar year"
-            )
-
     forecast = calculate_forecast(candidate["reviewed_inputs"]["kind"], forecast_inputs)
-    if not forecast.get("annual_schedule"):
-        raise ValueError("Patient forecast produced no annual schedule; check base_year and horizon_years")
-
     integration = payload.get("integration")
-    if not isinstance(integration, dict):
-        raise ValueError("integration must explicitly define currency, treatment_unit, price_basis and launch_event_id")
     cashflow_model = payload.get("cashflow_model")
-    if not isinstance(cashflow_model, dict):
-        raise ValueError("cashflow_model must be supplied explicitly")
     coverage = payload.get("cashflow_coverage")
+    if (not _finance_inputs_ready(forecast, integration, cashflow_model, coverage) or
+            (isinstance(integration, dict) and integration.get("price_basis") == "per_sku_pack"
+             and not isinstance(payload.get("sku_finance"), dict))):
+        return _partial_dossier(payload, candidate, reviewed, forecast, integration, cashflow_model, coverage)
     sku = None
     if integration.get("price_basis") == "per_sku_pack":
         from .sku_finance import annual_rows, attach
@@ -397,6 +555,8 @@ def build_dossier(payload):
     return {
         "schema_version": 1,
         "status": overall,
+        **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
+           if payload.get("demo_profile") is True else {}),
         "candidate": candidate,
         "reviewed_forecast_inputs": reviewed,
         "patient_forecast": forecast,
@@ -729,12 +889,14 @@ SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
 SCENARIO_SCHEMA = "pharmaradar.commercial.scenarios.v1"
 
 
-def build_scenarios(payload):
+def build_scenarios(payload, *, allow_demo=False):
     """Run three separately approved cases through the existing full gate pipeline.
 
     This is a sensitivity envelope for the same route and valuation basis;
     no scenario weighting, auto-approval, or route selection is performed.
     """
+    if isinstance(payload, dict) and payload.get("demo_profile") is True and not allow_demo:
+        raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema") != SCENARIO_SCHEMA:
         raise ValueError("Expected scenario envelope")
     cases = payload.get("cases")
@@ -753,7 +915,7 @@ def build_scenarios(payload):
                 identity.get("approved_evidence_sha256") != evidence_sha or
                 review.get("status") != "approved" or
                 review.get("approved_input_sha256") != candidate_approval_digest(case)):
-            raise ValueError("Both current approvals required for every scenario")
+            raise ValueError(f"{name}: both current approvals required for this scenario")
         model = case.get("cashflow_model") or {}
         integration = case.get("integration") or {}
         current = (evidence_sha, (candidate.get("review_decisions") or {}).get("kind"),
@@ -773,7 +935,12 @@ def build_scenarios(payload):
         signature = current
     # build_dossier repeats and enforces all original validations, not merely
     # the digest/status preflight above. Failure returns no scenario envelope.
-    results = {name: build_dossier(cases[name]) for name in SCENARIO_NAMES}
+    results = {}
+    for name in SCENARIO_NAMES:
+        try:
+            results[name] = build_dossier(cases[name], allow_demo=allow_demo)
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"{name}: {exc}") from None
     metadata = [(r["patient_forecast"]["kind"],
                  r["patient_forecast"]["metadata"]) for r in results.values()]
     if any(m != metadata[0] for m in metadata[1:]):
@@ -862,7 +1029,7 @@ def _route_metrics(result, owner):
                    for k in _COMPARISON_METRICS})
 
 
-def build_route_comparison(payload):
+def build_route_comparison(payload, *, allow_demo=False):
     """Compare mutually exclusive routes for one substance and indication.
 
     Missing routes and unmodelled partner economics are unknown, not zero.
@@ -870,6 +1037,8 @@ def build_route_comparison(payload):
     inputs. No commercial recommendation is produced from unreviewed rights
     or incomparable discount assumptions.
     """
+    if isinstance(payload, dict) and payload.get("demo_profile") is True and not allow_demo:
+        raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema") != ROUTE_COMPARISON_SCHEMA:
         raise ValueError("Expected route comparison envelope")
     options = payload.get("routes")
@@ -894,7 +1063,10 @@ def build_route_comparison(payload):
         if not isinstance(cases, dict) or set(cases) != set(SCENARIO_NAMES):
             raise ValueError("Each modelled route requires all three scenarios")
         # Existing pipeline verifies BOTH digests and all evidence, not merely the envelope.
-        result = build_scenarios(dict(schema=SCENARIO_SCHEMA, cases=cases))
+        try:
+            result = build_scenarios(dict(schema=SCENARIO_SCHEMA, cases=cases), allow_demo=allow_demo)
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"Маршрут {route}: {exc}") from None
         summary = {}
         for name in SCENARIO_NAMES:
             case, calculated = cases[name], result["cases"][name]
@@ -975,6 +1147,8 @@ def build_route_comparison(payload):
                                  discount_rate=rates[name].get(owner))
         rankings[name] = owners
     return dict(schema=ROUTE_COMPARISON_SCHEMA, status="reviewed_comparison_not_decision",
+                **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
+                   if payload.get("demo_profile") is True else {}),
                 basis={**basis, "demand_population_basis": demand_population_basis},
                 routes=rows, refusal=baseline, rankings=rankings,
                 calculations=calculations, weights=None,

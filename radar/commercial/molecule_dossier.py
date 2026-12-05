@@ -51,6 +51,87 @@ def _is_research_context(condition):
                               "healthyparticipants", "здоровыедобровольцы"}
 
 
+
+
+def _title_supported_condition(group):
+    """A CT.gov condition is title-supported only when the condition phrase occurs there."""
+    condition = " ".join(str(group.get("condition") or "").casefold().split())
+    if not condition:
+        return False
+    pattern = re.compile(r"(?<!\w)" + re.escape(condition) + r"(?!\w)", re.I)
+    return any(pattern.search(" ".join(str(t.get("title") or t.get("official_title") or "").casefold().split()))
+               for t in group.get("trials", []))
+
+
+def _partition_indication_groups(groups):
+    """Use title evidence to separate contexts when it disambiguates the registry list.
+
+    If no condition appears in any study title, preserve all non-healthy
+    conditions as provisional candidates rather than silently dropping them.
+    """
+    nonhealthy = [g for g in groups if not _is_research_context(g.get("condition"))]
+    title_supported = [g for g in nonhealthy if _title_supported_condition(g)]
+    if not title_supported:
+        return nonhealthy, [g for g in groups if _is_research_context(g.get("condition"))]
+    candidates = title_supported
+    contexts = [g for g in groups if g not in candidates]
+    return candidates, contexts
+
+
+
+
+def _indication_role(group, candidate_groups):
+    if _title_supported_condition(group):
+        return "therapeutic_indication_candidate", True
+    if group in candidate_groups:
+        return "provisional_registry_condition", False
+    return "research_context", False
+
+
+def _indication_selection_basis(group, candidate_groups, explicit_indication):
+    if _title_supported_condition(group):
+        return ("Exact drug/biological intervention; condition appears in the study title. "
+                "Population and approval still require independent review.")
+    if explicit_indication:
+        return ("Explicit user-selected registry condition; the study title does not independently "
+                "support it. Treat as research context until source validation.")
+    if group in candidate_groups:
+        return ("No condition is title-supported; retained as a provisional registry-condition "
+                "candidate, not a confirmed indication.")
+    return ("Condition appears in the registry record but not the study title; retained as research context.")
+
+
+
+
+def _trial_count_evidence(group):
+    unique = {}
+    for trial in group.get("trials", []):
+        nct = trial.get("nct")
+        if nct:
+            unique.setdefault(nct, trial)
+    sources, dates = [], []
+    for trial in unique.values():
+        source = trial.get("source")
+        if isinstance(source, dict):
+            sources.append(source)
+            raw_date = trial.get("last_update") or source.get("source_date") or source.get("retrieved_at")
+        else:
+            raw_date = trial.get("last_update")
+        if isinstance(raw_date, str) and raw_date.strip():
+            value = raw_date.strip()
+            dates.append(value[:10] if re.match(r"^\d{4}-\d{2}-\d{2}T", value) else value)
+    latest = max(dates) if dates else None
+    precision = ("day" if latest and re.fullmatch(r"\d{4}-\d{2}-\d{2}", latest) else
+                 "month" if latest and re.fullmatch(r"\d{4}-\d{2}", latest) else
+                 "year" if latest and re.fullmatch(r"\d{4}", latest) else None)
+    return {
+        "value": len(unique), "status": "benchmark", "unit": "studies",
+        "country": "global", "date": latest, "date_precision": precision,
+        "source": sources,
+        "method": "Count of distinct NCT records returned by the bounded ClinicalTrials.gov discovery result; not the total trial universe and never a patient/population denominator.",
+    }
+
+
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
@@ -98,9 +179,11 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
         publication_priority(cohort_bundle, publication_terms, g["condition"]),
         condition_priority(g), _priority(max(g["trials"], key=_priority)),
         g["condition"]), reverse=True)
-    research_contexts = [g for g in all_groups if _is_research_context(g["condition"])]
-    groups = [g for g in all_groups if not _is_research_context(g["condition"])]
-    chosen = [g for g in groups if (not indication or
+    groups, research_contexts = _partition_indication_groups(all_groups)
+    # With no explicit indication, only title-supported conditions are
+    # auto-dossier candidates. A user may still explicitly inspect a context.
+    candidate_pool = all_groups if indication else groups
+    chosen = [g for g in candidate_pool if (not indication or
               g["condition"].casefold() == indication.strip().casefold())
               and (not nct or any(t["nct"] == nct for t in g["trials"]))]
     chosen, deferred = select_distinct(chosen, max_indications)
@@ -110,12 +193,15 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
               "total": min(len(chosen), max_indications), "condition": group["condition"]})
         options = [t for t in group["trials"] if not nct or t["nct"] == nct]
         anchor = max(options, key=_priority)
+        trial_count_evidence = _trial_count_evidence(group)
         row = {"indication": group["condition"], "anchor_nct": anchor["nct"],
+               "trial_count": trial_count_evidence["value"],
+               "trial_count_evidence": trial_count_evidence,
                "indication_concept": concept(group["condition"]),
                "synonym_contexts": [{"condition": g["condition"], "ncts": sorted({t["nct"] for t in g["trials"]})}
                                     for g in deferred if g.get("representative") == group["condition"]],
                "selection_status": "provisional_not_approved",
-               "selection_basis": "Exact drug/biological name; highest listed phase, completed status, update date, NCT tie-break. Role and population require review.",
+               "selection_basis": _indication_selection_basis(group, groups, bool(indication)),
                "alternative_ncts": sorted({t["nct"] for t in group["trials"] if t["nct"] != anchor["nct"]}),
                "discovery": None, "cointervention_candidates": [], "therapeutic_alternatives": None, "error": None}
         try:
@@ -224,14 +310,27 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 "exact_ncts": len(exact)},
             "indication_inventory": [
                 {"condition": g["condition"], "concept": concept(g["condition"]),
-                 "role": "therapeutic_indication_candidate" if g in groups else "research_context",
-                 "commercial_eligible": g in groups,
+                 "role": _indication_role(g, groups)[0],
+                 "trial_count": _trial_count_evidence(g)["value"],
+                 "trial_count_evidence": _trial_count_evidence(g),
+                 "commercial_eligible": False,
+                 "commercial_candidate": _indication_role(g, groups)[1],
+                 "commercial_eligibility_status": "missing",
+                 "commercial_eligibility_reason": "No source-defined Russian eligible cohort is attached at registry discovery stage.",
+                 "title_supported": _title_supported_condition(g),
                  "ncts": sorted({t["nct"] for t in g["trials"]})}
                 for g in [*groups, *research_contexts]],
-            "research_contexts": [{"condition": g["condition"], "commercial_eligible": False,
+            "research_contexts": [{"condition": g["condition"], "role": "research_context",
+                "trial_count": _trial_count_evidence(g)["value"],
+                "trial_count_evidence": _trial_count_evidence(g),
+                "commercial_eligible": False, "commercial_candidate": False,
+                "commercial_eligibility_status": "missing",
                 "ncts": sorted({t["nct"] for t in g["trials"]})} for g in research_contexts],
             "deferred_indications": [g["condition"] for g in deferred],
             "deferred_indication_contexts": [{"condition": g["condition"], "concept": concept(g["condition"]),
+                "role": "deferred_indication_candidate",
+                "trial_count": _trial_count_evidence(g)["value"],
+                "trial_count_evidence": _trial_count_evidence(g),
                 "reason": g.get("defer_reason"), "representative": g.get("representative"),
                 "ncts": sorted({t["nct"] for t in g["trials"]})} for g in deferred],
             "preliminary_potential_summary": coverage_summary(dossiers, deferred),
@@ -241,7 +340,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             "review_gates": {"identity": "pending", "commercial": "pending"},
             "limitations": [
                 "Bounded paginated searches; absence of a record is not evidence of absence.",
-                "Registry conditions can be comorbidities or study contexts, not approved indications.",
+                "Only title-supported conditions are auto-dossier candidates; other registry conditions remain visible as research contexts unless explicitly selected by the user. Neither title nor condition-list presence proves approval.",
                 "No automatic approval of molecule, intervention role, comparator equivalence or cohort.",
                 "Russian registration and price searches use unverified name terms and bounded source coverage.",
                 "Patent/FTO, FDA/EMA and other regulatory sources, treatment guidelines and complete comparator mapping require additional adapters or review.",
@@ -266,11 +365,30 @@ def auto_collect_molecule(client, query, *, resolver=resolve_molecule, progress=
                 "russian_registration_evidence": identity.get("russian_registration_evidence") or identity.get("grls"),
                 "russian_market_evidence": {"status": "not_searched_identity_unresolved"}}
     # The proposed Russian INN is a search term only; no automatic approval.
-    if identity.get("russian_inn_candidate") and not kwargs.get("ru_inn"):
-        kwargs["ru_inn"] = identity["russian_inn_candidate"]
+    if not kwargs.get("ru_inn"):
+        if identity.get("russian_inn_candidate"):
+            kwargs["ru_inn"] = identity["russian_inn_candidate"]
+        elif isinstance(query, str) and re.search(r"[А-Яа-яЁё]", query):
+            kwargs["ru_inn"] = query.strip()
     result = collect_molecule(client, terms[0], aliases=terms[1:], progress=progress, **kwargs)
     result["identity_resolution"] = identity
     result["russian_registration_evidence"] = identity.get("russian_registration_evidence") or identity.get("grls")
+    search_only = str(identity.get("clinical_search_terms_basis") or "").startswith("unverified_")
+    result["identity_search_only"] = search_only
+    result["identity_resolution_status"] = identity.get("status")
+    if search_only:
+        if identity.get("clinical_search_terms_basis") == "unverified_transliteration_search_hints":
+            result["identity_warning"] = (
+                "Клинический поиск выполнен по ограниченным вариантам транслитерации исходного МНН. "
+                "Это поисковые подсказки, а не подтверждение международной идентичности; "
+                "найденные протоколы и показания остаются предварительными до экспертной проверки."
+            )
+        else:
+            result["identity_warning"] = (
+                "Клинический поиск выполнен по исходному названию или неполному результату внешней идентификации. "
+                "Совпадение не подтверждает международную идентичность; найденные протоколы и показания "
+                "остаются предварительными до экспертной проверки."
+            )
     return result
 
 

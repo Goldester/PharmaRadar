@@ -22,7 +22,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04","windows-2025","macos-15"]') }}
+        os: ["ubuntu-24.04", "windows-2025", "macos-15"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults:
@@ -81,6 +81,7 @@ jobs:
       - name: Check API and source adapters in the exported tree
         run: |
           cd ../candidate
+          export PYTHONDONTWRITEBYTECODE=1
           python -m venv ../freeze
           if test -f ../freeze/Scripts/activate; then
             source ../freeze/Scripts/activate
@@ -91,6 +92,25 @@ jobs:
           python -m pip check
           python -m unittest discover -s tests
           python -m unittest discover -s workspace_tests
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          for directory in sorted(Path(".").rglob("__pycache__"), key=lambda p: len(p.parts), reverse=True):
+              shutil.rmtree(directory, ignore_errors=True)
+          for path in Path(".").rglob("*.pyc"):
+              path.unlink(missing_ok=True)
+          PY
+          python -m pip wheel . --no-deps -w ../wheel
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          for path in [Path("build"), *Path(".").glob("*.egg-info")]:
+              if path.is_dir():
+                  shutil.rmtree(path, ignore_errors=True)
+          PY
+          wheel="$(find ../wheel -maxdepth 1 -name '*.whl' -print -quit)"
+          test -n "$wheel"
+          python tools/check_distribution.py . "$wheel"
       - name: Check live source coverage
         if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources
         timeout-minutes: 15
@@ -111,18 +131,40 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           "$RUNNER_TEMP/gitleaks" dir --redact=100 --max-archive-depth=3 ../desktop
-      - name: Check optional numeric engine and first-run browser flow
+      - name: Check optional numeric engine, browser flow and installed demo
         if: runner.os == 'Linux'
         run: |
           source ../freeze/bin/activate
           cd ../candidate
+          export PYTHONDONTWRITEBYTECODE=1
           python -m pip install '.[test,explain]'
           python -m pip check
           python -m unittest discover -s workspace_tests
           export PHARMARADAR_HOME="$RUNNER_TEMP/empty-profile"
           python -m pharmaradar --port 8643 --no-browser &
           service=$!
-          trap 'kill "$service"' EXIT
+          demo_service=
+          trap 'kill "$service" 2>/dev/null || true; if test -n "$demo_service"; then kill "$demo_service" 2>/dev/null || true; fi' EXIT
           cd "$GITHUB_WORKSPACE/web"
           npx playwright install --with-deps chromium
           npm run e2e
+          kill "$service" 2>/dev/null || true
+          wait "$service" 2>/dev/null || true
+          cd "$GITHUB_WORKSPACE/../desktop"
+          archive="$(find . -maxdepth 1 -type f -name '*.tar.gz' -print -quit)"
+          test -n "$archive"
+          mkdir extracted
+          tar -xzf "$archive" -C extracted
+          binary="$PWD/extracted/PharmaRadar/PharmaRadar"
+          test -x "$binary"
+          PHARMARADAR_HOME="$RUNNER_TEMP/installed-demo-ordinary" \
+          PHARMARADAR_DEMO_HOME="$RUNNER_TEMP/installed-demo-home" \
+            "$binary" --demo --port 8644 --no-browser &
+          demo_service=$!
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8644/api/v1/status >/dev/null; then break; fi
+            sleep 1
+          done
+          cd "$GITHUB_WORKSPACE/web"
+          PHARMARADAR_INSTALLED_DEMO=1 PHARMARADAR_URL=http://127.0.0.1:8644 \
+            npx playwright test tests/installed-demo.spec.ts

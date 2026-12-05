@@ -73,6 +73,7 @@ class Operation(BaseModel):
     incremental: bool = False
     use_ct: bool = False
     resume: bool = True
+    demo_profile: bool = False
     targets: list[str] = Field(default_factory=list, max_length=11)
 
 
@@ -173,6 +174,7 @@ def create_app(home=None, bundle=None):
                 ]
         return dict(
             path=str(store.home),
+            demo_profile=analysis.is_demo_profile(store.home),
             version=__version__,
             active=folder.name if folder else None,
             packages=store.packages(),

@@ -25,6 +25,6 @@ include-package-data = false
 packages = ["pharmaradar","radar","radar.catalog","radar.commercial","radar.evidence","radar.editions","radar.registries","phase_rank","phase_rank.multitarget"]
 
 [tool.setuptools.package-data]
-pharmaradar = ["mira-files.json","sources.json","packages.json","static/index.html","static/THIRD_PARTY_NOTICES.txt","static/assets/*.js","static/assets/*.css","v2/manifest.json","v2/results.json","v2/encoder.json.gz","v2/*/model.json","v2/*/metrics.json","v2/*/validated.json","v2/*/model.cbm","v2/phase_up_24m/molecule_phase_24m.cbm"]
+pharmaradar = ["mira-files.json","sources.json","packages.json","demo/manifest.json","demo/cohort_evidence.json","demo/ranking-snapshot.csv","demo/us_guidelines_l20.csv","demo/packages/*.zip","demo/cache/clinicaltrials/*/*.json","static/index.html","static/THIRD_PARTY_NOTICES.txt","static/assets/*.js","static/assets/*.css","v2/manifest.json","v2/results.json","v2/encoder.json.gz","v2/*/model.json","v2/*/metrics.json","v2/*/validated.json","v2/*/model.cbm","v2/phase_up_24m/molecule_phase_24m.cbm"]
 "radar.commercial" = ["templates/*.template.json"]
 phase_rank = ["archives.json","FEATURES.md"]

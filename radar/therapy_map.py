@@ -56,36 +56,92 @@ def resolve(query, index, classification=None, modification=None, release=None, 
             "selected":candidates[0] if status=="resolved" else None,
             "scope_warning":"Exact code mapped to disease family; verify subtype-specific applicability." if is_code and "." in code and candidates else None}
 
+def _edition_precision(value):
+    value = str(value or "")
+    if re.fullmatch(r"\d{4}", value):
+        return "year"
+    if re.fullmatch(r"\d{4}-\d{2}", value):
+        return "month"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return "day"
+    return None
+
+
 def timing(row, docs, rows):
     doc = docs[row["doc_id"]]
-    base = {"status":"already_recommended_in_edition","exact_date":None,"precision":None,
-            "edition":doc["edition"],"interval":None,"evidence_doc_ids":[doc["id"]]}
+    edition = doc.get("edition")
+    base = {
+        "status": "already_recommended_in_edition",
+        "exact_date": None, "precision": None,
+        "edition": edition, "edition_date": edition,
+        "edition_status": ("verified" if edition and (doc.get("source_url") or doc.get("url"))
+                          else "benchmark" if edition else "missing"),
+        "edition_precision": _edition_precision(edition),
+        "edition_unit": "calendar_date", "edition_country": doc.get("country"),
+        "edition_source": {"doc_id": doc.get("id"), "url": doc.get("source_url") or doc.get("url")},
+        "edition_method": "Edition metadata from the source document; not inferred from recommendation history.",
+        "publication_date": doc.get("publication_date"),
+        "first_documented_inclusion_date": None,
+        "first_documented_inclusion_unit": "calendar_date",
+        "first_documented_inclusion_country": doc.get("country"),
+        "first_documented_inclusion_method": "No explicit historical inclusion evidence; exact date remains null.",
+        "first_documented_inclusion_precision": None,
+        "first_documented_inclusion_status": "missing",
+        "first_documented_inclusion_source": None,
+        "first_documented_inclusion_interval": None,
+        "interval": None, "evidence_doc_ids": [doc["id"]],
+    }
     if row["polarity"] == "negative":
         base["status"] = "negative_in_edition"
+        base["first_documented_inclusion_method"] = "This edition records a negative recommendation; no first positive inclusion date is established."
         return base
     exact = row.get("explicit_inclusion")
-    if exact and exact.get("source_url") and exact.get("section") and exact.get("precision") in ("day","month","year"):
-        value = exact.get("date","")
+    if exact and exact.get("source_url") and exact.get("section") and exact.get("precision") in ("day", "month", "year"):
+        value = exact.get("date", "")
         try:
             precision = exact["precision"]
-            date.fromisoformat(value + ("-01-01" if precision=="year" else "-01" if precision=="month" else ""))
-            if len(value) != {"day":10,"month":7,"year":4}[precision]:
+            date.fromisoformat(value + ("-01-01" if precision == "year" else "-01" if precision == "month" else ""))
+            if len(value) != {"day": 10, "month": 7, "year": 4}[precision]:
                 raise ValueError("invalid precision")
         except ValueError:
             return base
-        return {**base,"status":"explicit_inclusion","exact_date":value,"precision":precision,"explicit_evidence":exact}
-    history = row.get("history",{})
+        return {
+            **base, "status": "explicit_inclusion", "exact_date": value,
+            "precision": precision, "explicit_evidence": exact,
+            "first_documented_inclusion_date": value,
+            "first_documented_inclusion_precision": precision,
+            "first_documented_inclusion_status": "verified",
+            "first_documented_inclusion_source": exact,
+            "first_documented_inclusion_method": "Explicit dated first-inclusion statement in the cited source section.",
+        }
+    history = row.get("history", {})
     previous = docs.get(history.get("prior_doc_id"))
     if previous and history.get("verified_absence") is True and history.get("comparison_basis") and history.get("prior_section") and (
-        previous["country"],previous["disease"],previous.get("series")) == (doc["country"],doc["disease"],doc.get("series")) and doc.get("series") and previous["edition"] < doc["edition"]:
-        # An absence attestation is scoped to this cohort and line, never inferred from missing rows.
-        identity = (row["inns"],row.get("class_id"),row["cohort"],row["line"])
-        prior_match = any(r["doc_id"]==previous["id"] and r["polarity"]!="negative" and
-            (r["inns"],r.get("class_id"),r["cohort"],r["line"])==identity for r in rows)
+        previous["country"], previous["disease"], previous.get("series")) == (
+            doc["country"], doc["disease"], doc.get("series")
+        ) and doc.get("series") and previous["edition"] < doc["edition"]:
+        identity = (row["inns"], row.get("class_id"), row["cohort"], row["line"])
+        prior_match = any(
+            r["doc_id"] == previous["id"] and r["polarity"] != "negative"
+            and (r["inns"], r.get("class_id"), r["cohort"], r["line"]) == identity
+            for r in rows
+        )
         if not prior_match:
-            return {**base,"status":"interval","precision":history["precision"],
-                    "interval":{"after_edition":previous["edition"],"by_edition":doc["edition"]},
-                    "evidence_doc_ids":[previous["id"],doc["id"]],"comparison":history}
+            interval = {"after_edition": previous["edition"], "by_edition": doc["edition"]}
+            return {
+                **base, "status": "interval", "precision": history["precision"],
+                "first_documented_inclusion_status": "benchmark",
+                "first_documented_inclusion_method": "Bounded interval between a source-verified prior absence and the first positive edition; exact date unknown.",
+                "first_documented_inclusion_source": [
+                    {"doc_id": previous["id"], "url": previous.get("source_url") or previous.get("url"),
+                     "edition": previous["edition"], "role": "verified_absence"},
+                    {"doc_id": doc["id"], "url": doc.get("source_url") or doc.get("url"),
+                     "edition": doc["edition"], "role": "first_positive_edition"},
+                ],
+                "interval": interval, "first_documented_inclusion_interval": interval,
+                "evidence_doc_ids": [previous["id"], doc["id"]],
+                "comparison": history,
+            }
     return base
 
 class Text(HTMLParser):

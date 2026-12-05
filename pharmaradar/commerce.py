@@ -23,6 +23,7 @@ def safe(name):
         name
         and not links.internal(name)
         and not ids.ID.fullmatch(name)
+        and not ids.NCT_ID.fullmatch(name)
         and len(name) <= 120
         and re.fullmatch(r"[\w '-]+", name)
         and links.reusable(name.lower())
@@ -30,6 +31,10 @@ def safe(name):
 
 
 def identity(store, client, query, grls):
+    # A study identifier is always resolved against its exact registry record;
+    # a stale local synonym or product crosswalk must not bypass NCT validation.
+    if isinstance(query, str) and ids.NCT_ID.fullmatch(query.strip()):
+        return ids.resolve_trial_identifier(client, query)
     folder = store.active()
     hits = links.find(folder, query)
     external = None
@@ -49,7 +54,7 @@ def identity(store, client, query, grls):
         and not links.internal(query)
         and not ids.CYRILLIC.search(query)
         and not ids.ID.fullmatch(query)
-        and normalizer.state(store)["ready"]
+        and normalizer.state(store).get("ready")
     ):
         from .full_identity import inspect
 
@@ -58,7 +63,8 @@ def identity(store, client, query, grls):
         initial["normalization"] = resolved
         if resolved.get("id"):
             hits = links.find(folder, resolved["id"])
-        if "conflict" in resolved["method"] or "ambiguous" in resolved["method"]:
+        method = str(resolved.get("method") or "")
+        if "conflict" in method or "ambiguous" in method:
             return dict(initial, status="ambiguous")
     if not hits:
         if links.internal(query):
@@ -69,7 +75,7 @@ def identity(store, client, query, grls):
             client, query, grls_loader=grls,
             crosswalk_path=store.home / "russian_inn_crosswalk.json",
         )
-        if not external["clinical_search_terms"] or external["status"] != "unique_source_candidate":
+        if not external.get("clinical_search_terms") or external.get("status") != "unique_source_candidate":
             return external
         exact = (external.get("chembl") or {}).get("exact") or []
         for term in [*(x["chembl_id"] for x in exact), *external["clinical_search_terms"]]:
@@ -147,11 +153,16 @@ def identity(store, client, query, grls):
     if not russian_hint and ids.CYRILLIC.search(query):
         russian_hint = query
     registered = grls(russian_hint or terms[0], identity_lookup=True)
-    russian = {links.key(p["inn"]): p["inn"] for p in registered["products"] if p["inn"]}
+    russian = {
+        links.key(p["inn"]): p["inn"]
+        for p in (registered or {}).get("products", [])
+        if isinstance(p, dict) and isinstance(p.get("inn"), str) and p["inn"].strip()
+    }
     if not russian:
         for row in links.records(store, "prices", "price"):
-            inn = row["details"]["inn"]
-            if links.key(terms[0]) in links.ru_keys(inn):
+            details = row.get("details") or {}
+            inn = details.get("inn") if isinstance(details, dict) else None
+            if isinstance(inn, str) and inn.strip() and links.key(terms[0]) in links.ru_keys(inn):
                 russian[links.key(inn)] = inn
     candidate = list(russian.values())[0] if len(russian) == 1 else None
     ru_basis = "library" if candidate else None
@@ -240,7 +251,10 @@ def registry(client, program, page_size, identity, nct=None):
 def bundle(store, cache):
     # Keep legacy personal cache inputs and reviewed files with their original
     # status. Missing optional data are reported without private research paths.
-    out = cohort_evidence.load_bundle(cache, statistics_root=store.home / "official_statistics")
+    out = cohort_evidence.load_bundle(
+        cache, statistics_root=store.home / "official_statistics",
+        allow_demo_records=(store.home / ".pharmaradar-demo-profile").is_file(),
+    )
     if out.get("published_index", {}).get("status") == "unavailable":
         out["published_index"] = {"status": "not_installed"}
     for kind in ("published_cohorts", "cohort_input"):
@@ -481,9 +495,11 @@ def run(store, op, job):
                 raise ValueError("Explicit molecule and indication required")
             hit = resolve(client, op.query.strip())
             terms = hit["clinical_search_terms"]
-            target = hit.get("russian_inn_candidate")
+            target = hit.get("russian_inn_candidate") or (
+                op.query.strip() if ids.CYRILLIC.search(op.query) else (terms[0] if terms else None)
+            )
             if not terms or not target:
-                raise ValueError("Molecule and Russian INN must be resolved")
+                raise ValueError("Molecule search terms and a source-search target are required")
             job.progress("Повторная сверка инструкции и упаковки из локальной библиотеки")
             label_evidence = labels.molecule_label_context(store, terms, net, search_remote=True)
             schedules = [s for r in label_evidence["records"] for s in r.get("regimen_candidates", [])]
@@ -506,7 +522,9 @@ def run(store, op, job):
             terms = hit["clinical_search_terms"]
             if not terms:
                 raise ValueError("Molecule identity unresolved")
-            target = hit.get("russian_inn_candidate") or terms[0]
+            target = hit.get("russian_inn_candidate") or (
+                op.query.strip() if ids.CYRILLIC.search(op.query) else terms[0]
+            )
             names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
             job.progress("Повторная сверка численного доказательства из локального кеша")
             research = market_research(client, op.indication, names)
@@ -533,6 +551,7 @@ def run(store, op, job):
         raise Problem("Укажи молекулу.")
     job.progress("Сверяю молекулу с активным каталогом")
     hit = resolve(client, op.query.strip())
+    requested_nct = op.nct or hit.get("identifier_nct")
     terms = hit["clinical_search_terms"]
     if not terms:
         result = dossier.auto_collect_molecule(client, op.query, resolver=lambda *_: hit)
@@ -604,7 +623,7 @@ def run(store, op, job):
         )
 
     def search(c, p, size):
-        result = registry(c, p, size, hit, op.nct)
+        result = registry(c, p, size, hit, requested_nct)
         job.preview(
             "Проверенные протоколы",
             [{k: r[k] for k in ("title", "url", "phases", "nct")} for r in result["exact_matches"]],
@@ -650,7 +669,7 @@ def run(store, op, job):
         def select(groups, limit):
             chosen, deferred = dossier.select_distinct(groups, limit)
             for group in chosen:
-                options = [t for t in group["trials"] if not op.nct or t["nct"] == op.nct.upper()]
+                options = [t for t in group["trials"] if not requested_nct or t["nct"] == requested_nct.upper()]
                 if not options:
                     continue
                 code = max(options, key=dossier._priority)["nct"]
@@ -708,7 +727,7 @@ def run(store, op, job):
             cache=root,
             offline=client.offline,
             indication=op.indication,
-            nct=op.nct,
+            nct=requested_nct,
             max_indications=getattr(op, "max_indications", 3),
             cohort_search=cohort_search,
         )
@@ -789,7 +808,7 @@ def run(store, op, job):
     from radar.commercial.label_dossiers import build_label_dossiers
     from radar.commercial.preliminary_potential import price_anchors
     label_dossiers = build_label_dossiers(result, requested_indication=op.indication,
-        requested_nct=op.nct, max_topics=getattr(op, "max_indications", 3))
+        requested_nct=requested_nct, max_topics=getattr(op, "max_indications", 3))
     result["label_indication_dossiers"] = label_dossiers
     # Separate bounded research path, not an NCT or a finance packet.
     target_market = next((x for x in result.get("russian_market_evidence", []) if x.get("role") == "target"), None)
