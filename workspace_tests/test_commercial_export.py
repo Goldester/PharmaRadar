@@ -446,7 +446,7 @@ class CommercialExportTest(unittest.TestCase):
             if "Целевая когорта" in str(row[0])
         )
         self.assertEqual(cohort_row[1][2], "пациентов (Россия)")
-        self.assertEqual(cohort_row[1][3], "Подтверждено источником")
+        self.assertEqual(cohort_row[1][3], "Оценка")
         self.assertEqual(funnel.cell(cohort_row[0], 2).number_format, COUNT_FORMAT)
 
     def test_formula_text_is_exported_as_text(self):
