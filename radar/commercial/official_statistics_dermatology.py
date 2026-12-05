@@ -205,8 +205,7 @@ def records():
     child_denominator = (
         "Детское население 0–14 лет; таблица содержит число впервые "
         "диагностированных пациентов и частоту на 100 000 детского населения. "
-        "Для показателей 2024 года знаменатель рассчитан по населению на 01.01.2024; "
-        "источник исключает ДНР, ЛНР, Запорожскую и Херсонскую области."
+        "Источник исключает ДНР, ЛНР, Запорожскую и Херсонскую области."
     )
     for year, count, rate in (
         (2023, 169659, 669.7),
@@ -232,7 +231,12 @@ def records():
                     "column": column,
                     "year": year,
                 },
-                denominator_definition=child_denominator,
+                denominator_definition=(
+                    child_denominator
+                    + (" Для показателей 2024 года знаменатель рассчитан по населению на 01.01.2024."
+                       if year == 2024 else
+                       " Для показателей 2023 года дата среза знаменателя в примечании не указана.")
+                ),
                 method="Absolute first-diagnosis count and corresponding rate transcribed from table 5.82; not prevalence.",
                 limitation=(
                     "Incident diagnoses only, not registered prevalent stock and "
