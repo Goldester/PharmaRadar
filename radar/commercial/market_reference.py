@@ -5,6 +5,7 @@ import re
 AD = "https://base.garant.ru/410443713/"
 PAH = "https://base.garant.ru/410482488/3e22e51c74db8e0b182fad67b502e640/"
 HBV = "https://base.garant.ru/411274117/"
+EMA_FORXIGA = "https://www.ema.europa.eu/en/documents/product-information/forxiga-epar-product-information_en.pdf"
 CHECKED = "2026-12-03"
 ALIASES = {"type 2 diabetes": "type2 diabetes",
            "type 2 diabetes mellitus": "type2 diabetes",
@@ -12,6 +13,10 @@ ALIASES = {"type 2 diabetes": "type2 diabetes",
            "diabetes mellitus type 2": "type2 diabetes",
            "сахарный диабет 2 типа": "type2 diabetes",
            "сахарный диабет 2-го типа": "type2 diabetes",
+           "сахарный диабет ii типа": "type2 diabetes",
+           "сд2": "type2 diabetes",
+           "type ii diabetes mellitus": "type2 diabetes",
+           "t2dm": "type2 diabetes",
            "muscular atrophy, spinal": "spinal muscular atrophy",
            "spinal muscular atrophy (sma)": "spinal muscular atrophy",
            "спинальная мышечная атрофия": "spinal muscular atrophy",
@@ -63,12 +68,15 @@ def normalize_pack(presentation):
         return None
     tab = re.fullmatch(r"(таблетки(?: с пролонгированным высвобождением)?(?:, [а-я ]+)*),\s*(\d+(?:\.\d+)?)\s*(мг|мкг),\s*(\d+(?:\.0+)?)\s*шт\.\s*[—–-]\s*(?:блистер\w*|упаковк\w* ячейков\w* контурн\w*|контурн\w* ячейков\w* упаковк\w*|банк\w*(?: полимерн\w*)?|флакон\w*)\s*\((\d+)\)\s*[—–-]\s*пачк\w* картонн\w*", p)
     if tab:
-        strength, count, multiplier = dec(tab[2]), dec(tab[4]), dec(tab[5])
-        if any(x is None for x in (strength,count,multiplier)):
+        strength, count, blister_units = dec(tab[2]), dec(tab[4]), dec(tab[5])
+        if (any(x is None for x in (strength,count,blister_units)) or
+                count != count.to_integral_value() or blister_units != blister_units.to_integral_value() or
+                blister_units <= 0 or count <= 0 or count % blister_units != 0):
             return None
         return {"form": "extended_release_tablet" if "пролонгированным" in tab[1] else "tablet",
                 "strength": str(strength), "strength_unit": tab[3],
-                "units_per_pack": int(count * multiplier), "unit": "tablet"}
+                "units_per_pack": int(count), "units_per_blister": int(blister_units),
+                "blisters_per_pack": int(count / blister_units), "unit": "tablet"}
     sy = re.fullmatch(r"(?:раствор для подкожного введения,\s*)?(\d+(?:\.\d+)?)\s*мг/мл,\s*(\d+(?:\.\d+)?)\s*мл\s*[—–-]\s*шприц\w*(?: с системой защиты)?\s*\((\d+)\)(?:\s*[—–-]\s*пачк\w* картонн\w*)?", p)
     if sy:
         concentration, ml, count = (dec(x) for x in sy.groups())
@@ -88,7 +96,38 @@ REGIMENS = {
         ("селексипаг", "tablet", "мкг", 200, 728, "fixed_200mcg_twice_daily_reference_only", PAH, "2024"),
         ("селексипаг", "tablet", "мкг", 800, 728, "fixed_800mcg_twice_daily_reference_only", PAH, "2024"),
         ("мацитентан", "tablet", "мг", 10, 364, "adult_10mg_daily", PAH, "2024")],
+    "type2 diabetes": [
+        ("дапаглифлозин", "tablet", "мг", 10, 364, "adult_10mg_daily", EMA_FORXIGA, "2026-03-12")],
+    "heart failure": [
+        ("дапаглифлозин", "tablet", "мг", 10, 364, "adult_10mg_daily", EMA_FORXIGA, "2026-03-12")],
+    "chronic kidney disease": [
+        ("дапаглифлозин", "tablet", "мг", 10, 364, "adult_10mg_daily", EMA_FORXIGA, "2026-03-12")],
 }
+
+CLINICAL_FILTERS = {
+    "type2 diabetes": [{
+        "inn_aliases": ["дапаглифлозин", "dapagliflozin", "forxiga"],
+        "filters": [
+            {"filter": "age", "description": "Adults and children aged 10 years and above",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "section 4.1"},
+             "method": "EU product-information indication text.",
+             "assumption": "Russian age distribution for E11 is not supplied; this criterion is not applied numerically."},
+            {"filter": "glycemic_control", "description": "Insufficiently controlled type 2 diabetes; adjunct to diet and exercise",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "section 4.1"},
+             "method": "EU product-information indication text.",
+             "assumption": "No national share meeting this criterion is available in the matched denominator."},
+            {"filter": "treatment_line", "description": "Monotherapy when metformin is inappropriate due to intolerance, or add-on to other glucose-lowering therapy",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "section 4.1"},
+             "method": "EU product-information indication text.",
+             "assumption": "Treatment-line and metformin-intolerance prevalence are not jointly quantified for the Russian E11 population."},
+            {"filter": "renal_function", "description": "For T2DM, glucose-lowering efficacy is reduced below GFR 45 mL/min; initiation is not recommended below GFR 25 mL/min",
+             "source": {"url": EMA_FORXIGA, "edition": "2026-03-12", "territory": "EU", "locator": "sections 4.2 and 4.4"},
+             "method": "EU product-information renal-function guidance.",
+             "assumption": "No same-period Russian joint distribution by E11 and GFR is available; no exclusion fraction is applied."},
+        ],
+    }],
+}
+
 
 def reference_costs(indication, anchors):
     """52-week cost; fractional pack-equivalents separate from whole packs."""
@@ -114,7 +153,10 @@ def reference_costs(indication, anchors):
                 "whole_packs_if_purchased_for_one_patient": int(whole),
                 "rub_per_patient_52_weeks": rub(price * Decimal(doses) / pack["units_per_pack"]),
                 "rub_whole_packs": rub(price * whole),
-                "source": {"url": url, "edition": edition, "index_checked_date": CHECKED, "retrieved_at": None},
+                "source": {"url": url, "edition": edition,
+                           "territory": "EU" if "ema.europa.eu" in url else "RU",
+                           "document_type": "product_information" if "ema.europa.eu" in url else "clinical_guideline",
+                           "index_checked_date": CHECKED, "retrieved_at": None},
                 "price_source": anchor["source"], "price_source_date": anchor["source_date"],
                 "method": "52 weeks; dosage units / pack count times observed ceiling excluding VAT.",
                 "limitations": "Not individualized dosing or complete combination therapy. Excludes loading, titration, wastage and interruptions. Fixed selexipag doses illustrative; titrate clinically. Not target net price.",
