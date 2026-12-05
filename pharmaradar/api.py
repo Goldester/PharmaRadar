@@ -73,6 +73,7 @@ class Operation(BaseModel):
     incremental: bool = False
     use_ct: bool = False
     resume: bool = True
+    demo_profile: bool = False
     targets: list[str] = Field(default_factory=list, max_length=11)
 
 
