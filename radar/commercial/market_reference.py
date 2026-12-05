@@ -33,14 +33,15 @@ def concept(value):
     if normalized in ALIASES:
         return ALIASES[normalized]
     # Exact expanded-name abbreviation only, not a disease vocabulary.
-    match = re.fullmatch(r"([^()]+?)\s*\(([^()\s]{2,12})\)", normalized)
+    match = re.fullmatch(r"([^()]+?)\\s*\\(([^()\\s]{2,12})\\)", normalized)
     if match:
         base, short = match.groups()
-        words = re.findall(r"[^\W_]+", base, flags=re.UNICODE)
+        words = re.findall(r"[^\\W_]+", base, flags=re.UNICODE)
         if len(words) >= 2 and short.isalnum() and short == "".join(word[0] for word in words):
             base = key(base)
             return ALIASES.get(base, base)
     return normalized
+
 
 def context_concepts(groups):
     """Display-only acronym candidates from the actual registry inventory.
@@ -53,7 +54,7 @@ def context_concepts(groups):
     for group in groups:
         name = group["condition"]
         normalized = concept(name)
-        words = re.findall(r"[^\W_]+", normalized, flags=re.UNICODE)
+        words = re.findall(r"[^\\W_]+", normalized, flags=re.UNICODE)
         if len(words) >= 2 and not any(x in normalized for x in "()"):
             initials = "".join(w[0] for w in words)
             expansions.setdefault(initials, set()).add(normalized)
@@ -62,7 +63,7 @@ def context_concepts(groups):
         name = group["condition"]
         normalized = concept(name)
         options = expansions.get(key(name), set())
-        if (normalized == key(name) and re.fullmatch(r"[^\W_]{2,12}", name)
+        if (normalized == key(name) and re.fullmatch(r"[^\\W_]{2,12}", name)
                 and name == name.upper() and name != name.lower() and len(options) == 1):
             result[name] = next(iter(options))
         else:
