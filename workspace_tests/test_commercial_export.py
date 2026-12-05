@@ -183,6 +183,7 @@ class CommercialExportTest(unittest.TestCase):
 
     def test_xlsx_handles_empty_and_partial_dossier_contracts_without_fabricated_values(self):
         result = preliminary()
+        result["indication_dossiers"][0]["commercial_contract"]["reference_scenario_groups"] = []
         result["indication_dossiers"][0]["preliminary_potential"] = {
             "revenue_contract": {
                 "scope": None,
