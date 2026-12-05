@@ -1,4 +1,4 @@
-from radar.commercial.dossier_contract import STATUSES, build_revenue_contract, evidence_fact
+from radar.commercial.preliminary_potential import DOSSIER_STATUSES as STATUSES, build_revenue_contract, evidence_fact
 
 
 def source(locator):

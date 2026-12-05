@@ -2,9 +2,8 @@ import json
 from datetime import date
 from pathlib import Path
 
-from radar.commercial.cohort_evidence import _load_cache_bundle, normalize
+from radar.commercial.cohort_evidence import _load_cache_bundle, normalize, import_demo_profile
 from radar.commercial.cohort_estimate import select_estimate
-from radar.commercial.demo_profile import import_demo_profile
 from radar.commercial.indication_funnel import scoped_market_funnel
 from radar.commercial.dossier_contract import build_revenue_contract
 

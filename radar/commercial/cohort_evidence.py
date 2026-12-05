@@ -6,7 +6,9 @@ No text snippet, trial enrollment or registration is converted to a count.
 from datetime import date
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
+from datetime import datetime, timezone
 from .market_reference import concept, key
 
 SCHEMA = "pharmaradar.commercial.normalized_cohort_evidence.v1"
@@ -223,3 +225,126 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
             reason = "Unsupported normalized evidence kind"
         audit.append({"kind": "normalization", "candidate": r, "decision": "rejected", "reason": reason})
     return target, protocol, definition, direct, chains, audit
+
+
+def demo_fixture_bundle():
+    """Return a fully synthetic, aggregate-only fixture for an isolated demo home."""
+    source = {"url": "https://example.invalid/pharmaradar-demo",
+              "locator": "Synthetic demonstration record; not an external evidence source",
+              "source_date": "2026-01-01"}
+    criteria = {
+        "age": "Adults aged 18 years and older",
+        "subtype": "Atopic dermatitis",
+        "severity": "Moderate-to-severe disease",
+        "treatment_line": "Inadequate response to topical therapy",
+        "contraindications": "No relevant contraindication to the illustrative regimen",
+    }
+
+    def demo(**row):
+        return {**row, "provenance": "synthetic_demo", "test_fixture": True}
+
+    records = [demo(
+        id="demo-dupilumab-ad-definition", kind="target_definition", inn="dupilumab",
+        indication="atopic dermatitis", territory="RU", period="2026",
+        population_id="demo_dupilumab_ad_eligible", metric="eligible_prevalent_patients",
+        unit="patients", clinical_scope="drug_specific_market_eligibility",
+        criteria=dict(criteria), status="estimate", source_date="2026-01-01",
+        source=source, method="Synthetic demo-only target definition; not a real clinical or market estimate.",
+    )]
+    denominator = demo(
+        id="demo-ad-denominator", inn="dupilumab", indication="atopic dermatitis",
+        territory="RU", period="2026", population_id="demo_ad_all",
+        metric="population_count", unit="patients", value=10000, status="estimate",
+        source_date="2026-01-01", source=source, method="Synthetic demo-only denominator.",
+    )
+    filters = [
+        demo(id="demo-ad-adult-filter", inn="dupilumab", indication="atopic dermatitis",
+             territory="RU", period="2026", denominator_population_id="demo_ad_all",
+             numerator_population_id="demo_ad_adult", metric="clinical_eligibility_filter",
+             unit="fraction", value=0.8, low=0.8, high=0.8, status="estimate",
+             source_date="2026-01-01", source=source, method="Synthetic demo-only age filter."),
+        demo(id="demo-ad-severity-filter", inn="dupilumab", indication="atopic dermatitis",
+             territory="RU", period="2026", denominator_population_id="demo_ad_adult",
+             numerator_population_id="demo_ad_moderate_severe", metric="clinical_eligibility_filter",
+             unit="fraction", value=0.4, low=0.4, high=0.4, status="estimate",
+             source_date="2026-01-01", source=source, method="Synthetic demo-only severity filter."),
+        demo(id="demo-ad-treatment-line-filter", inn="dupilumab", indication="atopic dermatitis",
+             territory="RU", period="2026", denominator_population_id="demo_ad_moderate_severe",
+             numerator_population_id="demo_dupilumab_ad_eligible", metric="clinical_eligibility_filter",
+             unit="fraction", value=0.25, low=0.25, high=0.25, criteria=dict(criteria),
+             status="estimate", source_date="2026-01-01", source=source,
+             method="Synthetic demo-only product-specific treatment-line filter."),
+    ]
+    records.append(demo(
+        id="demo-dupilumab-ad-chain", kind="chain", inn="dupilumab",
+        indication="atopic dermatitis", territory="RU", period="2026",
+        status="estimate", source_date="2026-01-01", source=source,
+        method="Synthetic demo chain: 10,000 × 0.8 × 0.4 × 0.25 = 800 eligible patients.",
+        denominator=denominator, filters=filters,
+    ))
+
+    def commercial(record_id, field, value, unit, extra, method):
+        records.append(demo(
+            id=record_id, kind="commercial_input", inn="dupilumab",
+            indication="atopic dermatitis", territory="RU", period="2026",
+            population_id="demo_dupilumab_ad_eligible", criteria=dict(criteria),
+            basis="52_week_equivalents", field=field, value=value, unit=unit,
+            status="estimate", source_date="2026-01-01", source=source,
+            method=method, **extra,
+        ))
+
+    commercial("demo-ad-access", "access_fraction", 0.5, "fraction_of_eligible",
+               {"denominator_population_id": "demo_dupilumab_ad_eligible",
+                "numerator_population_id": "demo_dupilumab_ad_accessible"},
+               "Synthetic demo-only eligible-to-accessible transition.")
+    commercial("demo-ad-share", "share_fraction", 0.2, "fraction_of_accessible",
+               {"denominator_population_id": "demo_dupilumab_ad_accessible",
+                "numerator_population_id": "demo_dupilumab_ad_treated"},
+               "Synthetic demo-only accessible-to-treated transition.")
+    commercial("demo-ad-packs", "packs_per_exposure", 13, "pack_equivalents_per_exposure",
+               {"presentation_id": "demo-dupilumab-300mg-two-syringes",
+                "regimen_id": "demo-adult-q2w"},
+               "Synthetic demo-only 52-week pack coefficient.")
+    commercial("demo-ad-net-price", "net_rub_per_pack", 10000, "RUB_per_pack_manufacturer_net",
+               {"presentation_id": "demo-dupilumab-300mg-two-syringes",
+                "regimen_id": "demo-adult-q2w", "price_basis": "manufacturer_net"},
+               "Synthetic demo-only manufacturer net price; not a real commercial observation.")
+    return {
+        "schema": SCHEMA, "demo_only": True,
+        "description": "Fully synthetic aggregate-only fixture; no patient data, real epidemiology, real price or licensed source text.",
+        "records": records,
+    }
+
+
+def import_demo_profile(home, fixture_path=None, *, live_home=None):
+    """Create a fresh, separate demo home and import synthetic evidence once."""
+    home = Path(home).expanduser().resolve()
+    live = live_home if live_home is not None else os.environ.get("PHARMARADAR_HOME")
+    if "demo" not in home.name.casefold():
+        raise ValueError("Demo profile directory name must contain 'demo'.")
+    if live and home == Path(live).expanduser().resolve():
+        raise ValueError("Refusing to write demo data into PHARMARADAR_HOME.")
+    marker = home / ".pharmaradar-demo-profile"
+    target = home / "cache" / "cohort_evidence.json"
+    if marker.exists() or target.exists() or (home.exists() and any(home.iterdir())):
+        raise FileExistsError("Demo home must be new and empty; existing profiles are never overwritten.")
+    data = json.loads(Path(fixture_path).read_text(encoding="utf-8")) if fixture_path else demo_fixture_bundle()
+    records = data.get("records")
+    if data.get("schema") != SCHEMA or data.get("demo_only") is not True or not isinstance(records, list) or not records:
+        raise ValueError("Fixture must be a nonempty demo-only cohort evidence bundle.")
+    if any(not isinstance(row, dict) or row.get("provenance") != "synthetic_demo"
+           or row.get("test_fixture") is not True for row in records):
+        raise ValueError("Every demo record must be explicitly marked synthetic_demo and test_fixture.")
+    home.mkdir(parents=True, exist_ok=True)
+    marker.write_text(json.dumps({
+        "schema": "pharmaradar.demo_profile.v1", "demo_only": True,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({
+        "schema": SCHEMA, "demo_only": True, "records": records,
+    }, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return {"status": "imported", "profile": str(home), "marker": str(marker),
+            "cohort_evidence": str(target), "records": len(records),
+            "warning": "Synthetic values are visible only when the app is launched with this demo home."}
+
