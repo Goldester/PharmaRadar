@@ -155,13 +155,57 @@ function revenueFact(raw: unknown) {
   const unit = str(fact.unit, "")
   return (typeof fact.value === "number" ? number(fact.value) : str(fact.value)) + (unit ? " " + unit : "")
 }
+function revenueStatus(raw: unknown) {
+  const key = str(raw)
+  const labels: Record<string, string> = {
+    verified: "Подтверждено",
+    observed: "Наблюдаемое значение",
+    estimate: "Расчётная оценка",
+    derived: "Расчётное значение",
+    scenario: "Сценарное допущение",
+    benchmark: "Ориентир, не фактическая цена",
+    missing: "Нет данных",
+    partial: "Частичные данные",
+    partial_scenarios: "Частичные сценарии",
+    scenario_ready: "Сценарии рассчитаны",
+    protocol_unverified_candidate: "Протокол не подтверждён",
+    complete: "Полные данные",
+    blocked: "Заблокировано",
+    benchmark_only: "Только ориентир",
+    needs_evidence: "Нужны доказательства",
+  }
+  return labels[key] || key || "н/д"
+}
 function RevenueContractSummary({ value }: { value: unknown }) {
   const contract = object(value)
   if (!Object.keys(contract).length) return null
   const actual = object(contract.actual_estimate)
   const benchmark = object(object(contract.benchmarks).registered_ceiling)
   const scenarios = array(contract.revenue_scenarios).map(object)
+  const scenarioLabels: Record<string, string> = {
+    pessimistic: "Пессимистичный",
+    base: "Базовый",
+    optimistic: "Оптимистичный",
+  }
   const missing = object(contract.first_missing_link)
+  const protocol = object(contract.protocol_applicability)
+  const assumptions = object(contract.scenario_assumptions)
+  const missingFieldLabels: Record<string, string> = {
+    protocol_applicability: "Применимость критериев исследования к целевой когорте",
+    eligible_patients: "Численность целевой когорты",
+    access_fraction: "Доля пациентов с доступом к терапии",
+    share_fraction: "Доля охвата среди доступных пациентов",
+    packs_per_treated_patient_year: "Количество упаковок на пациента за период",
+    manufacturer_net_rub_per_pack: "Чистая цена производителя за упаковку",
+  }
+  const missingStageLabels: Record<string, string> = {
+    trial_eligibility: "Проверка критериев исследования",
+    eligible_cohort: "Подтверждение когорты",
+    market_access: "Доступ к терапии",
+    market_share: "Охват лечением",
+    regimen_exposure: "Потребление терапии",
+    manufacturer_price: "Цена производителя",
+  }
   const facts = [
     ["Доступная когорта", actual.eligible_patients],
     ["Доля доступа", actual.access_fraction],
@@ -177,17 +221,23 @@ function RevenueContractSummary({ value }: { value: unknown }) {
         Подтверждённые входы и расчётные оценки, зарегистрированный ценовой benchmark и сценарии показаны раздельно.
         Период указан в контракте; оценка не является прогнозом запуска или денежным потоком финансового маршрута.
       </p>
-      <p className="caption">Статус: {str(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
+      <p className="caption">Статус: {revenueStatus(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
+      {Boolean(protocol.status) && (
+        <p className="caption">Применимость критериев исследования: {revenueStatus(protocol.status)} · {str(protocol.reason, "Подробности критериев см. в доказательствах")}{array(protocol.missing_criteria).length ? " · Не закрыто: " + array(protocol.missing_criteria).map(String).join(", ") : ""}</p>
+      )}
+      {Object.keys(assumptions).length > 0 && (
+        <p className="caption">Базы сценариев: когорта — {str(assumptions.eligible_population_basis)}; доступ — {str(assumptions.access_basis)}; охват — {str(assumptions.share_basis)}; цена — {str(assumptions.price_basis)}</p>
+      )}
       <div className="scrollTable">
         <table>
           <thead><tr><th>Подтверждённый вход / оценка</th><th>Значение</th><th>Статус</th></tr></thead>
           <tbody>{facts.map(([label, raw]) => {
             const fact = object(raw)
-            return <tr key={label}><td>{label}</td><td>{revenueFact(raw)}</td><td>{str(fact.status)}</td></tr>
+            return <tr key={label}><td>{label}</td><td>{revenueFact(raw)}</td><td>{revenueStatus(fact.status)}</td></tr>
           })}</tbody>
         </table>
       </div>
-      <p className="caption mt-2">Benchmark · зарегистрированный ceiling: {revenueFact(benchmark)} · {str(benchmark.status)}</p>
+      <p className="caption mt-2">Benchmark · зарегистрированный ceiling: {revenueFact(benchmark)} · {revenueStatus(benchmark.status)}</p>
       <h4 className="mt-3">Сценарии выручки за период · не NPV</h4>
       <div className="scrollTable">
         <table>
@@ -195,9 +245,9 @@ function RevenueContractSummary({ value }: { value: unknown }) {
           <tbody>{scenarios.map((scenario, i) => {
             const revenue = object(scenario.manufacturer_revenue)
             return <tr key={str(scenario.scenario_id, String(i))}>
-              <td>{str(scenario.scenario_id)}</td>
+              <td>{scenarioLabels[str(scenario.scenario_id)] || str(scenario.scenario_id)}</td>
               <td>{revenueFact(revenue)}</td>
-              <td>{str(revenue.status || scenario.status)}</td>
+              <td>{revenueStatus(revenue.status || scenario.status)}</td>
               <td>{array(scenario.blocked_by).map(String).join(", ") || str(scenario.first_blocked_stage, "—")}</td>
             </tr>
           })}</tbody>
@@ -205,7 +255,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
       </div>
       {Boolean(missing.field) && (
         <div className="notice mt-3">
-          <strong>Первый недостающий элемент: {str(missing.field)} · {str(missing.stage)}</strong>
+          <strong>Первый недостающий элемент: {missingFieldLabels[str(missing.field)] || str(missing.field)} · {missingStageLabels[str(missing.stage)] || str(missing.stage)}</strong>
           <p className="caption my-1">Требуемое доказательство: {str(missing.required_evidence)}</p>
           <p className="caption">Следующее действие: {str(missing.next_action)}</p>
         </div>
@@ -338,7 +388,12 @@ function Draft({
                   </p>
                   {(() => {
                     const preliminary = object(row.preliminary_potential)
-                    const revenueContract = preliminary.revenue_contract || object(preliminary.funnel).revenue_contract
+                    const commercial = object(row.commercial_contract)
+                    const commercialFunnel = object(commercial.funnel)
+                    const revenueContract = preliminary.revenue_contract
+                      || object(preliminary.funnel).revenue_contract
+                      || commercial.revenue_contract
+                      || commercialFunnel.revenue_contract
                     return <RevenueContractSummary value={revenueContract} />
                   })()}
                   <Tree value={row.preliminary_potential} />
@@ -381,6 +436,12 @@ function missingWhy(path: string) {
   if (key.includes("base_year") || key.includes("horizon_years")) return "Период определяет календарь продаж, затрат и дисконтирования; без него потоки нельзя разместить по годам."
   if (key.includes("currency") || key.includes("money_basis") || key.includes("discount_rate_basis")) return "Валюта и номинальная/реальная база определяют сопоставимость потоков и ставки."
   if (key.includes("tax_treatment")) return "Налоговый режим меняет денежные потоки после налогообложения и NPV."
+  if (key.includes("treatment_unit")) return "Единица терапии связывает объём пациентов с упаковками и денежной выручкой; несовпадение единиц искажает объём и может привести к двойному счёту."
+  if (key.includes("price_basis")) return "База цены определяет, относится ли цена к пациенту, курсу или SKU/упаковке; без неё нельзя корректно преобразовать объём в поступления."
+  if (key.includes("launch_event_id")) return "Событие запуска задаёт год начала продаж и условие поступления выручки; неверная привязка меняет сроки и риск-скорректированную NPV."
+  if (key.includes("cashflow_coverage")) return "Подтверждение полноты показывает, что владелец проверил все относящиеся к нему поступления и расходы; пропуски систематически искажают NPV."
+  if (key.includes("route_evidence")) return "Доказательство реализуемости подтверждает права, клиническую основу, производственную готовность и условия сделки; отрицательный или отсутствующий факт может заблокировать маршрут."
+  if (key.includes("territory") || key.includes("population_id")) return "Территория и определение когорты задают границы рынка; без них нельзя сопоставить численность, доступ и выручку."
   if (key.includes("routes")) return "Маршрут определяет владельца затрат, поступлений и то, чья NPV рассчитывается."
   if (key.includes("conditional_probability")) return "Вероятность события определяет ожидаемые потоки и риск-распределение NPV."
   if (key.includes("eligible") || key.includes("access") || key.includes("share") || key.includes("duration") || key.includes("units_per_month"))
@@ -398,6 +459,11 @@ function missingSource(path: string, item: Obj) {
   if (key.includes("base_year") || key.includes("horizon_years")) return "Утверждённый план запуска, срок прав/патента, бюджетный горизонт и график регуляторных этапов."
   if (key.includes("currency") || key.includes("money_basis") || key.includes("discount_rate_basis")) return "Финансовая политика, казначейство и согласованная база модели."
   if (key.includes("tax_treatment")) return "Налоговая служба: применимый режим и перечень налогов, включённых в потоки."
+  if (key.includes("treatment_unit") || key.includes("price_basis")) return "Финансовая модель интеграции, master data SKU/упаковки и утверждённая схема дозирования/отпуска."
+  if (key.includes("launch_event_id")) return "Утверждённый график регистрации, запуска и коммерческого старта."
+  if (key.includes("cashflow_coverage")) return "Финансовые владельцы обеих сторон: реестр денежных потоков и подтверждение полноты."
+  if (key.includes("route_evidence")) return "Юридическая, регуляторная и производственная due diligence; term sheet и подтверждения площадки."
+  if (key.includes("territory") || key.includes("population_id")) return "Утверждённый коммерческий scope и источник определения целевой популяции."
   if (key.includes("routes")) return "Утверждённая структура сделки и распределение потоков между владельцами."
   if (key.includes("conditional_probability")) return "История переходов клинических и регуляторных программ; проверенная портфельная статистика."
   if (key.includes("capex") || key.includes("transfer") || key.includes("production") || key.includes("manufacturing"))

@@ -4,6 +4,8 @@ from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
+from pharmaradar import commerce
+from pharmaradar.packages import Store
 from pharmaradar.therapy import (
     _guideline_mention_fact,
     _market_availability_fact,
@@ -17,6 +19,8 @@ from radar.commercial.cohort_evidence import (
 from radar.commercial.cohort_estimate import build_cohort_estimate
 from radar.commercial.identity_resolution import resolve_molecule, resolve_trial_identifier
 from radar.commercial.preliminary_potential import build_revenue_contract
+from radar.commercial.molecule_dossier import _partition_indication_groups
+from radar.commercial.sources import Snapshot
 from radar.therapy_map import resolve as resolve_disease, timing as therapy_timing
 
 
@@ -238,7 +242,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         snapshot = {
             "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
             "receipt": "receipt-1", "sha256": "abc", "as_of": "2026-01-01",
-            "products": [{"registration": "LP-001", "product": "Example", "status": "Active"}],
+            "products": [{"registration": "LP-001", "product": "Example", "inn": "dupilumab", "status": "Active"}],
             "status_products": [],
         }
         registration = _registration_fact(None, "RU", "dupilumab", page,
@@ -253,6 +257,203 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(availability["status"], "missing")
         self.assertEqual(signals[0]["status"], "benchmark")
         self.assertEqual(signals[0]["value"], 12000)
+
+
+    def test_explicit_not_applicable_criteria_do_not_block_universal_cohort(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Atopic dermatitis",
+            "severity": None,
+            "treatment_line": None,
+            "contraindications": "No relevant contraindication to the illustrative regimen",
+        }
+        definition = {
+            "criteria": criteria,
+            "criteria_applicability": {
+                "age": "required", "subtype": "required",
+                "severity": "not_applicable", "treatment_line": "not_applicable",
+                "contraindications": "required",
+            },
+        }
+        result = assess_protocol_applicability(
+            {"cohort_criteria": {
+                "age": criteria["age"], "subtype": criteria["subtype"],
+                "contraindications": criteria["contraindications"],
+            }},
+            definition, "atopic dermatitis",
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["not_applicable_criteria"], ["severity", "treatment_line"])
+        self.assertEqual(result["required_criteria"], ["age", "subtype", "contraindications"])
+
+    def test_protocol_match_does_not_use_indication_as_evidence_or_accept_narrower_age(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Atopic dermatitis",
+            "severity": "Moderate-to-severe disease",
+            "treatment_line": "Inadequate response to topical therapy",
+            "contraindications": "No relevant contraindication to the illustrative regimen",
+        }
+        no_disease_evidence = assess_protocol_applicability(
+            {"age_min": "18 Years", "age_max": None, "conditions": ["Healthy volunteers"],
+             "eligibility": "Adults meeting generic protocol criteria. Exclusion Criteria: no relevant contraindication to the illustrative regimen."},
+            {"criteria": criteria}, "atopic dermatitis",
+        )
+        self.assertIn("subtype", no_disease_evidence["missing_criteria"])
+        narrower = assess_protocol_applicability(
+            {"age_min": "21 Years", "age_max": None, "conditions": ["Atopic dermatitis"],
+             "eligibility": "Adults with moderate-to-severe atopic dermatitis and inadequate response to topical therapy. Exclusion Criteria: no relevant contraindication to the illustrative regimen."},
+            {"criteria": criteria}, "atopic dermatitis",
+        )
+        self.assertEqual(narrower["status"], "mismatch")
+        self.assertTrue(any(x["field"] == "age" for x in narrower["mismatches"]))
+
+
+    def test_trial_conditions_not_supported_by_title_remain_research_context(self):
+        title = "A study of retatrutide in participants with obesity or overweight"
+        groups = [
+            {"condition": "Obesity", "trials": [{"title": title}]},
+            {"condition": "Overweight", "trials": [{"title": title}]},
+            {"condition": "Osteoarthritis, Knee", "trials": [{"title": title}]},
+            {"condition": "Obstructive Sleep Apnea", "trials": [{"title": title}]},
+        ]
+        candidates, contexts = _partition_indication_groups(groups)
+        self.assertEqual([x["condition"] for x in candidates], ["Obesity", "Overweight"])
+        self.assertEqual([x["condition"] for x in contexts], ["Osteoarthritis, Knee", "Obstructive Sleep Apnea"])
+
+    def test_nct_input_reaches_exact_registry_fallback_when_name_search_misses(self):
+        nct = "NCT04349072"
+        protocol = {
+            "identificationModule": {"nctId": nct, "briefTitle": "Mavacamten in obstructive HCM"},
+            "statusModule": {"overallStatus": "COMPLETED", "lastUpdatePostDateStruct": {"date": "2024-01-01"}},
+            "designModule": {"studyType": "INTERVENTIONAL", "phases": ["PHASE3"]},
+            "armsInterventionsModule": {"interventions": [
+                {"type": "DRUG", "name": "Mavacamten"}, {"type": "DRUG", "name": "Placebo"}]},
+            "conditionsModule": {"conditions": ["Obstructive hypertrophic cardiomyopathy"]},
+            "eligibilityModule": {"eligibilityCriteria": "Adults with symptomatic obstructive HCM.",
+                                  "minimumAge": "18 Years", "maximumAge": None, "sex": "ALL"},
+        }
+        snapshot = Snapshot(
+            "https://clinicaltrials.gov/api/v2/studies/" + nct,
+            "2026-06-03T00:00:00Z", "a" * 64, {"protocolSection": protocol},
+        )
+
+        class Client:
+            def trial(self, requested):
+                if requested != nct:
+                    raise ValueError("unexpected NCT")
+                return snapshot
+
+            def intervention_search(self, term, page_size):
+                raise OSError("name search unavailable")
+
+        client = Client()
+        with tempfile.TemporaryDirectory() as tmp:
+            identity = commerce.identity(Store(Path(tmp)), client, nct, lambda *args, **kwargs: {"products": []})
+        self.assertEqual(identity["status"], "unique_source_candidate")
+        self.assertEqual(identity["clinical_search_terms"], ["Mavacamten"])
+        report = commerce.registry(
+            client, {"label": "Mavacamten", "search_terms": ["Mavacamten"]},
+            20, identity, nct,
+        )
+        self.assertEqual(report["direct_nct_checks"][0]["status"], "exact_drug_match")
+        self.assertEqual(report["exact_matches"][0]["nct"], nct)
+        self.assertEqual(report["exact_matches"][0]["matched_interventions"], ["Mavacamten"])
+
+
+
+
+    def test_protocol_age_ranges_support_months_and_years(self):
+        criteria = {
+            "age": "Children aged 6 months to 12 years",
+            "subtype": "Epilepsy",
+            "severity": None,
+            "treatment_line": None,
+            "contraindications": None,
+        }
+        definition = {
+            "criteria": criteria,
+            "criteria_applicability": {
+                "age": "required", "subtype": "required", "severity": "not_applicable",
+                "treatment_line": "not_applicable", "contraindications": "not_applicable",
+            },
+        }
+        result = assess_protocol_applicability(
+            {"age_min": "6 Months", "age_max": "12 Years",
+             "conditions": ["Epilepsy"], "eligibility": "Children with epilepsy."},
+            definition, "epilepsy",
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["matched_criteria"], ["age", "subtype"])
+
+    def test_invalid_criterion_applicability_state_remains_unknown(self):
+        criteria = {
+            "age": "Adults aged 18 years and older", "subtype": "Atopic dermatitis",
+            "severity": "Moderate-to-severe disease",
+            "treatment_line": "Inadequate response to topical therapy",
+            "contraindications": "No relevant contraindication to the illustrative regimen",
+        }
+        definition = {"criteria": criteria, "criteria_applicability": {
+            "age": "maybe", "subtype": "required", "severity": "required",
+            "treatment_line": "required", "contraindications": "required",
+        }}
+        result = assess_protocol_applicability(
+            {"cohort_criteria": criteria}, definition, "atopic dermatitis"
+        )
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("age", result["missing_criteria"])
+
+
+
+
+    def test_inn_specific_registration_evidence_does_not_bleed_between_options(self):
+        page = {"country": "RU", "documents": []}
+        snapshot = {
+            "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
+            "receipt": "receipt-dupilumab", "sha256": "abc", "as_of": "2026-01-01",
+            "products": [{"registration": "LP-001", "product": "Dupilumab", "inn": "dupilumab", "status": "Active"}],
+            "status_products": [],
+        }
+        def lookup(name):
+            return snapshot if name == "dupilumab" else {
+                "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
+                "receipt": "receipt-other", "sha256": "def", "as_of": "2026-01-01",
+                "products": [], "status_products": [],
+            }
+        dup = _registration_fact(None, "RU", "dupilumab", page, grls_lookup=lookup)
+        mav = _registration_fact(None, "RU", "mavacamten", page, grls_lookup=lookup)
+        self.assertEqual(dup["status"], "verified")
+        self.assertEqual(dup["value"], "registered_active")
+        self.assertEqual(mav["status"], "missing")
+        self.assertIsNone(mav["value"])
+
+    def test_indication_cohorts_remain_separate(self):
+        from radar.commercial.market_reference import select_distinct
+        groups = [
+            {"condition": "Atopic dermatitis", "trials": [{"nct": "NCT01859988"}]},
+            {"condition": "Obstructive hypertrophic cardiomyopathy", "trials": [{"nct": "NCT04349072"}]},
+        ]
+        chosen, deferred = select_distinct(groups, 10)
+        self.assertEqual(len(chosen), 2)
+        self.assertEqual([x["trials"][0]["nct"] for x in chosen], ["NCT01859988", "NCT04349072"])
+        self.assertEqual(deferred, [])
+
+
+
+
+    def test_grls_fuzzy_or_wrong_inn_row_is_not_verified(self):
+        page = {"country": "RU", "documents": []}
+        wrong_snapshot = {
+            "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
+            "receipt": "receipt-wrong", "sha256": "abc", "as_of": "2026-01-01",
+            "products": [{"registration": "LP-002", "product": "Mavacamten",
+                          "inn": "mavacamten", "status": "Active"}],
+            "status_products": [],
+        }
+        result = _registration_fact(None, "RU", "dupilumab", page,
+                                    grls_lookup=lambda name: wrong_snapshot)
+        self.assertEqual(result["status"], "missing")
+        self.assertIsNone(result["value"])
 
 
 if __name__ == "__main__":

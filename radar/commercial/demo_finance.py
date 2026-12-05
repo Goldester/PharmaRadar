@@ -14,10 +14,11 @@ from .dossier import candidate_approval_digest, identity_approval_digest
 DEMO_PROFILE = True
 DEMO_NCT = "NCT99999999"
 SCENARIOS = {
-    "pessimistic": {"episodes": 8000, "revenue": 2_000_000},
-    "base": {"episodes": 10000, "revenue": 2_500_000},
-    "optimistic": {"episodes": 12000, "revenue": 3_000_000},
+    "pessimistic": {"eligible": 8000, "revenue": 2_000_000},
+    "base": {"eligible": 10000, "revenue": 2_500_000},
+    "optimistic": {"eligible": 12000, "revenue": 3_000_000},
 }
+DEMO_NET_PRICE_PER_PATIENT_MONTH = 2_000_000 / 13_000
 ROUTES = ("development", "licensing", "localization", "rights_acquisition")
 ROUTE_LABELS = {
     "development": "Разработка",
@@ -95,6 +96,7 @@ def _candidate():
         "identity_review": {
             "status": "approved",
             "reviewer": "DEMO ONLY — не эксперт",
+            "demo_only": True,
             "rationale": "Синтетическая отметка для проверки интерфейса; не экспертное заключение.",
             "evidence_locator": "DEMO/identity",
             "reviewed_at": REVIEW_DATE,
@@ -106,6 +108,7 @@ def _candidate():
         "review": {
             "status": "approved",
             "reviewer": "DEMO ONLY — не эксперт",
+            "demo_only": True,
             "rationale": "Синтетическая отметка для проверки расчёта; не коммерческое одобрение.",
             "reviewed_at": REVIEW_DATE,
             "approved_input_sha256": None,
@@ -248,15 +251,17 @@ def _case(route, scenario, values):
             "inputs": {
                 "base_year": _evidence(2027, "base year", "year"),
                 "horizon_years": _evidence(1, "horizon", "years"),
-                "eligible_episodes_annual": _evidence(values["episodes"], "eligible episodes", "episodes/year"),
+                "existing_eligible": _evidence(values["eligible"], "eligible patients", "patients"),
+                "new_eligible_annual": _evidence(0, "new eligible patients", "patients/year"),
                 "access_fraction": _evidence(0.5, "access fraction", "fraction"),
                 "share_fraction_by_year": [
                     _evidence(0.0, "pre-launch share", "fraction"),
                     _evidence(0.5, "launch-year share", "fraction"),
                 ],
                 "units_per_month": _evidence(1.0, "units per episode", "units/episode"),
-                "duration_months": _evidence(1, "course duration", "months"),
-                "net_price_per_unit": _evidence(1000.0, "net price", "RUB/unit"),
+                "duration_months": _evidence(12, "chronic treatment duration", "months"),
+                "monthly_discontinuation_fraction": _evidence(0.0, "monthly discontinuation", "fraction"),
+                "net_price_per_unit": _evidence(DEMO_NET_PRICE_PER_PATIENT_MONTH, "net price per patient-month", "RUB/patient_month"),
                 "variable_cost_per_unit": _evidence(0.0, "variable cost", "RUB/unit"),
                 "royalty_fraction": _evidence(0.0, "forecast royalty", "fraction"),
                 "fixed_annual_cost": _evidence(0.0, "fixed cost", "RUB/year"),
@@ -264,7 +269,7 @@ def _case(route, scenario, values):
         },
         "integration": {
             "currency": "RUB",
-            "treatment_unit": "episode",
+            "treatment_unit": "patient_month",
             "price_basis": "per_treatment_unit",
             "launch_event_id": "commercial_launch",
         },

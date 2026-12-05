@@ -35,6 +35,19 @@ def preliminary_with_revenue_contract():
                 {"scenario_id": "base", "manufacturer_revenue": {"value": 200000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
                 {"scenario_id": "optimistic", "manufacturer_revenue": {"value": 300000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
             ],
+            "scenario_assumptions": {
+                "scenario_order": ["pessimistic", "base", "optimistic"],
+                "access_basis": "Synthetic access sensitivity",
+                "share_basis": "Synthetic prescribing-share sensitivity",
+                "price_basis": "Synthetic net-price coefficient",
+                "eligible_population_basis": "Synthetic eligible cohort",
+            },
+            "protocol_applicability": {
+                "status": "verified", "date": "2026-01-02",
+                "source": {"url": "https://example.org/protocol", "locator": "synthetic criteria fixture"},
+                "method": "Explicit synthetic criteria fixture",
+            },
+            "limitation": "Synthetic 52-week sensitivity only.",
             "first_missing_link": {
                 "field": "manufacturer_net_rub_per_pack", "stage": "manufacturer_price",
                 "required_evidence": "Confirmed net manufacturer price", "next_action": "Request signed price source",
@@ -170,11 +183,23 @@ class CommercialExportTest(unittest.TestCase):
                             for row in summary))
         self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300000
                             for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Revenue contract используется в NPV?")
+                            and row[1] is False for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Применимость критериев протокола")
+                            and "verified" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Допущения сценариев revenue_contract")
+                            and "Synthetic access sensitivity" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Ограничение revenue_contract")
+                            and "Synthetic 52-week" in row[1] for row in summary))
         self.assertEqual(len(workbook["Итог"]._charts), 1)
         funnel = list(workbook["Воронка"].values)
         self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.actual_estimate.eligible_patients") and row[1] == 120
                             for row in funnel))
         self.assertTrue(any(isinstance(row[0], str) and "manufacturer_net_rub_per_pack" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.scenario_assumptions.access_basis")
+                            and row[1] == "Synthetic access sensitivity" for row in funnel))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.protocol_applicability")
+                            and row[1] == "verified" for row in funnel))
         sources = list(workbook["Источники"].values)
         self.assertTrue(any(isinstance(row[1], str) and row[1] == "https://example.org/cohort" for row in sources))
 
@@ -183,6 +208,7 @@ class CommercialExportTest(unittest.TestCase):
 
     def test_xlsx_handles_empty_and_partial_dossier_contracts_without_fabricated_values(self):
         result = preliminary()
+        result["indication_dossiers"][0]["commercial_contract"]["reference_scenario_groups"] = []
         result["indication_dossiers"][0]["preliminary_potential"] = {
             "revenue_contract": {
                 "scope": None,

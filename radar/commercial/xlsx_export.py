@@ -292,6 +292,12 @@ def _summary_rows(result, cases):
         benchmarks = revenue_contract.get("benchmarks") or {}
         if not isinstance(benchmarks, dict):
             benchmarks = {}
+        scenario_assumptions = revenue_contract.get("scenario_assumptions") or {}
+        if not isinstance(scenario_assumptions, dict):
+            scenario_assumptions = {}
+        protocol = revenue_contract.get("protocol_applicability") or {}
+        if not isinstance(protocol, dict):
+            protocol = {}
         rows.extend([
             (f"Когорта · scope revenue_contract · {indication}", scope),
             (f"Когорта · численность eligible · {indication}", eligible.get("value")),
@@ -300,6 +306,9 @@ def _summary_rows(result, cases):
             (f"Benchmark · зарегистрированный ceiling · {indication}",
              benchmarks.get("registered_ceiling")),
             (f"Revenue contract используется в NPV? · {indication}", revenue_contract.get("usable_in_financial_model")),
+            (f"Применимость критериев протокола · {indication}", protocol),
+            (f"Допущения сценариев revenue_contract · {indication}", scenario_assumptions),
+            (f"Ограничение revenue_contract · {indication}", revenue_contract.get("limitation")),
             (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
         ])
     for indication, nct, revenue_contract in new_revenue_contracts:
@@ -380,6 +389,24 @@ def _funnel_rows(result):
                     fact.get("value"), fact.get("unit"), fact.get("status"), fact.get("date"),
                     source, locator, fact.get("method"), fact.get("assumption"), fact.get("reason"),
                 ))
+        scenario_assumptions = revenue_contract.get("scenario_assumptions") or {}
+        if isinstance(scenario_assumptions, dict):
+            for field, value in scenario_assumptions.items():
+                rows.append((
+                    f"{indication} · revenue_contract.scenario_assumptions.{field}",
+                    value, None, "scenario_assumption", None, None, None,
+                    "Explicit scenario sensitivity basis", value, None,
+                ))
+        protocol = revenue_contract.get("protocol_applicability") or {}
+        if isinstance(protocol, dict) and protocol:
+            source = protocol.get("source")
+            locator = source.get("locator") or source.get("reference") if isinstance(source, dict) else None
+            rows.append((
+                f"{indication} · revenue_contract.protocol_applicability",
+                protocol.get("status"), None, protocol.get("status"), protocol.get("date"),
+                source, locator, protocol.get("method"), protocol.get("assumption"),
+                protocol.get("reason"),
+            ))
         missing = revenue_contract.get("first_missing_link")
         if isinstance(missing, dict):
             rows.append((

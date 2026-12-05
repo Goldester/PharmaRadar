@@ -28,6 +28,8 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(candidate["indication"], "Ожирение · синтетическая демо-когорта")
         self.assertTrue(candidate["registry_match"]["synthetic_placeholder"])
         self.assertTrue(candidate["registry_match"]["source"]["synthetic_demo"])
+        self.assertTrue(candidate["identity_review"]["demo_only"])
+        self.assertTrue(candidate["review"]["demo_only"])
         self.assertEqual(candidate["registry_match"]["source"]["source_type"],
                          "synthetic_clinicaltrials_api_cache")
         self.assertTrue(candidate["registry_match"]["source"]["url"].startswith(
@@ -42,9 +44,15 @@ class FinanceDemoTest(unittest.TestCase):
             self.assertEqual(set(route["scenarios"]), {"pessimistic", "base", "optimistic"})
         for route_name, route in result["calculations"].items():
             self.assertEqual(route["status"], "reviewed_scenarios")
-            for case in route["cases"].values():
+            for scenario_name, case in route["cases"].items():
                 self.assertIn(case["status"], {"complete", "partial"})
                 self.assertEqual(case["patient_forecast"]["status"], "complete")
+                self.assertEqual(case["patient_forecast"]["kind"], "chronic")
+                expected_revenue = {
+                    "pessimistic": 2_000_000, "base": 2_500_000, "optimistic": 3_000_000,
+                }[scenario_name]
+                self.assertEqual(case["patient_forecast"]["annual_schedule"][0]["gross_net_price_revenue"], 0)
+                self.assertEqual(case["patient_forecast"]["annual_schedule"][1]["gross_net_price_revenue"], expected_revenue)
                 self.assertEqual(case["cashflow"]["perspectives"]["izvarino"]["status"], "complete")
                 partner_status = case["cashflow"]["perspectives"]["manufacturing_partner"]["status"]
                 self.assertEqual(partner_status, "complete" if route_name == "localization" else "not_modelled")
@@ -97,6 +105,8 @@ class FinanceDemoTest(unittest.TestCase):
 
     def test_demo_screen_and_xlsx_route_values_share_same_engine_result(self):
         result = build_route_comparison(build_demo_package(), allow_demo=True)
+        self.assertEqual(result["refusal"]["status"], "scenario_assumption")
+        self.assertEqual(result["refusal"]["expected_npv"], 0)
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
         matrix = workbook["Матрица маршрутов"]
         self.assertEqual(matrix["E4"].value, result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
@@ -104,10 +114,56 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(matrix["E5"].value, result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
         self.assertEqual(matrix["E4"].value, 2_370_000)
         self.assertEqual(matrix["E5"].value, 400_000)
+        self.assertEqual([matrix[cell].value for cell in ("C6", "E6", "G6")], [0, 0, 0])
+        self.assertEqual([matrix[cell].value for cell in ("D6", "F6", "H6")], [None, None, None])
         summary = list(workbook["Итог"].values)
         self.assertTrue(any(row[0] == "Демо-предупреждение" and "условные" in row[1] for row in summary))
 
 
+
+
+    def test_second_non_demo_inn_requires_real_identity_review_before_any_npv(self):
+        # Dupilumab / atopic dermatitis is a non-demo acceptance case.
+        # It deliberately has no expert approvals and must not borrow demo attestations.
+        nct = "NCT01859988"
+        source = {
+            "url": "https://clinicaltrials.gov/study/" + nct,
+            "sha256": "b" * 64,
+            "retrieved_at": "2026-12-05T00:00:00Z",
+        }
+        payload = {
+            "schema_version": 1,
+            "candidate": {
+                "molecule_id": "dupilumab",
+                "label": "Dupilumab",
+                "indication": "atopic dermatitis",
+                "nct": nct,
+                "ranking_provenance": {
+                    "schema": "pharmaradar.commercial.catboost_manifest.v1",
+                    "ranking_type": "catboost_phase_transition",
+                    "ranking_source": "test identity fixture only; not a ranking result",
+                    "ranking_sha256": "a" * 64,
+                    "ranking_date": "2026-12-05",
+                    "rank": 1,
+                    "molecule_id": "dupilumab",
+                    "label": "Dupilumab",
+                    "catboost_score": 0.5,
+                    "baseline_phase": 3,
+                    "model_event": "test_identity_fixture",
+                },
+                "registry_match": {
+                    "nct": nct,
+                    "exact_match": True,
+                    "matched_search_terms": ["dupilumab"],
+                    "matched_interventions": ["dupilumab"],
+                    "source": source,
+                },
+                "identity_review": {"status": "pending"},
+                "review": {"status": "pending"},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "candidate.identity_review.status must be approved"):
+            build_dossier(payload)
 
     def test_server_parses_original_json_text_and_reports_line_column(self):
         raw = '{\n  "schema_version": 1,\n  "candidate": }\n'
@@ -145,10 +201,13 @@ class FinanceDemoTest(unittest.TestCase):
             build_route_comparison(build_demo_package())
 
 
-    def test_demo_case_approvals_cannot_be_smuggled_by_removing_envelope_flag(self):
+    def test_demo_case_approvals_cannot_be_smuggled_by_removing_demo_flags(self):
         package = build_demo_package()
         package.pop("demo_profile")
-        with self.assertRaisesRegex(ValueError, "demo_profile"):
+        for route in package["routes"].values():
+            for case in route["cases"].values():
+                case.pop("demo_profile", None)
+        with self.assertRaisesRegex(ValueError, "demo approvals"):
             build_route_comparison(package)
 
     def test_changed_document_invalidates_financial_approval_digest(self):

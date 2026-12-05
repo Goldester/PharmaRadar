@@ -404,13 +404,17 @@ def _registration_fact(store, country, name, page, *, grls_lookup=None):
             return {**_missing_evidence("registration_status", country,
                     "No valid current GRLS snapshot is available; registration remains unknown."),
                     "source": source, "method": "Exact INN lookup in the imported GRLS snapshot."}
-        active = result.get("products") or []
-        matched = result.get("status_products") or []
+        def exact_inn_rows(rows):
+            return [row for row in rows if isinstance(row, dict)
+                    and links.key(str(row.get("inn") or row.get("international_name") or
+                                        row.get("generic_name") or "")) == links.key(name)]
+        active = exact_inn_rows(result.get("products") or [])
+        matched = exact_inn_rows(result.get("status_products") or [])
         if active:
             return {"value": "registered_active", "unit": "registration_status",
                     "status": "verified", "country": country, "date": result.get("as_of"),
                     "source": source,
-                    "method": "Exact INN match to active registration rows in the checked GRLS snapshot.",
+                    "method": "Exact INN field match to active registration rows in the checked GRLS snapshot.",
                     "records": [{"registration": x.get("registration"), "product": x.get("product"),
                                  "registered": x.get("registered"), "status": x.get("status"),
                                  "holder": x.get("holder")} for x in active]}
@@ -418,7 +422,7 @@ def _registration_fact(store, country, name, page, *, grls_lookup=None):
             return {"value": "not_currently_active_in_checked_snapshot", "unit": "registration_status",
                     "status": "verified", "country": country, "date": result.get("as_of"),
                     "source": source,
-                    "method": "Exact INN match to non-active/historical rows in the checked GRLS snapshot.",
+                    "method": "Exact INN field match to non-active/historical rows in the checked GRLS snapshot.",
                     "records": [{"registration": x.get("registration"), "product": x.get("product"),
                                  "registered": x.get("registered"), "status": x.get("status"),
                                  "cancellation": x.get("cancellation")} for x in matched]}

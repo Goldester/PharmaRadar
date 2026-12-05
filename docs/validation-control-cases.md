@@ -60,3 +60,27 @@ All per-INN records retain the molecule name, country, date, source and method s
 The ClinicalTrials.gov eligibility module is retained as protocol evidence and matched against the source-defined target cohort. Age and condition fields are checked separately from severity, treatment-line and exclusion language. If those criteria are not fully mapped, a candidate cohort count remains a benchmark and the first missing link is protocol applicability. No trial enrollment count is transferred to the Russian population.
 
 Research-code aliases are handled as literal search inputs through the same registry adapters, not by a fixed production lookup table. Examples on the control records include retatrutide / LY3437943, dupilumab / REGN668, and mavacamten / MYK-461. The resolver preserves the original code as a clinical-search term when no exact ChEMBL or curated crosswalk identity is confirmed; the study intervention must still verify the candidate.
+
+## Cross-country live source control for L20 and G40 (checked 2026-12-05)
+
+The following are source-discovery controls, not evidence that every document is fully ingested by the local adapter. Edition year and first documented inclusion are separate fields; first inclusion remains \`null\` unless a dated historical source explicitly proves it.
+
+| Country | L20 — atopic dermatitis | G40 — epilepsy | Retrieval / interpretation boundary |
+|---|---|---|---|
+| RU | Ministry guideline CR265_3, edition 2024; includes topical and systemic treatment and references dupilumab in the appropriate severity context | Ministry guideline CR741_1, edition 2022; covers G40.0–G40.9 and related codes; stated review deadline 2024 | L20 source text available via official-text mirrors and official CR record; G40 official preview did not yield readable text in this check. Do not label the 2022 edition latest without a fresh catalog confirmation. |
+| US | AAD systemic-treatment guideline 2023 plus focused update 2025; AAD lists dupilumab among strongly recommended adult systemic options | AES official index lists focused epilepsy guidelines by scope, including 2026 infantile epilepsy and epilepsy surgery, 2018 new-onset and treatment-resistant epilepsy, and 2016 convulsive status epilepticus | Do not collapse the scoped epilepsy documents into one universal G40 recommendation. FDA registration and market availability remain separate. |
+| JP | Japanese Dermatological Association / Japanese Allergy Society guideline 2024; biologic options include dupilumab for refractory moderate-to-severe disease | Japanese Neurological Society epilepsy guideline 2018 with 2022 supplement; official index continues to list both | Public JDS and Neurology Society pages are available. Minds is a separate catalog and its text access remains rights-restricted. |
+| CN | Chinese Society of Dermatology AD guideline 2020 is the direct AD source found | Chinese Neurology Society sources include the 2025 initial antiseizure medication guideline for newly diagnosed epilepsy, 2025 adult convulsive status guideline, and 2026 neuromodulation guideline | Yiigle and MedNexus/Chinese Journal sources are rights-restricted in the adapter unless explicit permissions are configured. Preserve metadata candidates and access receipts; do not copy full text or mark extracted recommendations verified without authorized review. The 2026 general dermatitis/eczema guideline explicitly excludes AD and must not be used as an L20-specific recommendation source. |
+
+Checked public source catalogs and documents:
+
+- RU L20: https://cr.minzdrav.gov.ru/preview-cr/265_3 and https://base.garant.ru/410443713/
+- RU G40: https://cr.minzdrav.gov.ru/preview-cr/741_1 and https://base.garant.ru/405185073/
+- US L20: https://www.aad.org/member/clinical-quality/guidelines/atopic-dermatitis
+- US G40: https://aesnet.org/clinical-care/clinical-guidance/guidelines
+- JP L20: https://www.dermatol.or.jp/medical/guideline/4742/
+- JP G40: https://www.neurology-jp.org/guidelinem/tenkan_tuiho_2018_ver2022.html
+- CN L20: https://cmab.yiigle.com/uploads/guide_html/%E4%B8%AD%E5%9B%BD%E7%89%B9%E5%BA%94%E6%80%A7%E7%9A%AE%E7%82%8E%E8%AF%8A%E7%96%97%E6%8C%87%E5%8D%97%EF%BC%882020%E7%89%88%EF%BC%89.html
+- CN G40: https://cs.medjournals.cn/cn/toc/69199 and https://cs.medjournals.cn/cn/zhsjkzz/collections/6734
+
+For all rows above, the first documented recommendation-inclusion date is unknown in the checked material and must remain \`null\`. The publication/edition date must not be copied into that field.

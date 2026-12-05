@@ -51,6 +51,33 @@ def _is_research_context(condition):
                               "healthyparticipants", "здоровыедобровольцы"}
 
 
+
+
+def _title_supported_condition(group):
+    """A CT.gov condition is title-supported only when the condition phrase occurs there."""
+    condition = " ".join(str(group.get("condition") or "").casefold().split())
+    if not condition:
+        return False
+    pattern = re.compile(r"(?<!\w)" + re.escape(condition) + r"(?!\w)", re.I)
+    return any(pattern.search(" ".join(str(t.get("title") or t.get("official_title") or "").casefold().split()))
+               for t in group.get("trials", []))
+
+
+def _partition_indication_groups(groups):
+    """Use title evidence to separate contexts when it disambiguates the registry list.
+
+    If no condition appears in any study title, preserve all non-healthy
+    conditions as provisional candidates rather than silently dropping them.
+    """
+    nonhealthy = [g for g in groups if not _is_research_context(g.get("condition"))]
+    title_supported = [g for g in nonhealthy if _title_supported_condition(g)]
+    if not title_supported:
+        return nonhealthy, [g for g in groups if _is_research_context(g.get("condition"))]
+    candidates = title_supported
+    contexts = [g for g in groups if g not in candidates]
+    return candidates, contexts
+
+
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
@@ -98,9 +125,11 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
         publication_priority(cohort_bundle, publication_terms, g["condition"]),
         condition_priority(g), _priority(max(g["trials"], key=_priority)),
         g["condition"]), reverse=True)
-    research_contexts = [g for g in all_groups if _is_research_context(g["condition"])]
-    groups = [g for g in all_groups if not _is_research_context(g["condition"])]
-    chosen = [g for g in groups if (not indication or
+    groups, research_contexts = _partition_indication_groups(all_groups)
+    # With no explicit indication, only title-supported conditions are
+    # auto-dossier candidates. A user may still explicitly inspect a context.
+    candidate_pool = all_groups if indication else groups
+    chosen = [g for g in candidate_pool if (not indication or
               g["condition"].casefold() == indication.strip().casefold())
               and (not nct or any(t["nct"] == nct for t in g["trials"]))]
     chosen, deferred = select_distinct(chosen, max_indications)
@@ -115,7 +144,9 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                "synonym_contexts": [{"condition": g["condition"], "ncts": sorted({t["nct"] for t in g["trials"]})}
                                     for g in deferred if g.get("representative") == group["condition"]],
                "selection_status": "provisional_not_approved",
-               "selection_basis": "Exact drug/biological name; highest listed phase, completed status, update date, NCT tie-break. Role and population require review.",
+               "selection_basis": ("Exact drug/biological name; condition is supported by the study title; highest listed phase, completed status, update date and NCT tie-break. Role and population still require review."
+                    if group in groups else
+                    "Explicit user-selected registry condition; the condition list alone does not establish an indication. Role and population require review."),
                "alternative_ncts": sorted({t["nct"] for t in group["trials"] if t["nct"] != anchor["nct"]}),
                "discovery": None, "cointervention_candidates": [], "therapeutic_alternatives": None, "error": None}
         try:
@@ -241,7 +272,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             "review_gates": {"identity": "pending", "commercial": "pending"},
             "limitations": [
                 "Bounded paginated searches; absence of a record is not evidence of absence.",
-                "Registry conditions can be comorbidities or study contexts, not approved indications.",
+                "Only title-supported conditions are auto-dossier candidates; other registry conditions remain visible as research contexts unless explicitly selected by the user. Neither title nor condition-list presence proves approval.",
                 "No automatic approval of molecule, intervention role, comparator equivalence or cohort.",
                 "Russian registration and price searches use unverified name terms and bounded source coverage.",
                 "Patent/FTO, FDA/EMA and other regulatory sources, treatment guidelines and complete comparator mapping require additional adapters or review.",
