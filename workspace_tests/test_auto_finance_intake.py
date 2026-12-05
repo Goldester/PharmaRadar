@@ -281,12 +281,16 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         workbook = load_workbook(BytesIO(render(packet)), data_only=True)
         self.assertIn("Доказательства", workbook.sheetnames)
         evidence_rows = list(workbook["Доказательства"].values)
+        access_rows = [
+            row for row in evidence_rows[1:]
+            if "auto finance intake.scenarios.Базовый.Входные данные.Доля доступа к терапии" in str(row[0])
+        ]
+        self.assertEqual(len(access_rows), 1)
+        self.assertEqual(access_rows[0][1], 0.5)
+        self.assertEqual(access_rows[0][3], "Сценарное допущение")
         self.assertTrue(any(
-            "auto_finance_intake.scenarios.base.inputs.access_fraction" in str(row[0])
-            for row in evidence_rows[1:]
-        ))
-        self.assertTrue(any(
-            "auto_finance_intake.decision.action_fact" in str(row[0])
+            "auto finance intake.decision.action fact" in str(row[0])
+            and row[1] == intake["decision"]["action_fact"]["value"]
             for row in evidence_rows[1:]
         ))
         source_rows = list(workbook["Источники"].values)
