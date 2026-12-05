@@ -78,6 +78,7 @@ def timing(row, docs, rows):
         "publication_date": doc.get("publication_date"),
         "first_documented_inclusion_date": None,
         "first_documented_inclusion_precision": None,
+        "first_documented_inclusion_status": "missing",
         "first_documented_inclusion_source": None,
         "first_documented_inclusion_interval": None,
         "interval": None, "evidence_doc_ids": [doc["id"]],
@@ -100,6 +101,7 @@ def timing(row, docs, rows):
             "precision": precision, "explicit_evidence": exact,
             "first_documented_inclusion_date": value,
             "first_documented_inclusion_precision": precision,
+            "first_documented_inclusion_status": "verified",
             "first_documented_inclusion_source": exact,
         }
     history = row.get("history", {})
@@ -118,6 +120,7 @@ def timing(row, docs, rows):
             interval = {"after_edition": previous["edition"], "by_edition": doc["edition"]}
             return {
                 **base, "status": "interval", "precision": history["precision"],
+                "first_documented_inclusion_status": "benchmark",
                 "interval": interval, "first_documented_inclusion_interval": interval,
                 "evidence_doc_ids": [previous["id"], doc["id"]],
                 "comparison": history,
