@@ -43,6 +43,19 @@ test("therapy view presents population evidence separately from the four countri
           { country: "US", status: "found",
             guideline_gap_reason: "Клиническая проверка требуется",
             guideline_coverage: { indexed_reviewed: 0, regulatory_label_evidence: 1 },
+            source_status_counts: {
+              not_found_in_checked_search: 1,
+              needs_manual_review: 1,
+              source_unavailable: 1,
+              found_metadata_only: 1,
+            },
+            discovery: { sources: [
+              { source: "VA guideline search", status: "not_found_in_checked_search", checked: 4, matched: 0 },
+              { source: "DailyMed", status: "needs_manual_review", checked: 0, matched: 0,
+                reason: "Source receipt had no explicit status." },
+              { source: "Minds public search", status: "source_unavailable", reason: "rights_permission_required" },
+              { source: "AAN guideline metadata", status: "found_metadata_only", checked: 1, matched: 0 },
+            ] },
             guideline_evidence: [{ original: "Synthetic VA class", section: "Synthetic recommendation", locator: { pdf_page: 6 },
               statement: "Synthetic source statement", strength: "Strong for", review_status: "source_checked_needs_clinical_review" }],
             therapy_evidence: [{ original: "Synthetic FDA label" }],
@@ -70,6 +83,13 @@ test("therapy view presents population evidence separately from the four countri
   await expect(page.getByRole("heading", { name: /Сверено с источником/ })).toBeVisible()
   await expect(page.getByRole("heading", { name: /Показания из инструкций/ })).toBeVisible()
   await expect(page.getByText("Проверенные записи · 0")).toBeVisible()
+  await expect(page.getByText("В проверенном поиске совпадений нет · 1")).toBeVisible()
+  await expect(page.getByText("Требуется проверка · 1")).toBeVisible()
+  await expect(page.getByText("Источник недоступен · 1")).toBeVisible()
+  await expect(page.getByText("Найдены только метаданные · 1")).toBeVisible()
+  await page.getByText("Проверки источников · 4").click()
+  await expect(page.getByText("VA guideline search", { exact: true })).toBeVisible()
+  await expect(page.getByText("rights_permission_required")).toBeVisible()
   await expect(page.getByText("Инструкции · 1", { exact: true })).toBeVisible()
   await expect(page.getByText("Клиническая проверка требуется")).toBeVisible()
   await expect(page.getByText("Synthetic source statement")).toBeVisible()
@@ -222,6 +242,48 @@ test("therapy stays offline until consent and labels evidence separately", async
     await expect(page.getByText("Найденные документы").first()).toBeVisible()
   }
 })
+test("ambiguous therapy search lets the user choose a candidate ID", async ({ page }) => {
+  const submitted: Record<string, unknown>[] = []
+  const candidate = {
+    id: "c34-lung-cancer",
+    code: "C34",
+    name_ru: "Злокачественное новообразование бронхов и лёгкого",
+    name_en: "Malignant neoplasm of bronchus and lung",
+  }
+  const countries = ["RU", "US", "JP", "CN"].map((country) => ({
+    country, status: "needs_manual_review", documents: [], recommendations: [],
+  }))
+  await page.route("**/api/v1/jobs", async (route) => {
+    if (route.request().method() !== "POST") return route.continue()
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    submitted.push(body)
+    const result = body.selection
+      ? { resolution: { status: "resolved", selected: candidate, candidates: [candidate] }, countries }
+      : { resolution: { status: "ambiguous", selected: null, candidates: [
+          candidate,
+          { id: "c50-breast-cancer", code: "C50", name_ru: "Злокачественное новообразование молочной железы" },
+        ] }, countries: [] }
+    await route.fulfill({ json: {
+      id: "synthetic-therapy-" + submitted.length,
+      status: "done",
+      progress: "Готово",
+      result,
+      error: null,
+    } })
+  })
+
+  await page.goto("/#therapy?q=malignant%20neoplasm")
+  await page.getByRole("button", { name: "Открыть карту" }).click()
+  await expect(page.getByText("Есть несколько совпадений. Выбери заболевание.")).toBeVisible()
+  await expect(page.getByRole("button", { name: /C34 · Злокачественное новообразование бронхов/ })).toBeVisible()
+  await page.getByRole("button", { name: /C34 · Злокачественное новообразование бронхов/ }).click()
+  await expect(page.getByRole("heading", { name: /C34 · Злокачественное новообразование бронхов/ })).toBeVisible()
+  expect(submitted).toHaveLength(2)
+  expect(submitted[0]).toMatchObject({ kind: "therapy", query: "malignant neoplasm" })
+  expect(submitted[0].selection).toBeUndefined()
+  expect(submitted[1]).toMatchObject({ kind: "therapy", query: "malignant neoplasm", selection: "c34-lung-cancer" })
+})
+
 test("scenario envelopes are routed to the reviewed scenario engine", async ({ page }) => {
   await page.goto("/#commercial?tab=1")
   let submitted: Record<string, unknown> | undefined
