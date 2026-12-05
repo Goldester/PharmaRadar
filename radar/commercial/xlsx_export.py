@@ -120,7 +120,10 @@ def _scenario_revenue_rows(result):
     }
     for indication, nct, revenue_contract in new_contracts:
         scope = revenue_contract.get("scope") or {}
-        group_label = scope.get("population_id") or scope.get("indication") or "RU cohort"
+        group_label = " · ".join(str(part) for part in (
+            scope.get("population_id") or scope.get("indication") or "RU cohort",
+            scope.get("period"),
+        ) if part not in (None, ""))
         for scenario in revenue_contract.get("revenue_scenarios") or []:
             if not isinstance(scenario, dict):
                 continue
@@ -226,7 +229,7 @@ def _summary_rows(result, cases):
         rows.extend([
             (f"Когорта · scope revenue_contract · {indication}", scope),
             (f"Когорта · численность eligible · {indication}", eligible.get("value")),
-            (f"Оценка выручки досье · 52-week equivalent · не NPV · {indication}", annual.get("value")),
+            (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · не NPV · {indication}", annual.get("value")),
             (f"Подтверждённые входы и оценка revenue_contract · {indication}", actual),
             (f"Benchmark · зарегистрированный ceiling · {indication}",
              (revenue_contract.get("benchmarks") or {}).get("registered_ceiling")),
