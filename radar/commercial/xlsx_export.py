@@ -174,6 +174,8 @@ EVIDENCE_PATH_LABELS = {
     "no_confirmed_indication_in_checked_sources": "В проверенных источниках нет подтверждённого показания",
 }
 SCHEMA_LABELS = {
+    "pharmaradar.commercial.molecule_dossier.v1": "Досье молекулы",
+    "pharmaradar.commercial.indication_funnel.v1": "Воронка по показанию",
     "pharmaradar.commercial.route_comparison.v1": "Финансовое сравнение коммерческих маршрутов",
     "pharmaradar.commercial.scenarios.v1": "Финансовые сценарии",
     "pharmaradar.commercial.interface.v1": "Коммерческое досье",
