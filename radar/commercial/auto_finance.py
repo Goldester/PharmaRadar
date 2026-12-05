@@ -603,14 +603,35 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         "decision": {
             "action": action,
             "action_text": action_text,
+            "action_fact": {
+                "value": action_text, "unit": "next_action", "status": "decision",
+                "source": None, "source_date": generated,
+                "method": "Readiness rules over the source-scoped cohort, market and route inputs.",
+                "assumption": "Preliminary action only; no route is ranked before the approved route-comparison engine runs.",
+            },
             "first_route_to_study": None,
+            "first_route_to_study_fact": {
+                "value": None, "unit": "route", "status": "not_calculated",
+                "missing_reason": "No approved and comparable route cash-flow ledgers.",
+            },
             "route_priority_status": "not_comparable",
+            "priority_status": "not_comparable",
             "reconsider_if": [
                 "A current Russian eligible cohort is matched to the trial's age, stage, severity and treatment line.",
                 "Access and prescribing share use the same population denominators and period.",
                 "An exact regimen/pack and manufacturer-net price or justified scenario price range is reviewed.",
                 "COGS, transfer, advances, milestones, royalties, discount rates and event probabilities are entered per owner.",
             ],
+            "reconsider_if_fact": {
+                "value": "; ".join([
+                    "A current Russian eligible cohort is matched to the trial's age, stage, severity and treatment line.",
+                    "Access and prescribing share use the same population denominators and period.",
+                    "An exact regimen/pack and manufacturer-net price or justified scenario price range is reviewed.",
+                    "COGS, transfer, advances, milestones, royalties, discount rates and event probabilities are entered per owner.",
+                ]),
+                "unit": "decision_conditions", "status": "decision_conditions",
+                "method": "Explicit conditions that reopen the decision.",
+            },
             "note": "No route is recommended by this intake. The existing route-comparison engine assigns study priority only after both approvals and comparable route ledgers.",
         },
         "generated_from": {
