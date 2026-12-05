@@ -357,12 +357,177 @@ def personal(store, code, pages):
         )
 
 
+
+
+
+def _missing_evidence(unit, country, reason):
+    return {"value": None, "unit": unit, "status": "missing", "country": country,
+            "date": None, "source": None, "method": None, "reason": reason}
+
+
+def _guideline_mention_fact(field, row, page, documents=None):
+    """Keep guideline recommendation distinct from label and machine-extracted mention."""
+    documents = documents or {d.get("id"): d for d in page.get("documents", [])}
+    polarity = row.get("polarity")
+    guideline_fields = {"recommendations", "guideline_evidence", "guideline_candidates", "modality_evidence"}
+    if field not in guideline_fields or polarity not in {"positive", "negative"}:
+        reason = ("Product-label indication is not a clinical-guideline recommendation."
+                  if field == "therapy_evidence" else
+                  "No explicit positive/negative recommendation was extracted for this row.")
+        return _missing_evidence("guideline_mention", page.get("country"), reason)
+    doc = documents.get(row.get("doc_id"), {})
+    reviewed = row.get("review_status") in {"reviewed", "source_reviewed", "verified"}
+    return {
+        "value": "positive_recommendation" if polarity == "positive" else "negative_recommendation",
+        "unit": "guideline_mention", "status": "verified" if reviewed else "benchmark",
+        "country": page.get("country"), "date": doc.get("edition") or (row.get("timing") or {}).get("edition"),
+        "source": {"url": row.get("source_url") or doc.get("url"), "document_id": row.get("doc_id"),
+                   "section": row.get("section"), "receipt": row.get("receipt")},
+        "method": "Explicit polarity from a guideline evidence row; source and review state are preserved.",
+        "reason": None if reviewed else "Source-backed candidate/extraction; clinical review is still required.",
+        "review_status": row.get("review_status"),
+    }
+
+
+def _registration_fact(store, country, name, page, *, grls_lookup=None):
+    """Country-specific registration evidence; absence is never promoted to not-registered."""
+    if country == "RU":
+        try:
+            lookup = grls_lookup or links.grls_adapter(store)
+            result = lookup(name)
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            return _missing_evidence("registration_status", country,
+                                     "GRLS snapshot could not be checked: " + str(exc)[:140])
+        source = {"url": result.get("source_url"), "receipt": result.get("receipt"),
+                  "sha256": result.get("sha256"), "as_of": result.get("as_of")}
+        if result.get("status") != "snapshot_parsed":
+            return {**_missing_evidence("registration_status", country,
+                    "No valid current GRLS snapshot is available; registration remains unknown."),
+                    "source": source, "method": "Exact INN lookup in the imported GRLS snapshot."}
+        active = result.get("products") or []
+        matched = result.get("status_products") or []
+        if active:
+            return {"value": "registered_active", "unit": "registration_status",
+                    "status": "verified", "country": country, "date": result.get("as_of"),
+                    "source": source,
+                    "method": "Exact INN match to active registration rows in the checked GRLS snapshot.",
+                    "records": [{"registration": x.get("registration"), "product": x.get("product"),
+                                 "registered": x.get("registered"), "status": x.get("status"),
+                                 "holder": x.get("holder")} for x in active]}
+        if matched:
+            return {"value": "not_currently_active_in_checked_snapshot", "unit": "registration_status",
+                    "status": "verified", "country": country, "date": result.get("as_of"),
+                    "source": source,
+                    "method": "Exact INN match to non-active/historical rows in the checked GRLS snapshot.",
+                    "records": [{"registration": x.get("registration"), "product": x.get("product"),
+                                 "registered": x.get("registered"), "status": x.get("status"),
+                                 "cancellation": x.get("cancellation")} for x in matched]}
+        return {**_missing_evidence("registration_status", country,
+                "No exact INN match in the checked GRLS snapshot; this is not proof of no registration."),
+                "date": result.get("as_of"), "source": source,
+                "method": "Exact INN lookup in a validated GRLS snapshot."}
+
+    if country == "US":
+        documents = {d.get("id"): d for d in page.get("documents", [])}
+        for item in page.get("therapy_evidence", []):
+            names = (item.get("generic_names") or []) + (item.get("active_substances") or [])
+            if not any(links.key(x) == links.key(name) for x in names if isinstance(x, str)):
+                continue
+            doc = documents.get(item.get("doc_id"), {})
+            applications = doc.get("applications") or []
+            if applications:
+                return {"value": "FDA_application_number_listed", "unit": "regulatory_application",
+                        "status": "benchmark", "country": country,
+                        "date": doc.get("edition") or (item.get("timing") or {}).get("edition"),
+                        "source": {"url": doc.get("url") or item.get("source_url"),
+                                   "document_id": item.get("doc_id"), "applications": applications},
+                        "method": "FDA SPL label lists an NDA/BLA/ANDA application number.",
+                        "reason": "An SPL application number is not an independent current Drugs@FDA approval-status check."}
+        return _missing_evidence("registration_status", country,
+                                 "No exact FDA application/approval evidence was attached to this therapy row.")
+
+    if country in {"JP", "CN"}:
+        source_id = "pmda" if country == "JP" else "cde"
+        try:
+            records = list(links.records(store, source_id, "registration"))
+        except (OSError, ValueError, KeyError, TypeError):
+            records = []
+        matched = []
+        for record in records:
+            details = record.get("details") or {}
+            names = []
+            for field in ("inn", "generic_name", "active_ingredient", "ingredient", "international_name"):
+                value = details.get(field)
+                names.extend(value if isinstance(value, list) else [value] if isinstance(value, str) else [])
+            if any(links.key(x) == links.key(name) for x in names):
+                matched.append(record)
+        if matched:
+            active = [r for r in matched if str((r.get("details") or {}).get("registration_status") or
+                                                 (r.get("details") or {}).get("status") or "").casefold()
+                      in {"active", "approved", "registered", "valid"}]
+            selected = active or matched
+            first = selected[0]
+            details = first.get("details") or {}
+            return {"value": "registered_active" if active else "registration_record_present",
+                    "unit": "registration_status", "status": "verified" if active else "benchmark",
+                    "country": country, "date": details.get("source_date") or first.get("since"),
+                    "source": {"url": first.get("url"), "receipt": first.get("receipt"),
+                               "source": source_id},
+                    "method": "Exact ingredient match in the locally connected official product-register records.",
+                    "records": [dict(id=x.get("id"), title=x.get("title"),
+                                     status=(x.get("details") or {}).get("registration_status") or
+                                            (x.get("details") or {}).get("status")) for x in selected]}
+        return _missing_evidence("registration_status", country,
+                                 "No exact ingredient match in connected PMDA/CDE registration records; absence is not proof of no registration.")
+
+    return _missing_evidence("registration_status", country,
+                             "No country-specific product-registration adapter is connected for this country.")
+
+
+def _market_availability_fact(country, name, price_records=()):
+    """Price ceilings/procurement are market signals, not proof of current supply."""
+    signals = []
+    if country == "RU":
+        for record in price_records:
+            details = record.get("details") or {}
+            if links.key(str(details.get("inn") or "")) != links.key(name):
+                continue
+            signals.append({
+                "value": details.get("ceiling_rub_ex_vat"), "unit": "RUB_per_pack_ex_vat",
+                "status": "benchmark", "country": country,
+                "date": details.get("effective_raw") or details.get("source_date") or record.get("since"),
+                "source": {"url": record.get("url"), "receipt": record.get("receipt")},
+                "method": "Exact INN match in an imported registered-price record; ceiling is not net price, sales or stock.",
+            })
+    availability = _missing_evidence(
+        "commercial_availability", country,
+        "No direct dated sales, stock or distribution evidence. Guideline mention, registration and a price ceiling do not establish current market availability.",
+    )
+    return availability, signals
+
+
 def attach(page, store):
     folder = store.active()
+    country = page.get("country")
+    documents = {d.get("id"): d for d in page.get("documents", [])}
+    grls_lookup = links.grls_adapter(store) if country == "RU" else None
+    try:
+        price_records = list(links.records(store, "prices", "price")) if country == "RU" else []
+    except (OSError, ValueError, KeyError, TypeError):
+        price_records = []
     for field in FIELDS:
         for r in page.get(field, []):
             names = r.get("inns") or r.get("regimen_mentions") or r.get("active_substances") or []
-            r["catalog_links"] = [links.links_for(folder, name) for name in names if isinstance(name, str)]
+            names = list(dict.fromkeys(x for x in names if isinstance(x, str) and x.strip()))
+            r["catalog_links"] = [links.links_for(folder, name) for name in names]
+            r["guideline_mention"] = _guideline_mention_fact(field, r, page, documents)
+            r["registration_evidence"] = [
+                _registration_fact(store, country, name, page, grls_lookup=grls_lookup)
+                for name in names
+            ]
+            availability = [_market_availability_fact(country, name, price_records) for name in names]
+            r["market_availability"] = [item[0] for item in availability]
+            r["market_signals"] = [signal for item in availability for signal in item[1]]
     page["documents"] = list({d["id"]: d for d in page["documents"]}.values())
     checks = page.get("discovery", {}).get("sources", [])
     good = sum(len(page.get(k, [])) for k in FIELDS[:4])
