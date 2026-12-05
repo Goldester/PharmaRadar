@@ -9,7 +9,7 @@ from openpyxl import load_workbook
 
 from pharmaradar.api import create_app
 from pharmaradar.jobs import Job
-from radar.commercial.xlsx_export import render
+from radar.commercial.xlsx_export import COUNT_FORMAT, MONEY_FORMAT, render
 
 
 def preliminary_with_revenue_contract():
@@ -208,7 +208,7 @@ class CommercialExportTest(unittest.TestCase):
         self.assertTrue(any(isinstance(row[1], str) and row[1] == "https://example.org/cohort" for row in sources))
         evidence = list(workbook["Доказательства"].values)
         cohort_evidence = next(row for row in evidence
-                               if isinstance(row[0], str) and row[0].endswith("actual_estimate.eligible_patients"))
+                               if isinstance(row[0], str) and row[0].endswith("Фактическая оценка.Целевая когорта"))
         self.assertEqual(cohort_evidence[3], "Оценка")
         self.assertEqual(cohort_evidence[5], "RU")
         self.assertEqual(cohort_evidence[6], "год")
@@ -367,7 +367,7 @@ class CommercialExportTest(unittest.TestCase):
         evidence = list(workbook["Доказательства"].values)
         candidate_evidence = next(row for row in evidence
                                   if isinstance(row[0], str)
-                                  and row[0].endswith("benchmarks.protocol_unverified_cohort"))
+                                  and row[0].endswith("Справочные ориентиры.Непроверенный кандидат когорты"))
         self.assertEqual(candidate_evidence[11], "Candidate is not eligible until protocol criteria are matched.")
         missing_row = next(row for row in funnel
                            if isinstance(row[0], str) and row[0].endswith("Оценка выручки.Первое недостающее звено"))
@@ -415,6 +415,27 @@ class CommercialExportTest(unittest.TestCase):
         self.assertEqual(matrix["E6"].value, 0)
         self.assertEqual(matrix["E4"].data_type, "n")
         self.assertEqual(matrix["F4"].data_type, "n")
+        self.assertIn("руб.", matrix["C1"].value)
+        self.assertEqual(matrix["E4"].number_format, MONEY_FORMAT)
+
+    def test_xlsx_summary_is_human_readable_and_numeric_units_are_formatted(self):
+        workbook = load_workbook(BytesIO(render(preliminary_with_revenue_contract())), data_only=True)
+        summary = list(workbook["Итог"].values)
+        summary_text = " ".join(str(value) for row in summary for value in row if value is not None)
+        self.assertNotIn("pharmaradar.", summary_text)
+        self.assertNotIn("manufacturer_net_rub_per_pack", summary_text)
+        self.assertNotIn('{"value"', summary_text)
+        self.assertIn("Чистая цена производителя за упаковку", summary_text)
+        self.assertIn("пациентов (Россия)", summary_text)
+        self.assertIn("Ориентир · не подтверждённый факт", summary_text)
+        self.assertTrue(any(
+            row[0].startswith("Когорта · численность целевой группы") and "пациентов (Россия)" in row[0]
+            for row in summary
+        ))
+        funnel = workbook["Воронка"]
+        self.assertEqual(funnel["C2"].value, "пациентов (Россия)")
+        self.assertEqual(funnel["D2"].value, "Оценка")
+        self.assertEqual(funnel["B2"].number_format, COUNT_FORMAT)
 
     def test_formula_text_is_exported_as_text(self):
         molecule = "=HYPERLINK(" + chr(34) + "https://evil" + chr(34) + ")"
