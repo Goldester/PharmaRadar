@@ -625,5 +625,16 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertIsNone(result["benchmarks"]["protocol_unverified_cohort"])
 
 
+
+
+    def test_anchored_cohort_without_protocol_assessment_is_not_promoted(self):
+        co = _cohort()
+        co.pop("protocol_applicability")
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["status"], "benchmark")
+
+
 if __name__ == "__main__":
     unittest.main()
