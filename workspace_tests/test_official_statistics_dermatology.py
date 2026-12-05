@@ -30,6 +30,9 @@ class DermatologyStatisticsWorkspaceTest(unittest.TestCase):
                          {"Взрослое население 18 лет и старше", "Дети 0–17 лет", "Дети 0–14 лет", "Подростки 15–17 лет"})
         self.assertIsNone(result["eligible_patients"]["value"])
         self.assertIsNone(result["annual_new_starts"]["value"])
+        self.assertTrue(any("age, subtype, severity, treatment line, contraindications" in x
+                            for x in result["criteria"]))
+        self.assertIn("Adult moderate/severe AD suitable for dupilumab", result["first_missing"])
         self.assertFalse(result["usable_in_financial_model"])
         self.assertGreaterEqual(result["source_coverage"]["official_statistics_index"]["built_in_facts"], 16)
 
