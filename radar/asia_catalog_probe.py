@@ -36,14 +36,27 @@ def fetch(url,hosts):
 
 
 class Links(HTMLParser):
-    def __init__(self): super().__init__(); self.href=None; self.parts=[]; self.links=[]
+    def __init__(self): super().__init__(); self.href=None; self.parts=[]; self.links=[]; self.text=[]
     def handle_starttag(self,tag,attrs):
         if tag=='a': self.href=dict(attrs).get('href'); self.parts=[]
     def handle_data(self,data):
+        self.text.append(data)
         if self.href: self.parts.append(data)
     def handle_endtag(self,tag):
         if tag=='a' and self.href:
             self.links.append((' '.join(self.parts).strip(),self.href)); self.href=None
+
+
+NO_RESULT_MARKERS = (
+    "no results", "0 results", "no matching results",
+    "検索結果がありません", "検索結果はありません", "該当する情報はありません", "該当する結果はありません",
+    "未找到", "没有找到", "暂无结果", "无相关结果", "没有相关结果", "未检索到",
+)
+
+
+def _explicit_no_results(text):
+    normalized = " ".join(str(text or "").casefold().split())
+    return any(marker.casefold() in normalized for marker in NO_RESULT_MARKERS)
 
 
 def now(): return datetime.now(timezone.utc).isoformat()
@@ -105,8 +118,15 @@ def discover_asia(selected,country,*,loader=fetch,catalogue_permissions=()):
                     links=[(str(x.get('title','')),str(x.get('url',''))) for x in data if isinstance(x,dict)]
                 elif 'html' in ctype:
                     p=Links(); p.feed(raw.decode('utf-8',errors='replace')); links=p.links
+                    if not links and not _explicit_no_results(" ".join(p.text)):
+                        r.update(status='needs_manual_review',
+                                 reason='Search page exposed neither result links nor an explicit no-results marker',
+                                 checked_links=0)
+                        continue
                 else: raise ValueError('Unsupported catalogue response')
-            except (ValueError,TypeError): r.update(reason='Catalogue response not parsed'); continue
+            except (ValueError,TypeError):
+                r.update(status='needs_manual_review',reason='Catalogue response not parsed')
+                continue
             found=0
             for title,href in links[:1000]:
                 title=unescape(title); dest=urljoin(final,href)
@@ -119,9 +139,23 @@ def discover_asia(selected,country,*,loader=fetch,catalogue_permissions=()):
                                  status='needs_manual_review',edition=None,publication_date=None,organization=None,
                                  access='catalogue_metadata',full_text_status='not_checked',catalogue_source=name,
                                  retrieved_at=r.get('retrieved_at',r['checked_at']),coverage='partial'))
-            r.update(status='found' if found else 'needs_manual_review',matched=found,checked_links=min(len(links),1000))
+            r.update(status='found' if found else 'not_found_in_checked_search',
+                     matched=found,checked_links=min(len(links),1000))
     cat=[r for r in receipts if r['source']!='Wikidata translation candidates']
-    status='source_unavailable' if cat and all(r['status']=='source_unavailable' for r in cat) else 'needs_manual_review'
+    states={r.get('status') for r in cat}
+    completed=bool(states & {'found','not_found_in_checked_search'})
+    unavailable='source_unavailable' in states
+    manual='needs_manual_review' in states
+    if docs or manual:
+        status='needs_manual_review'
+    elif completed and unavailable:
+        status='partial'
+    elif completed:
+        status='not_found_in_checked_search'
+    elif unavailable:
+        status='source_unavailable'
+    else:
+        status='needs_manual_review'
     return dict(country=country,status=status,coverage='partial' if docs else 'none',documents=docs,recommendations=[],
                 guideline_evidence=[],guideline_candidates=[],therapy_evidence=[],edition_history=[],source_receipts=receipts,
                 discovery=dict(status=status,sources=receipts),gap_reason='Catalogue metadata only; issuer, edition, cohort and recommendation text require verification.')

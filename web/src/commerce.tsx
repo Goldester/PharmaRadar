@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { PreliminaryCard } from "./preliminary-card"
 import { ReviewForms } from "./review-forms"
+import { FinanceInputs } from "./finance-inputs"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, request, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -457,7 +458,7 @@ function Draft({
           </div>
         </div>
       )}
-      {!choice && <PreliminaryCard id={id} index={row ? index : 0} />}
+      <PreliminaryCard id={id} index={row ? index : 0} />
       <Evidence label="Полное досье и источники" value={r} />
     </>
   )
@@ -648,11 +649,19 @@ function FinanceCase({ r }: { r: Obj }) {
             <h3>{owner === "izvarino" ? "Изварино Фарма" : owner === "manufacturing_partner" ? "Контрактный производитель" : owner}</h3>
             <Facts entries={{
               "Статус": str(object(val).status),
-              "Ожидаемый NPV": formatted(m.expected_npv),
+              "NPV": formatted(m.expected_npv),
+              "Основа NPV": m.npv_basis === "probability_weighted_event_paths"
+                ? "Ожидаемый NPV по заданным вероятностям событий"
+                : m.npv_basis === "deterministic_cash_flows" ? "Детерминированные денежные потоки"
+                  : "Вероятностная модель неполна",
               "Валюта": currency,
               "Поступления (PV)": formatted(m.expected_inflows_pv),
-              "Результат P10 / P50 / P90": [m.npv_p10, m.npv_p50, m.npv_p90].map(formatted).join(" / "),
-              "Число сценариев": formatted(m.scenario_count),
+              "Расходы (PV)": formatted(m.expected_outflows_pv),
+              ...(m.probabilistic_model_specified === true ? {
+                "P(NPV > 0)": formatted(m.probability_positive_npv),
+                "P10 / P50 / P90": [m.npv_p10, m.npv_p50, m.npv_p90].map(formatted).join(" / "),
+                "Число вероятностных сценариев": formatted(m.scenario_count),
+              } : {}),
             }} />
             <Evidence label="Показатели и допущения" value={val} />
           </div>
@@ -724,6 +733,7 @@ function FinanceReport({ r }: { r: Obj }) {
       licensing: "Лицензирование",
       localization: "Локализация",
       rights_acquisition: "Покупка прав",
+      no_project: "Отказ / no-project",
     }
     const scenarioNames = ["pessimistic", "base", "optimistic"]
     const scenarioLabels: Record<string, string> = {
@@ -743,6 +753,12 @@ function FinanceReport({ r }: { r: Obj }) {
         scenario, object(value).feasibility,
       ]))]
     }))
+    const decision = object(r.decision)
+    const firstRoute = str(decision.first_route_to_study, "")
+    const breakEven = object(decision.break_even)
+    const scenarioPriority = object(decision.scenario_priority)
+    const sensitivityDrivers = object(decision.sensitivity_drivers)
+    const routeBlockers = object(decision.route_blockers)
     return (
       <section>
         <h2>NPV финансовых маршрутов · {currency}</h2>
@@ -780,6 +796,51 @@ function FinanceReport({ r }: { r: Obj }) {
           </tbody>
         </table></div>
         <p className="caption mt-2">Отказ показывается как отдельная база, только если явно подтверждено отсутствие дополнительных обязательств. Нулевая база не предполагается автоматически.</p>
+        <section className="line mt-4">
+          <h3>Какой маршрут изучать первым</h3>
+          {firstRoute ? (
+            <p><strong>{routeNames[firstRoute] || firstRoute}</strong> · {money(decision.first_route_expected_npv, currency)}. {str(decision.first_route_reason)}</p>
+          ) : (
+            <p>{str(decision.first_route_reason, "Недостаточно сопоставимых полных маршрутов для приоритета.")}</p>
+          )}
+          <p className="caption">Приоритет строится по NPV Изварино в базовом сценарии. Это порядок дальнейшей проверки, а не автоматический выбор инвестиции. Денежные потоки производителя остаются отдельными.</p>
+          <div className="scrollTable">
+            <table>
+              <thead><tr><th>Сценарий</th><th>Первый маршрут</th></tr></thead>
+              <tbody>{scenarioNames.map((name) => {
+                const route = str(scenarioPriority[name], "")
+                return <tr key={name}><td>{scenarioLabels[name]}</td><td>{routeNames[route] || "Не определён"}</td></tr>
+              })}</tbody>
+            </table>
+          </div>
+          <h3 className="mt-4">Цена и когорта безубыточности</h3>
+          <p className="caption">Порог рассчитан по дисконтированным денежным потокам Изварино. Если COGS, роялти или постоянные затраты не внесены в ledger, порог является нижней оценкой, а не полной маржой.</p>
+          <div className="scrollTable">
+            <table>
+              <thead><tr><th>Маршрут</th><th>Статус</th><th>Цена нетто для NPV = 0</th><th>Когорта для NPV = 0</th><th>Блокер / действие</th></tr></thead>
+              <tbody>{Object.entries(breakEven).map(([route, raw]) => {
+                const item = object(raw)
+                const cohort = array(item.break_even_population_inputs).map((rawPopulation) => {
+                  const population = object(rawPopulation)
+                  return str(population.field) + ": " + formatted(population.break_even_value) + " " + str(population.unit)
+                }).join("; ")
+                const blockers = array(item.blockers).map((value) => String(value)).join("; ")
+                const price = item.break_even_net_price_per_unit == null
+                  ? "н/д"
+                  : money(item.break_even_net_price_per_unit, currency) + " / " + str(item.price_unit)
+                return <tr key={route}>
+                  <td>{routeNames[route] || route}</td>
+                  <td>{str(item.status)}</td>
+                  <td className="num">{price}</td>
+                  <td>{cohort || "н/д"}</td>
+                  <td>{blockers || str(item.next_action)}</td>
+                </tr>
+              })}</tbody>
+            </table>
+          </div>
+          <Evidence label="Параметры, меняющиеся между сценариями" value={sensitivityDrivers} />
+          <Evidence label="Блокеры и действия по маршрутам" value={routeBlockers} />
+        </section>
         {Object.entries(routes).some(([_, raw]) => Object.values(object(object(raw).scenarios)).some((scenario) => {
           const feasibility = object(object(scenario).feasibility)
           return array(feasibility.missing_evidence).length > 0 || array(feasibility.blocking_evidence).length > 0
@@ -846,6 +907,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     demo = useJob("finance-demo")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [financeDirty, setFinanceDirty] = useState(false)
+  const [submittedFinance, setSubmittedFinance] = useState<string>()
   const [hashes, setHashes] = useState<Obj>()
   const [demoProfile, setDemoProfile] = useState(false)
   useEffect(() => {
@@ -859,6 +922,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   }, [])
   const edit = (s: string) => {
     setText(s)
+    setFinanceDirty(false)
     setHashes(undefined)
     setError("")
   }
@@ -888,6 +952,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     })
   const calculate = (hash: boolean) =>
     run(async () => {
+      if (financeDirty) throw new Error("Примени или отмени финансовые предпосылки.")
       const request = readPayload(text)
       if (hash) {
         if (request.operation) {
@@ -904,7 +969,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         setHashes(await response.json())
         return
       }
-        finance.submit("Расчёт · " + request.label, {
+        setSubmittedFinance(text)
+      finance.submit("Расчёт · " + request.label, {
         kind: "finance",
         query: "",
         operation: request.operation,
@@ -927,6 +993,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         labels={["Предварительное досье", "Проверка и расчёт"]}
         active={tab}
         select={(tab) => {
+          if (financeDirty && !confirm("Отменить неприменённые финансовые правки?")) return
+          setFinanceDirty(false)
           update({ tab })
           setError("")
         }}
@@ -1062,7 +1130,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 aria-label="Открыть пакет для проверки"
                 className="sr-only"
                 accept=".json"
-                disabled={busy}
+                disabled={busy || financeDirty || finance.busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   e.target.value = ""
@@ -1074,12 +1142,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               />
             </label>
             {review.job?.status === "done" && (
-              <button disabled={busy} className="btn" onClick={() => open(review.job!.id)}>
+              <button disabled={busy || financeDirty || finance.busy} className="btn" onClick={() => open(review.job!.id)}>
                 Открыть последний пакет
               </button>
             )}
             {text && (
-              <button className="btn" onClick={download}>
+              <button className="btn" disabled={financeDirty} onClick={download}>
                 <Download size={16} />
                 Сохранить JSON
               </button>
@@ -1091,10 +1159,11 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             placeholder="JSON пакета для проверки"
             spellCheck={false}
             value={text}
-            disabled={busy}
+            disabled={busy || financeDirty || finance.busy}
             onChange={(e) => edit(e.target.value)}
           />
-          <ReviewForms text={text} disabled={busy || finance.busy} submit={(gate, record) => void run(async () => {
+          <FinanceInputs text={text} disabled={busy || finance.busy} onDirty={setFinanceDirty} apply={packet => edit(JSON.stringify(packet, null, 2))} />
+          <ReviewForms text={text} disabled={busy || finance.busy || financeDirty} submit={(gate, record) => void run(async () => {
             const packet = JSON.parse(text)
             const result = await request<Obj>("review-approval", "POST", { packet, gate, record })
             edit(JSON.stringify(result, null, 2))
@@ -1104,12 +1173,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             автоматически.
           </p>
           <div className="actions my-4">
-            <button className="btn" disabled={busy || !text} onClick={() => calculate(true)}>
+            <button className="btn" disabled={busy || !text || financeDirty} onClick={() => calculate(true)}>
               Вычислить SHA-256
             </button>
             <button
               className="btn primary"
-              disabled={busy || !text || finance.busy}
+              disabled={busy || !text || finance.busy || financeDirty}
               onClick={() => calculate(false)}
             >
               Проверить и рассчитать
@@ -1127,7 +1196,9 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 </div>
               </div>
             ))}
-          <Progress state={finance}>{(r, id) => <><FinanceReport r={r} /><div className="actions my-3"><XlsxDownload id={id}/></div></>}</Progress>
+          {finance.job?.status === "done" && (financeDirty || submittedFinance !== text) ? (
+            <p className="notice warn" role="status">Предыдущий расчёт относится к прежним предпосылкам. Примени правки, получи подтверждение и рассчитай заново.</p>
+          ) : <Progress state={finance}>{(r, id) => <><FinanceReport r={r} /><div className="actions my-3"><XlsxDownload id={id}/></div></>}</Progress>}
         </>
       )}
     </section>
