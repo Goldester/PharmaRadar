@@ -70,6 +70,11 @@ newer dossier or finance UI:
 - Web components `preliminary-card.tsx`, `commercial-batch.tsx` and
   `review-forms.tsx`; the latter submits review decisions to the server.
 
+The held-out live-source check also runs `C34`, `osimertinib`,
+`канакинумаб`, `мацитентан` and `ралинепаг` in a fresh profile. These are
+source-path checks, not expected positive coverage; unavailable sources,
+missing cohorts and missing prices must remain explicitly unavailable.
+
 The data-free exporter explicitly includes the three new `pharmaradar`
 modules, the registry hint adapter, and the HTTP test helper. The associated
 workspace tests cover projection/XLSX, API routes, Top-N isolation, review

@@ -174,7 +174,7 @@ def one_attempt(fetch, emit, label):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--guidelines-only", action="store_true", help="Run N18/G40 once each, without network retries.")
-    parser.add_argument("--held-out", action="store_true", help="After offline acceptance, check arbitrary C34 and osimertinib live sources once each in a fresh profile.")
+    parser.add_argument("--held-out", action="store_true", help="After offline acceptance, check held-out ICD and Russian/English INNs once each in a fresh profile.")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pharmaradar-sources-") as profile:
         assert all(not (Path(profile) / (name + ".json")).exists()
@@ -186,6 +186,15 @@ def main():
                         client, kind="therapy", query="C34", live=True, icd_consent=True, timeout=240)))
                     report("осимертиниб · held-out (not demo)", commerce_summary(run(
                         client, kind="commercial", query="osimertinib", live=True, timeout=240)))
+                    # Exercise ordinary Russian INN entry across unrelated therapy
+                    # areas. These are source-path checks, not expected positive coverage:
+                    # missing registry, cohort or price evidence must stay missing.
+                    for query in ("канакинумаб", "мацитентан", "ралинепаг"):
+                        summary = commerce_summary(run(
+                            client, kind="commercial", query=query, live=True, timeout=90))
+                        if summary["job"] != "done" or summary["error"]:
+                            raise RuntimeError(f"Held-out commercial query failed: {query}")
+                        report(query + " · held-out (not demo)", summary)
                 return
             if args.guidelines_only:
                 with patch("pharmaradar.network.retry", one_attempt):
