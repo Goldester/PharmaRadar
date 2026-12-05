@@ -1,4 +1,4 @@
-"""Small factual observations transcribed from two visually checked national rows.
+"""Small factual observations transcribed from visually checked national rows.
 
 No bulk statistical table, original PDF, or historical private index distributed.
 """
@@ -14,6 +14,10 @@ GROUPS = (
     ("N17-N19", ["N17", "N18", "N19"], ["хроническая болезнь почек", "chronic kidney disease", "ХБП", "CKD", "почечная недостаточность", "renal failure"],
      "Почечная недостаточность", "2.66", 136, "15.2",
      [(2022, 148608, 101.3), (2023, 182976, 124.9)]),
+    ("E11", ["E11"], ["сахарный диабет II типа", "сахарный диабет 2 типа",
+     "type 2 diabetes", "type 2 diabetes mellitus", "diabetes mellitus type 2", "T2DM", "СД2"],
+     "Сахарный диабет II типа", "2.14", 32, "5.2.4",
+     [(2022, 4897749, 3338.3), (2023, 5168374, 3529.2)]),
 )
 
 
@@ -36,7 +40,7 @@ def records():
                         classification_url=FORM, classification_locator="Форма 12, редакция 27.10.2023, строка "+form_row,
                         rights_status="limited_factual_observations_only_no_bulk_reuse_asserted"),
                     locator=dict(table=table, page=page, row="Российская Федерация", column=column, year=year),
-                    limitations="Группа МКБ, не отдельная нозология. Не уникальная клинически пригодная когорта, не точечная распространенность, не первичная заболеваемость и не объем лечения.",
+                    limitations="Группа МКБ, не отдельная нозология. Не уникальная клинически пригодная когорта, не точечная распространенность, не первичная заболеваемость и не объем лечения. Отчет за 2023 год рассчитан на численность населения на 01.01.2023 и не включает ДНР, ЛНР, Запорожскую и Херсонскую области.",
                     eligible_population=None, usable_in_financial_model=False, usable_as_eligible_population=False,
                     extrapolation_allowed=False,
                 ))
