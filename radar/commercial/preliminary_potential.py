@@ -513,7 +513,8 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     missing = _first_missing(actual_fields)
     if protocol_applicability and protocol_applicability.get("status") != "verified":
         protocol_reason = protocol_applicability.get("reason") or "Trial eligibility criteria are not fully matched to the source-defined target cohort."
-        eligible["reason"] = protocol_reason
+        eligible = evidence_fact(unit="patients_RU", country=country, date=period,
+                                 reason=protocol_reason)
         missing = {
             "field": "protocol_applicability", "stage": "trial_eligibility",
             "status": "missing", "country": country, "date": period,

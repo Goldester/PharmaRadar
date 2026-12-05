@@ -143,3 +143,29 @@ def test_missing_anchor_nct_in_reference_scope_is_not_reused():
     assert result["actual_estimate"]["packs_per_treated_patient_year"]["status"] == "missing"
     assert result["benchmarks"]["registered_ceiling"]["value"] is None
     assert all(x["manufacturer_revenue"]["value"] is None for x in result["revenue_scenarios"])
+
+
+def test_protocol_applicability_is_first_missing_link_and_blocks_candidate_count():
+    candidate = {
+        "value": 800, "low": 800, "high": 800, "unit": "patients",
+        "status": "estimate", "source": [{"url": "https://example.org/cohort"}],
+        "method": "Synthetic candidate count.",
+    }
+    co = cohort()
+    co["eligible_estimate"] = candidate
+    co["protocol_applicability"] = {
+        "status": "partial", "matched_criteria": ["age", "subtype"],
+        "missing_criteria": ["severity", "treatment_line", "contraindications"],
+        "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
+        "method": "Conservative protocol criteria comparison.",
+        "reason": "Protocol criteria are only partially mapped.",
+    }
+    co["protocol_unverified_candidate"] = {
+        "value": 800, "unit": "patients", "status": "benchmark",
+        "source": candidate["source"], "method": candidate["method"],
+    }
+    result = build_revenue_contract(co, funnel(), [anchor()])
+    assert result["actual_estimate"]["eligible_patients"]["value"] is None
+    assert result["first_missing_link"]["field"] == "protocol_applicability"
+    assert result["benchmarks"]["protocol_unverified_cohort"]["value"] == 800
+    assert all(x["manufacturer_revenue"]["value"] is None for x in result["revenue_scenarios"])

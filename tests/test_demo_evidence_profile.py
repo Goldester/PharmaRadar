@@ -40,12 +40,29 @@ def test_synthetic_chain_and_market_inputs_run_only_in_demo_profile(tmp_path):
     home = tmp_path / "pharmaradar-demo"
     import_demo_profile(home, live_home=tmp_path / "pharmaradar-live")
     visible = _load_cache_bundle(home / "cache", allow_demo_records=True)
-    row = {"indication": "atopic dermatitis", "anchor_nct": "NCT01859988", "discovery": {}}
+    row = {
+        "indication": "atopic dermatitis", "anchor_nct": "NCT01859988",
+        "discovery": {"cohort": {
+            "age_min": "18 Years", "age_max": None, "sex": "ALL",
+            "conditions": ["Atopic dermatitis"],
+            "eligibility": "Inclusion Criteria: adults with moderate-to-severe atopic dermatitis and inadequate response to topical treatment. Exclusion Criteria: protocol-defined contraindications.",
+            "cohort_criteria": {
+                "age": "Adults aged 18 years and older",
+                "subtype": "Atopic dermatitis",
+                "severity": "Moderate-to-severe disease",
+                "treatment_line": "Inadequate response to topical therapy",
+                "contraindications": "No relevant contraindication to the illustrative regimen",
+            },
+            "source": {"url": "https://clinicaltrials.gov/study/NCT01859988", "id": "NCT01859988"},
+        }},
+    }
     scope, protocol, definition, direct, chains, audit = normalize(
         row, ["dupilumab"], {"records": visible["records"]}, as_of=date(2026, 12, 5)
     )
     estimate, decisions = select_estimate(scope, direct, chains)
     assert estimate["value"] == 800
+    assert scope["protocol_applicability"]["status"] == "verified"
+    assert protocol["status"] == "protocol_criteria_verified"
     cohort = {"scope": scope, "criteria": definition["criteria"], "eligible_estimate": estimate}
     market = scoped_market_funnel(cohort, {"records": visible["records"]})
     assert market["status"] == "conditional_estimate"
@@ -71,3 +88,23 @@ def test_cohort_evidence_is_not_reused_for_another_indication_or_molecule(tmp_pa
         assert definition is None
         assert direct == []
         assert chains == []
+
+
+def test_protocol_criteria_gaps_remain_partial(tmp_path):
+    home = tmp_path / "pharmaradar-demo"
+    import_demo_profile(home, live_home=tmp_path / "pharmaradar-live")
+    visible = _load_cache_bundle(home / "cache", allow_demo_records=True)
+    row = {
+        "indication": "atopic dermatitis", "anchor_nct": "NCT01859988",
+        "discovery": {"cohort": {
+            "age_min": "18 Years", "conditions": ["Atopic dermatitis"],
+            "eligibility": "Adults with atopic dermatitis. Exclusion Criteria: protocol exclusions.",
+            "source": {"url": "https://clinicaltrials.gov/study/NCT01859988"},
+        }},
+    }
+    scope, protocol, definition, direct, chains, audit = normalize(
+        row, ["dupilumab"], {"records": visible["records"]}, as_of=date(2026, 12, 5)
+    )
+    assert definition is not None
+    assert scope["protocol_applicability"]["status"] == "partial"
+    assert "severity" in scope["protocol_applicability"]["missing_criteria"]
