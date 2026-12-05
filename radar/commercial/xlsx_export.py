@@ -97,10 +97,12 @@ def _dossier_rows(result):
 
 
 def _contracts(result):
-    return [
-        (row.get("indication"), row.get("anchor_nct"), row.get("commercial_contract") or {})
-        for row in _dossier_rows(result)
-    ]
+    out = []
+    for row in _dossier_rows(result):
+        contract = row.get("commercial_contract") or {}
+        out.append((row.get("indication"), row.get("anchor_nct"),
+                    contract if isinstance(contract, dict) else {}))
+    return out
 
 
 def _revenue_contracts(result):
@@ -123,6 +125,8 @@ def _revenue_contracts(result):
         revenue_contract = next((value for value in candidates if isinstance(value, dict)), None)
         if revenue_contract is not None:
             scope = revenue_contract.get("scope") or {}
+            if not isinstance(scope, dict):
+                scope = {}
             yield (dossier.get("indication") or scope.get("indication"),
                    dossier.get("anchor_nct") or scope.get("anchor_nct"),
                    revenue_contract)
@@ -137,6 +141,8 @@ def _scenario_revenue_rows(result):
     }
     for indication, nct, revenue_contract in new_contracts:
         scope = revenue_contract.get("scope") or {}
+        if not isinstance(scope, dict):
+            scope = {}
         group_label = " · ".join(str(part) for part in (
             scope.get("population_id") or scope.get("indication") or "RU cohort",
             scope.get("period"),
@@ -178,17 +184,33 @@ def _route_matrix_rows(result):
     if result.get("schema") != ROUTE_SCHEMA:
         return []
     routes = result.get("routes") or {}
+    if not isinstance(routes, dict):
+        routes = {}
     rows = []
     for route in ("development", "licensing", "localization", "rights_acquisition"):
         item = routes.get(route) or {}
+        if not isinstance(item, dict):
+            item = {}
+        scenarios = item.get("scenarios") or {}
+        if not isinstance(scenarios, dict):
+            scenarios = {}
         values = []
         for scenario in SCENARIO_NAMES:
-            perspectives = ((item.get("scenarios") or {}).get(scenario) or {}).get("perspectives") or {}
+            scenario_result = scenarios.get(scenario) or {}
+            if not isinstance(scenario_result, dict):
+                scenario_result = {}
+            perspectives = scenario_result.get("perspectives") or {}
+            if not isinstance(perspectives, dict):
+                perspectives = {}
             for owner in OWNERS:
                 metric = perspectives.get(owner) or {}
+                if not isinstance(metric, dict):
+                    metric = {}
                 values.append(metric.get("expected_npv") if metric.get("status") == "complete" else None)
         rows.append((ROUTE_NAMES[route], item.get("status"), *values))
     refusal = result.get("refusal") or {}
+    if not isinstance(refusal, dict):
+        refusal = {}
     baseline = refusal.get("expected_npv") if refusal.get("status") == "scenario_assumption" else None
     rows.append(("Отказ от проекта · no-project baseline", refusal.get("status"),
                  *[baseline if owner == "izvarino" else None
@@ -208,12 +230,25 @@ def _summary_rows(result, cases):
     new_revenue_indications = {indication for indication, _nct, _contract in new_revenue_contracts}
     for indication, nct, contract in _contracts(result):
         funnel = contract.get("funnel") or {}
+        if not isinstance(funnel, dict):
+            funnel = {}
         scoped = funnel.get("scoped_market") or {}
+        if not isinstance(scoped, dict):
+            scoped = {}
         scoped_inputs = scoped.get("inputs") or {}
-        actual_inputs = (funnel.get("actual") or {}).get("inputs") or {}
+        if not isinstance(scoped_inputs, dict):
+            scoped_inputs = {}
+        actual = funnel.get("actual") or {}
+        if not isinstance(actual, dict):
+            actual = {}
+        actual_inputs = actual.get("inputs") or {}
+        if not isinstance(actual_inputs, dict):
+            actual_inputs = {}
         eligible = scoped_inputs.get("eligible") or actual_inputs.get("eligible_patients") or {}
+        if not isinstance(eligible, dict):
+            eligible = {}
         if indication not in new_revenue_indications:
-                rows.extend([
+            rows.extend([
                 (f"Когорта · определение · {indication}", {
                     "scope": scoped.get("scope") or contract.get("scope"),
                     "eligible_evidence": eligible,
@@ -221,10 +256,13 @@ def _summary_rows(result, cases):
                 }),
                 (f"Когорта · численность eligible · {indication}", eligible.get("value")),
             ])
+        conclusion = contract.get("commercial_conclusion") or {}
+        if not isinstance(conclusion, dict):
+            conclusion = {}
         rows.extend([
             (f"Показание · {indication} · NCT", nct),
-            (f"Коммерческий вывод · {indication}", (contract.get("commercial_conclusion") or {}).get("action")),
-            (f"Статус вывода · {indication}", (contract.get("commercial_conclusion") or {}).get("status")),
+            (f"Коммерческий вывод · {indication}", conclusion.get("action")),
+            (f"Статус вывода · {indication}", conclusion.get("status")),
             (f"Первый блокер · {indication}", contract.get("first_blocked_stage")),
             (f"Следующее действие · {indication}", contract.get("next_action")),
             (f"Пересмотреть при · {indication}", contract.get("reconsider_if")),
@@ -240,16 +278,27 @@ def _summary_rows(result, cases):
         ])
     for indication, nct, revenue_contract in new_revenue_contracts:
         scope = revenue_contract.get("scope") or {}
+        if not isinstance(scope, dict):
+            scope = {}
         actual = revenue_contract.get("actual_estimate") or {}
+        if not isinstance(actual, dict):
+            actual = {}
         eligible = actual.get("eligible_patients") or {}
+        if not isinstance(eligible, dict):
+            eligible = {}
         annual = actual.get("annual_manufacturer_revenue") or {}
+        if not isinstance(annual, dict):
+            annual = {}
+        benchmarks = revenue_contract.get("benchmarks") or {}
+        if not isinstance(benchmarks, dict):
+            benchmarks = {}
         rows.extend([
             (f"Когорта · scope revenue_contract · {indication}", scope),
             (f"Когорта · численность eligible · {indication}", eligible.get("value")),
             (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · не NPV · {indication}", annual.get("value")),
             (f"Подтверждённые входы и оценка revenue_contract · {indication}", actual),
             (f"Benchmark · зарегистрированный ceiling · {indication}",
-             (revenue_contract.get("benchmarks") or {}).get("registered_ceiling")),
+             benchmarks.get("registered_ceiling")),
             (f"Revenue contract используется в NPV? · {indication}", revenue_contract.get("usable_in_financial_model")),
             (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
         ])
@@ -314,6 +363,8 @@ def _funnel_rows(result):
     for indication, nct, revenue_contract in _revenue_contracts(result):
         for section in ("actual_estimate", "benchmarks"):
             values = revenue_contract.get(section) or {}
+            if not isinstance(values, dict):
+                continue
             for field, fact in values.items():
                 if not isinstance(fact, dict):
                     continue
