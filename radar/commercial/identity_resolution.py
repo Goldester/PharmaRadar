@@ -269,9 +269,13 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             status = "crosswalk_candidate_source_unavailable"
             terms = [mapping["international_inn"]]
         else:
-            status, terms = "crosswalk_conflict", (
-                transliteration_variants(query)[:7] if CYRILLIC.search(query) else []
-            )
+            status = "crosswalk_conflict"
+            if CYRILLIC.search(query):
+                search_queries = transliteration_variants(query)
+                search_query = search_queries[0] if search_queries else query
+                terms = search_queries[:7]
+            else:
+                terms = []
             errors.append({"source": "ChEMBL", "query": mapping["chembl_id"],
                            "error": "ChEMBL ID did not confirm the crosswalk's international INN"})
         if not russian:
