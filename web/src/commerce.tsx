@@ -174,7 +174,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
     <section className="line mt-3">
       <h3>Выручка коммерческого досье · не NPV</h3>
       <p className="caption my-2">
-        Подтверждённые входы и derived-оценки, зарегистрированный ценовой benchmark и сценарии показаны раздельно.
+        Подтверждённые входы и расчётные оценки, зарегистрированный ценовой benchmark и сценарии показаны раздельно.
         52-week equivalent не является прогнозом запуска или денежным потоком финансового маршрута.
       </p>
       <p className="caption">Статус: {str(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
