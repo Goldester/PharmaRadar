@@ -180,7 +180,7 @@ def _validate_candidate(candidate, payload, *, allow_demo=False):
         ):
             raise ValueError(f"candidate.registry_match.{field} must contain retained exact-match values")
     _validate_snapshot_reference(registry_match.get("source"), "candidate.registry_match.source",
-                                 allow_demo=payload.get("demo_profile") is True)
+                                 allow_demo=allow_demo)
 
     identity_review = candidate.get("identity_review")
     if not isinstance(identity_review, dict) or identity_review.get("status") != "approved":
