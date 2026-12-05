@@ -296,6 +296,131 @@ def _validate_cashflow_coverage(coverage, model):
             )
 
 
+
+def _partial_cashflow(model, integration, coverage, forecast):
+    model = model if isinstance(model, dict) else {}
+    integration = integration if isinstance(integration, dict) else {}
+    coverage = coverage if isinstance(coverage, dict) else {}
+    flows = model.get("cash_flows") if isinstance(model.get("cash_flows"), list) else []
+    routes = model.get("routes") if isinstance(model.get("routes"), dict) else {}
+    global_missing = []
+    for field in ("currency", "base_year", "horizon_years", "money_basis", "discount_rate_basis"):
+        if model.get(field) is None:
+            global_missing.append("cashflow_model." + field)
+    for field in ("currency", "treatment_unit", "price_basis", "launch_event_id"):
+        if integration.get(field) is None:
+            global_missing.append("integration." + field)
+    if not isinstance(model.get("tax_treatment"), dict):
+        global_missing.append("cashflow_model.tax_treatment")
+    else:
+        for owner in ("izvarino", "manufacturing_partner"):
+            if model["tax_treatment"].get(owner) is None:
+                global_missing.append("cashflow_model.tax_treatment." + owner)
+    if not isinstance(model.get("discount_rate"), dict):
+        global_missing.append("cashflow_model.discount_rate")
+    if not flows:
+        global_missing.append("cashflow_model.cash_flows")
+    for event in model.get("events") or []:
+        if isinstance(event, dict) and (event.get("conditional_probability") or {}).get("status") == "missing":
+            global_missing.append("cashflow_model.events." + str(event.get("id")) + ".conditional_probability")
+    metrics = {
+        "expected_npv": None, "expected_inflows_pv": None, "expected_outflows_pv": None,
+        "irr": None, "irr_note": None, "simple_payback_year": None,
+        "discounted_payback_year": None, "peak_funding_expected": None,
+        "probability_positive_npv": None, "npv_p10": None, "npv_p50": None,
+        "npv_p90": None, "peak_funding_p90": None, "scenario_count": None,
+    }
+    perspectives = {}
+    all_missing = list(global_missing)
+    for owner in ("izvarino", "manufacturing_partner"):
+        owned = [row for row in flows if isinstance(row, dict) and row.get("owner") == owner]
+        partner_not_modelled = owner == "manufacturing_partner" and routes.get(owner) is None and not owned
+        missing = list(global_missing)
+        if owner == "izvarino" and routes.get(owner) is None:
+            missing.append("cashflow_model.routes.izvarino")
+        rate = (model.get("discount_rate") or {}).get(owner)
+        if not isinstance(rate, dict) or rate.get("status") == "missing" or rate.get("value") is None:
+            missing.append("cashflow_model.discount_rate." + owner)
+        if not partner_not_modelled and not owned:
+            missing.append("cashflow_model.cash_flows." + owner)
+        for row in owned:
+            amount = row.get("amount")
+            if not isinstance(amount, dict) or amount.get("status") == "missing" or amount.get("value") is None:
+                missing.append("cashflow_model.cash_flows." + str(row.get("id")) + ".amount")
+        record = coverage.get(owner)
+        if not isinstance(record, dict) or not all(record.get(key) for key in ("status", "reviewer", "rationale", "reviewed_at")):
+            missing.append("cashflow_coverage." + owner)
+        missing = sorted(set(missing))
+        if not partner_not_modelled:
+            all_missing.extend(missing)
+        perspectives[owner] = {
+            "status": "not_modelled" if partner_not_modelled else "incomplete",
+            "route": routes.get(owner),
+            "missing_inputs": missing,
+            "metrics": {} if partner_not_modelled else deepcopy(metrics),
+            "expected_cash_flow_by_year": [],
+        }
+    return {
+        "status": "incomplete",
+        "perspectives": perspectives,
+        "missing_inputs": sorted(set(all_missing)),
+    }
+
+
+def _finance_inputs_ready(forecast, integration, model, coverage):
+    metadata = forecast.get("metadata") or {}
+    if metadata.get("base_year") is None or metadata.get("horizon_years") is None or not forecast.get("annual_schedule"):
+        return False
+    if not isinstance(integration, dict) or not all(integration.get(key) for key in (
+        "currency", "treatment_unit", "price_basis", "launch_event_id"
+    )):
+        return False
+    if integration.get("price_basis") == "per_sku_pack" and not isinstance(model, dict):
+        return False
+    if not isinstance(model, dict) or not all(model.get(key) is not None for key in (
+        "currency", "base_year", "horizon_years", "money_basis", "discount_rate_basis"
+    )):
+        return False
+    if not isinstance(model.get("tax_treatment"), dict) or not isinstance(model.get("discount_rate"), dict):
+        return False
+    if not isinstance(model.get("routes"), dict) or not isinstance(model.get("events"), list):
+        return False
+    if not isinstance(model.get("cash_flows"), list) or not model["cash_flows"]:
+        return False
+    if not isinstance(coverage, dict) or any(
+        not isinstance(coverage.get(owner), dict) or
+        not all(coverage[owner].get(key) for key in ("status", "reviewer", "rationale", "reviewed_at"))
+        for owner in ("izvarino", "manufacturing_partner")
+    ):
+        return False
+    return True
+
+
+def _partial_dossier(payload, candidate, reviewed, forecast, integration, model, coverage):
+    cashflow = _partial_cashflow(model, integration, coverage, forecast)
+    missing = ["patient_forecast." + key for key in forecast.get("missing_inputs") or []]
+    missing.extend(cashflow.get("missing_inputs") or [])
+    return {
+        "schema_version": 1,
+        "status": "incomplete",
+        **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
+           if payload.get("demo_profile") is True else {}),
+        "candidate": candidate,
+        "reviewed_forecast_inputs": reviewed,
+        "patient_forecast": forecast,
+        "integration": deepcopy(integration) if isinstance(integration, dict) else {},
+        "cashflow_coverage": deepcopy(coverage) if isinstance(coverage, dict) else {},
+        "cashflow_model": deepcopy(model) if isinstance(model, dict) else {},
+        "cashflow": cashflow,
+        "missing_inputs": sorted(set(missing)),
+        "warnings": [
+            "The identity and commercial approval gates passed, but the financial model is incomplete.",
+            "Missing inputs remain null. No NPV, IRR or payback value is inferred from an empty field.",
+            "Supply the forecast period, integration basis, both owner ledgers, discount rates and coverage attestations; then recalculate both SHA-256 approvals.",
+        ],
+    }
+
+
 def build_dossier(payload, *, allow_demo=False):
     """Run the deterministic, evidence-gated pipeline for one approved candidate."""
     if isinstance(payload, dict) and payload.get("demo_profile") is True and not allow_demo:
@@ -318,9 +443,8 @@ def build_dossier(payload, *, allow_demo=False):
         for entry in entries:
             if not isinstance(entry, dict):
                 raise ValueError(f"patient_forecast.inputs.{field}: expected an evidence object")
-            if entry.get("status") == "missing" and (entry.get("value") is not None or
-                    not isinstance(entry.get("missing_reason"), str) or not entry["missing_reason"].strip()):
-                raise ValueError(f"patient_forecast.inputs.{field}: missing values require null and missing_reason")
+            if entry.get("status") == "missing" and entry.get("value") is not None:
+                raise ValueError(f"patient_forecast.inputs.{field}: missing values require null")
 
     reviewed = _reviewed_evidence(candidate["reviewed_inputs"]["inputs"])
     duplicates = sorted(set(reviewed) & set(supplied))
@@ -330,25 +454,12 @@ def build_dossier(payload, *, allow_demo=False):
             + ", ".join(duplicates)
         )
     forecast_inputs = {**reviewed, **supplied}
-    for field in ("base_year", "horizon_years"):
-        item = forecast_inputs.get(field)
-        if not isinstance(item, dict) or item.get("status") == "missing" or item.get("value") is None:
-            raise ValueError(
-                f"patient_forecast.inputs.{field} must be explicitly supplied; "
-                "base_year is the first full treatment calendar year"
-            )
-
     forecast = calculate_forecast(candidate["reviewed_inputs"]["kind"], forecast_inputs)
-    if not forecast.get("annual_schedule"):
-        raise ValueError("Patient forecast produced no annual schedule; check base_year and horizon_years")
-
     integration = payload.get("integration")
-    if not isinstance(integration, dict):
-        raise ValueError("integration must explicitly define currency, treatment_unit, price_basis and launch_event_id")
     cashflow_model = payload.get("cashflow_model")
-    if not isinstance(cashflow_model, dict):
-        raise ValueError("cashflow_model must be supplied explicitly")
     coverage = payload.get("cashflow_coverage")
+    if not _finance_inputs_ready(forecast, integration, cashflow_model, coverage):
+        return _partial_dossier(payload, candidate, reviewed, forecast, integration, cashflow_model, coverage)
     sku = None
     if integration.get("price_basis") == "per_sku_pack":
         from .sku_finance import annual_rows, attach
