@@ -445,8 +445,12 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
     from .official_statistics import matching as matching_statistics
     indication_code_resolution = row.get("indication_code_resolution") or {}
     indication_codes = []
-    for code in row.get("indication_codes") or indication_code_resolution.get("codes") or []:
-        if isinstance(code, str) and code.upper() not in indication_codes:
+    raw_indication_codes = row.get("indication_codes") or indication_code_resolution.get("codes") or []
+    if isinstance(raw_indication_codes, str):
+        raw_indication_codes = [raw_indication_codes]
+    for code in raw_indication_codes:
+        if (isinstance(code, str) and re.fullmatch(r"[A-Z][0-9]{2}(?:\.[A-Z0-9]{1,4})?", code.upper())
+                and code.upper() not in indication_codes):
             indication_codes.append(code.upper())
     official_rows = bundle.get("official_statistics_records", [])
     official_by_id = {}
