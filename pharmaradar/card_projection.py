@@ -157,7 +157,10 @@ def project(dossier, ranking_context=None):
                 range_rows(group+' · входы / диапазон',key,fact,path+'/inputs/'+key,scope)
             for key,fact in obj(case.get('independent_coefficients')).items(): add(group+' · коэффициенты',key,fact,path+'/independent_coefficients/'+key,scope)
         p=obj(row.get('preliminary_potential')); f=obj(p.get('indication_funnel')); scope=obj(f.get('scope'))
-        valid=(f.get('schema')==SCHEMA and f.get('usable_in_financial_model') is False and scope.get('indication')==indication and scope.get('anchor_nct')==nct)
+        valid=(f.get('schema')==SCHEMA and f.get('usable_in_financial_model') is False
+               and concept(scope.get('indication')) == concept(indication)
+               and bool(scope.get('anchor_nct')) and bool(nct)
+               and str(scope.get('anchor_nct')).strip().upper() == str(nct).strip().upper())
         fp=root+'/preliminary_potential/indication_funnel'
         chain('Фактическая / предварительная воронка',f.get('actual') if valid else {},fp+'/actual',scope if valid else {})
         if valid:
@@ -255,6 +258,39 @@ def project(dossier, ranking_context=None):
                         add('Расчёт когорты · источники',field,fact,path,step)
                         if step.get('low')!=step.get('high'):
                             range_rows('Расчёт когорты · источники',field,{**fact,'low':step.get('low'),'high':step.get('high')},path,step)
+            protocol_candidate = obj(cohort.get('protocol_unverified_candidate'))
+            if protocol_candidate:
+                candidate_reason = (protocol_candidate.get('reason')
+                                    or 'Протокольная применимость не подтверждена; кандидат не является eligible.')
+                add('Экспертный разбор когорты',
+                    'Непроверенный кандидат когорты — benchmark, не eligible',
+                    {'value': protocol_candidate.get('value'), 'unit': protocol_candidate.get('unit'),
+                     'status': 'benchmark', 'reason': candidate_reason},
+                    cp+'/protocol_unverified_candidate',
+                    {'scope': cohort.get('scope'),
+                     'protocol_applicability': cohort.get('protocol_applicability'),
+                     'candidate': protocol_candidate})
+                protocol_steps = arr(protocol_candidate.get('steps'))
+                # cohort_estimate stores the unverified chain in `source`
+                # (via field(..., source=steps)); accept that current contract.
+                if not protocol_steps and isinstance(protocol_candidate.get('source'), list):
+                    protocol_steps = arr(protocol_candidate.get('source'))
+                for j, step in enumerate(protocol_steps):
+                    step = obj(step)
+                    unit = step.get('unit')
+                    value = step.get('value')
+                    if unit == 'fraction' and value is None and step.get('low') == step.get('high'):
+                        value = step.get('low')
+                    field = ('Исходный знаменатель (benchmark)' if j == 0
+                             else 'Условная клиническая доля (benchmark) '+str(j))
+                    fact = {'value': value, 'unit': unit, 'status': 'benchmark',
+                            'reason': 'Протокольная применимость не подтверждена; не использовать как eligible или финансовый вход.'}
+                    path = cp+'/protocol_unverified_candidate/steps/'+str(j)
+                    add('Расчёт когорты · источники', field, fact, path, step)
+                    if step.get('low') != step.get('high'):
+                        range_rows('Расчёт когорты · источники', field,
+                                   {**fact, 'low': step.get('low'), 'high': step.get('high')},
+                                   path, step)
             scoped_scope=obj(scoped.get('scope'))
             cohort_scope=obj(cohort.get('scope'))
             sp=fp+'/scoped_market_funnel'

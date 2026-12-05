@@ -101,7 +101,7 @@ def therapy_summary(result):
                         recommendations=len(p["recommendations"]),
                         label_evidence=len(p.get("therapy_evidence", [])),
                         guideline_evidence=len(p.get("guideline_evidence", [])),
-                        guidelines=guideline_details(p),
+                        guidelines=guideline_details(p), gap_reason=p.get("gap_reason"),
                         sources=source_states(p.get("discovery", {}).get("sources", [])))
                    for p in result.get("countries", [])],
         cohort_documents=len(literature.get("documents", [])),
@@ -109,6 +109,7 @@ def therapy_summary(result):
                               for r in literature.get("documents", [])[:12]],
         literature_coverage=literature.get("coverage_summary"),
         cohorts={r["kind"]: r["status"] for r in literature.get("searches", [])},
+        cohort_search_details=[compact(r, ("kind", "status", "reason", "error", "query", "source", "hit_count", "articles_scanned")) for r in literature.get("searches", [])],
         reference_ids=[r["id"] for r in context.get("reference_observations", [])],
         statistics=[compact(r, ("id", "metric", "value", "unit", "territory", "period", "year",
                                 "status", "source", "locator", "match_scope", "reason",
@@ -155,11 +156,93 @@ def commerce_summary(result):
         result=result.get("status"), identity=(result.get("identity_resolution") or {}).get("status"),
         registration=registration_summary, access=access_summary,
         access_counts=(access.get("source") or {}).get("counts"),
-        literature=result.get("global_literature", {}).get("status"),
+        literature=(result.get("global_literature") or {}).get("status"),
+        literature_reason=(result.get("global_literature") or {}).get("error") or (result.get("global_literature") or {}).get("reason"),
+        literature_source=compact((result.get("global_literature") or {}).get("source") or {}, ("url", "source", "retrieved_at", "sha256", "status", "reason")),
+        literature_hit_count=(result.get("global_literature") or {}).get("hit_count"),
+        literature_articles_scanned=(result.get("global_literature") or {}).get("articles_scanned"),
+        literature_candidates=len((result.get("global_literature") or {}).get("evidence_candidates") or []),
+        literature_publications=len((result.get("global_literature") or {}).get("publications") or []),
         indications=indications,
         net_price_status=result.get("net_price_status") or "not_verified_in_source_bundle",
         finance_ready=bundle.get("finance_ready", False),
     )
+
+
+def validate_therapy_summary(label, summary):
+    if summary.get("job") != "done" or summary.get("error"):
+        raise RuntimeError(f"{label}: therapy job did not finish cleanly: {summary.get('error') or summary.get('job')}")
+    if summary.get("resolution") != "resolved" or summary.get("selected") != "C34":
+        raise RuntimeError(f"{label}: ICD resolution/selection is missing")
+    countries = {row.get("country"): row for row in summary.get("countries", [])}
+    expected = {"RU", "US", "JP", "CN"}
+    if set(countries) != expected:
+        raise RuntimeError(f"{label}: country coverage statuses missing: {sorted(countries)}")
+    for country, row in countries.items():
+        if not row.get("status"):
+            raise RuntimeError(f"{label}: {country} has no therapy status")
+        sources = row.get("sources") or []
+        if any(not source.get("status") for source in sources):
+            raise RuntimeError(f"{label}: {country} has a source row without status")
+        guidance = row.get("guidelines") or {}
+        evidence = (row.get("documents") or sources or guidance.get("pdf_checks")
+                   or row.get("guideline_evidence") or row.get("label_evidence"))
+        if not evidence:
+            raise RuntimeError(f"{label}: {country} has no source rows or checked-document evidence")
+    expected_groups = {"epidemiology", "clinical_subgroups", "treatment_access"}
+    cohorts = summary.get("cohorts") or {}
+    if not expected_groups.issubset(cohorts) or any(not cohorts.get(group) for group in expected_groups):
+        raise RuntimeError(f"{label}: cohort discovery did not report all evidence groups")
+    if not summary.get("classifiers") or any(not item.get("status") for item in summary["classifiers"]):
+        raise RuntimeError(f"{label}: ICD classifier sources have no status")
+
+
+def validate_commercial_summary(label, summary):
+    if summary.get("job") != "done" or summary.get("error"):
+        raise RuntimeError(f"{label}: commercial job did not finish cleanly: {summary.get('error') or summary.get('job')}")
+    if not summary.get("result") or not summary.get("identity"):
+        raise RuntimeError(f"{label}: dossier or identity status is missing")
+    if summary.get("result") == "preliminary_not_approved":
+        for name in ("registration", "access"):
+            section = summary.get(name) or {}
+            status = section.get("status")
+            if not status:
+                raise RuntimeError(f"{label}: {name} has no status")
+            if status in {"source_unavailable", "needs_manual_review"} and not section.get("reason"):
+                raise RuntimeError(f"{label}: {name} is unavailable without a reason")
+            if status == "found" and not section.get("records"):
+                raise RuntimeError(f"{label}: {name} says found but has no source records")
+        literature = summary.get("literature")
+        if not literature:
+            raise RuntimeError(f"{label}: global literature has no status")
+        if literature == "error" and not summary.get("literature_reason"):
+            raise RuntimeError(f"{label}: global literature error has no reason")
+        if literature == "ok" and not (summary.get("literature_source") or summary.get("literature_hit_count") is not None):
+            raise RuntimeError(f"{label}: global literature success has no source receipt or hit count")
+    eligible_with_source = False
+    priced_with_source = False
+    for row in summary.get("indications", []):
+        if row.get("error"):
+            continue
+        cohort = row.get("cohort") or {}
+        status = cohort.get("status")
+        if not status:
+            raise RuntimeError(f"{label}: {row.get('indication')} has no cohort status")
+        if status in {"missing_eligible_denominator", "needs_manual_review", "source_unavailable"} and not cohort.get("first_missing"):
+            raise RuntimeError(f"{label}: {row.get('indication')} has no reason for its cohort gap")
+        eligible = cohort.get("eligible_patients") or {}
+        if eligible.get("value") is not None:
+            if eligible.get("status") not in {"verified", "estimate"} or not eligible.get("source"):
+                raise RuntimeError(f"{label}: eligible-patient count is not source-backed")
+            eligible_with_source = True
+        for anchor in row.get("price_anchors") or []:
+            value = anchor.get("value", anchor.get("price"))
+            if value is not None and anchor.get("status") in {"verified", "estimate", "found"}:
+                if not anchor.get("source"):
+                    raise RuntimeError(f"{label}: price anchor has no source")
+                priced_with_source = True
+    if summary.get("finance_ready") and not (eligible_with_source and priced_with_source):
+        raise RuntimeError(f"{label}: finance-ready flag lacks source-backed cohort and price inputs")
 
 
 def report(label, result):
@@ -182,18 +265,21 @@ def main():
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
             if args.held_out:
                 with patch("pharmaradar.network.retry", one_attempt):
-                    report("C34 · held-out (not demo)", therapy_summary(run(
-                        client, kind="therapy", query="C34", live=True, icd_consent=True, timeout=240)))
-                    report("осимертиниб · held-out (not demo)", commerce_summary(run(
-                        client, kind="commercial", query="osimertinib", live=True, timeout=240)))
+                    therapy = therapy_summary(run(
+                        client, kind="therapy", query="C34", live=True, icd_consent=True, timeout=240))
+                    validate_therapy_summary("C34 · held-out", therapy)
+                    report("C34 · held-out (not demo)", therapy)
+                    osimertinib = commerce_summary(run(
+                        client, kind="commercial", query="osimertinib", live=True, timeout=240))
+                    validate_commercial_summary("osimertinib · held-out", osimertinib)
+                    report("осимертиниб · held-out (not demo)", osimertinib)
                     # Exercise ordinary Russian INN entry across unrelated therapy
                     # areas. These are source-path checks, not expected positive coverage:
                     # missing registry, cohort or price evidence must stay missing.
                     for query in ("канакинумаб", "мацитентан", "ралинепаг"):
                         summary = commerce_summary(run(
                             client, kind="commercial", query=query, live=True, timeout=90))
-                        if summary["job"] != "done" or summary["error"]:
-                            raise RuntimeError(f"Held-out commercial query failed: {query}")
+                        validate_commercial_summary(query + " · held-out", summary)
                         report(query + " · held-out (not demo)", summary)
                 return
             if args.guidelines_only:
