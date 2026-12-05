@@ -13,6 +13,8 @@ SCOPE = {
     "indication": "pulmonary arterial hypertension",
     "nct": "NCT03626688",
     "territory": "RU",
+    "population_definition": "adult WHO group 1 PAH, functional class II-III",
+    "presentation_id": "ralinepag-er-50-250-400-mcg",
     "protocol_applicability": {"status": "verified", "missing_criteria": [], "mismatches": []},
 }
 
@@ -46,6 +48,8 @@ class ScenarioRangeTests(unittest.TestCase):
         fact = _fact(
             None, "patients_RU", low=1200, high=1800, status="estimate",
             assumption="Verified protocol-matched Russian estimate interval.",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "population_definition": "adult WHO group 1 PAH, functional class II-III"},
         )
         original = dict(fact)
         result = build_scenario_ranges(
@@ -64,6 +68,8 @@ class ScenarioRangeTests(unittest.TestCase):
         fact = _fact(
             0.62, "fraction_of_eligible", status="verified",
             assumption="Observed access transition for the exact target population.",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "population_definition": "adult WHO group 1 PAH, functional class II-III"},
         )
         result = build_scenario_ranges(SCOPE, {"access_fraction": fact})
         item = result["input_ranges"]["access_fraction"]
@@ -75,6 +81,8 @@ class ScenarioRangeTests(unittest.TestCase):
         direct = _fact(
             0.41, "fraction_of_eligible", status="verified",
             assumption="Exact target RU access observation.",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "population_definition": "adult WHO group 1 PAH, functional class II-III"},
         )
         analogue = _fact(
             0.69, "fraction_of_eligible", status="reference_only",
@@ -179,7 +187,49 @@ class ScenarioRangeTests(unittest.TestCase):
         )
         self.assertEqual(result["input_ranges"]["access_fraction"]["status"], "missing")
 
-    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
+
+    def test_cohort_direct_requires_matching_population_but_not_trial_nct(self):
+        fact = _fact(
+            1500, "patients_RU", status="verified",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "population_definition": "adult WHO group 1 PAH, functional class II-III"},
+        )
+        result = build_scenario_ranges(SCOPE, {"eligible_patients": fact})
+        self.assertEqual(result["input_ranges"]["eligible_patients"]["provenance_tier"], "direct")
+        self.assertEqual(result["input_ranges"]["eligible_patients"]["base"], 1500)
+
+    def test_trial_specific_duration_requires_exact_nct(self):
+        duration = _fact(
+            12, "months_per_patient_course", status="verified",
+            metric="treatment_duration", evidence_basis="trial",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "molecule": "ralinepag", "nct": "NCT00000000"},
+        )
+        result = build_scenario_ranges(SCOPE, {"duration_months": duration})
+        self.assertEqual(result["input_ranges"]["duration_months"]["status"], "missing")
+
+    def test_trial_specific_pack_coefficient_requires_exact_nct_and_presentation(self):
+        coefficient = _fact(
+            12, "pack_equivalents_per_patient_52_weeks", status="verified",
+            metric="trial_regimen", evidence_basis="trial",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "molecule": "ralinepag", "nct": "NCT00000000",
+                   "presentation_id": "ralinepag-er-50-250-400-mcg"},
+        )
+        result = build_scenario_ranges(SCOPE, {"packs_per_treated_patient_year": coefficient})
+        self.assertEqual(result["input_ranges"]["packs_per_treated_patient_year"]["status"], "missing")
+
+    def test_direct_net_price_requires_exact_molecule_and_presentation(self):
+        price = _fact(
+            125000, "RUB_per_pack_manufacturer_net", status="verified",
+            price_basis="manufacturer_net",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "molecule": "ralinepag", "presentation_id": "ralinepag-er-50-250-400-mcg"},
+        )
+        result = build_scenario_ranges(SCOPE, {"manufacturer_net_rub_per_pack": price})
+        self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["provenance_tier"], "direct")
+        self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["base"], 125000)
+\n    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
         scope = dict(SCOPE, protocol_applicability={"status": "partial", "missing_criteria": ["age"]})
         result = build_scenario_ranges(
             scope,
