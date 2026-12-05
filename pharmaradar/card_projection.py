@@ -300,9 +300,9 @@ def project(dossier, ranking_context=None):
                     safe=obs.get('usable_in_financial_model') is False
                     raw_status=obs.get('status')
                     status=('missing' if obs.get('value') is None or raw_status=='missing_in_source'
-                            else 'benchmark' if raw_status in ('benchmark','reference_only')
-                            else raw_status if raw_status in ('verified','estimate','scenario','missing')
-                            else 'needs_review') if safe else 'needs_review'
+                            else 'benchmark' if raw_status=='benchmark'
+                            else raw_status if raw_status in ('verified','estimate','scenario','missing','reference_only')
+                            else 'reference_only' if raw_status is None else 'needs_review') if safe else 'needs_review'
                     add(title,obs.get('metric') or 'Наблюдение '+str(j+1),
                         {'value':obs.get('value') if safe else None,'unit':obs.get('unit'),
                          'status':status,
