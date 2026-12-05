@@ -124,7 +124,7 @@ FIELD_LABELS = {
     "deterministic_cash_flows": "Детерминированные денежные потоки",
     "probability_weighted_event_paths": "Вероятностно-взвешенные сценарии событий",
     "incomplete_probability_model": "Неполная вероятностная модель",
-    "eligible_cohort": "Подтверждение целевой когорты", "clinical_evidence": "Клинические доказательства",
+    "eligible_cohort": "Подтверждение целевой когорты", "clinical_evidence": "Клинические доказательства",\n    "resolve_eligible": "Подтвердить целевую когорту",\n    "resolve_trial_eligibility": "Подтвердить применимость критериев исследования",\n    "resolve_manufacturer_price": "Подтвердить чистую цену производителя",\n    "resolve_market_access": "Подтвердить доступ к терапии",\n    "resolve_market_share": "Подтвердить долю охвата",
     "market_access": "Доступ к терапии", "market_share": "Охват рынка",
     "regimen_exposure": "Схема и длительность терапии", "manufacturer_price": "Чистая цена производителя",
     "severity": "Тяжесть заболевания", "treatment_line": "Линия терапии",
@@ -277,7 +277,9 @@ def _json(value):
 
 
 def _cell(value):
-    if value is None or isinstance(value, (bool, int)):
+    if isinstance(value, bool):
+        return "Да" if value else "Нет"
+    if value is None or isinstance(value, int):
         return value
     if isinstance(value, float):
         return value if math.isfinite(value) else None
