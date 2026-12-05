@@ -16,6 +16,7 @@ from radar.commercial.cohort_evidence import (CRITERIA, SCHEMA, normalize, DEFIN
 from radar.commercial.cohort_estimate import select_estimate
 from radar.commercial.numeric_evidence import extract_numbers, prepare_import
 from radar.commercial.preliminary_potential import build_potential
+from radar.commercial.xlsx_export import render
 
 TODAY=date.today()
 YEAR=str(TODAY.year)
@@ -122,14 +123,17 @@ class CohortAssemblyTests(unittest.TestCase):
             self.assertIsNone(contract["actual_estimate"]["annual_manufacturer_revenue"]["value"])
             self.assertEqual([s["manufacturer_revenue"]["value"] for s in contract["revenue_scenarios"]],
                              [None, None, None])
-            p=project({"schema":DOSSIER,"status":"preliminary_not_approved","molecule":records[0]["inn"],"test_fixture":True,"indication_dossiers":[row]})
+            dossier={"schema":DOSSIER,"status":"preliminary_not_approved","molecule":records[0]["inn"],
+                     "test_fixture":True,"indication_dossiers":[row]}
+            p=project(dossier)
             self.assertFalse(p["usable_in_financial_model"])
             source_rows=[r for r in p["cards"][0]["rows"] if r["group"]=="Расчёт когорты · источники"]
             self.assertEqual([r["value"] for r in source_rows],[1000,"0.4","0.25"])
             self.assertTrue(all(r["status"]=="benchmark" for r in source_rows))
             self.assertTrue(all(YEAR in r["dates"] and "example.invalid" in r["links"] for r in source_rows))
             self.assertTrue(all("Synthetic table" in r["context"] for r in source_rows))
-            self.assertEqual([r["path"].rsplit("/",1)[-1] for r in source_rows], ["0", "1", "2"])
+            self.assertEqual([r["path"].split("/")[-3:] for r in source_rows],
+                             [["protocol_unverified_candidate", "source", str(i)] for i in range(3)])
             benchmark_rows=[r for r in p["cards"][0]["rows"] if r["group"]=="Экспертный разбор когорты"
                             and r["value"]==100 and r["status"]=="benchmark"]
             self.assertEqual(len(benchmark_rows),1)
@@ -143,6 +147,8 @@ class CohortAssemblyTests(unittest.TestCase):
             self.assertTrue(all(r[6]=="benchmark" for r in xlsx_source_rows))
             self.assertTrue(all(YEAR in str(r[7]) and "example.invalid" in str(r[8])
                                 and "Synthetic table" in str(r[11]) for r in xlsx_source_rows))
+            book.close()
+            book=load_workbook(BytesIO(render(dossier)))
             funnel_rows=list(book["Воронка"].iter_rows(values_only=True))
             self.assertTrue(any("revenue_contract.benchmarks.protocol_unverified_cohort" in str(row[0])
                                 and row[1]==100 and row[3]=="benchmark" for row in funnel_rows))
