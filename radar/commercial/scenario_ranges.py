@@ -183,7 +183,7 @@ def _exact_scope_match(record, target, field):
         if _key(target_population) != _key(candidate_population):
             return False
 
-    if field in {"share_fraction", "packs_per_treated_patient_year", "manufacturer_net_rub_per_pack"}:
+    if field in {"share_fraction", "duration_months", "packs_per_treated_patient_year", "manufacturer_net_rub_per_pack"}:
         if not target.get("molecule") or not molecule or _key(molecule) != _key(target.get("molecule")):
             return False
 
@@ -200,12 +200,12 @@ def _exact_scope_match(record, target, field):
         if _key(target_presentation) != _key(candidate_presentation):
             return False
 
-    if field == "duration_months":
+    if field in {"duration_months", "packs_per_treated_patient_year"}:
         metric = record.get("metric")
         trial_specific = (
             record.get("evidence_basis") == "trial"
-            or metric in {"trial_treatment_duration", "trial_follow_up"}
-            or bool(candidate.get("nct") or record.get("nct") or record.get("trial_id"))
+            or metric in {"trial_treatment_duration", "trial_follow_up", "trial_regimen"}
+            or bool(candidate_scope.get("nct") or candidate_scope.get("trial_id"))
         )
         if trial_specific:
             candidate_nct = candidate_scope.get("nct")
@@ -246,7 +246,7 @@ def _compatible(record, target, tier, field):
         if indication and _key(indication) != _key(target.get("indication")):
             return False
         territory = candidate_scope.get("territory") or candidate_scope.get("country") or record.get("territory")
-        if territory and _key(territory) not in {"ru", "russia", "россия"}:
+        if not territory or _key(territory) not in {"ru", "russia", "россия"}:
             if not record.get("normalized_to_target_territory"):
                 return False
         if field == "manufacturer_net_rub_per_pack" and not record.get("normalized_to_target_unit"):
