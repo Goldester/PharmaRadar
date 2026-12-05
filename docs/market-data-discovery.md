@@ -35,7 +35,7 @@ The ordinary profile continues to use the existing GRLS and Ministry price-regis
 4. exact presentation-text match to the GRLS form;
 5. successful strict normalization of form, strength and units per pack.
 
-A non-exact presentation remains a visible candidate with a reason; it is not promoted to a price anchor. Multiple distinct pack variants are retained as separate candidates and do not silently select one pack coefficient.
+A non-exact presentation remains a visible candidate with a reason; it is not promoted to a price anchor. In blister layouts, the count before `шт.` is the total retail-pack unit count; the parenthesized blister count is units per blister, not a second multiplier. Multiple distinct pack variants are retained as separate candidates and do not silently select one pack coefficient.
 
 Dapagliflozin has a 10 mg once-daily, 52-week adult reference exposure for type 2 diabetes, heart failure and chronic kidney disease, sourced from the EMA Forxiga product information (edition 12 March 2026). This is an EU label reference, not a Russian guideline or individualized prescription. It is joined to a Russian price only as a reference calculation. The derived pack-equivalent coefficient is not actual consumption and the registered ceiling is not manufacturer net.
 
