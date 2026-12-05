@@ -60,3 +60,29 @@ def test_nct_source_failure_is_partial_not_a_false_identity():
     result = resolve_trial_identifier(Broken(), "NCT05929066")
     assert result["status"] == "source_unavailable"
     assert result["clinical_search_terms"] == []
+
+
+def test_retatrutide_trial_identifiers_do_not_collapse_triumph1_and_triumph4():
+    interventions = [
+        {"type": "DRUG", "name": "Retatrutide"},
+        {"type": "DRUG", "name": "Placebo"},
+    ]
+    triumph1 = resolve_trial_identifier(
+        client_for(interventions, nct="NCT05929066"), "NCT05929066"
+    )
+    triumph4 = resolve_trial_identifier(
+        client_for(interventions, nct="NCT05931367"), "NCT05931367"
+    )
+    assert triumph1["registry"]["nct"] == "NCT05929066"
+    assert triumph4["registry"]["nct"] == "NCT05931367"
+    assert triumph1["identity_mapping"]["nct"] != triumph4["identity_mapping"]["nct"]
+
+
+def test_unprepared_molecule_mavacamten_uses_the_same_generic_identifier_path():
+    result = resolve_trial_identifier(client_for([
+        {"type": "DRUG", "name": "Mavacamten"},
+        {"type": "DRUG", "name": "Placebo"},
+    ], nct="NCT04349072"), "NCT04349072")
+    assert result["status"] == "unique_source_candidate"
+    assert result["clinical_search_terms"] == ["Mavacamten"]
+    assert result["registry"]["nct"] == "NCT04349072"

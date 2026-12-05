@@ -53,3 +53,21 @@ def test_synthetic_chain_and_market_inputs_run_only_in_demo_profile(tmp_path):
     assert result["actual_estimate"]["annual_manufacturer_revenue"]["value"] == 10400000.0
     assert result["actual_estimate"]["annual_manufacturer_revenue"]["status"] == "estimate"
     assert result["usable_in_financial_model"] is False
+
+
+def test_cohort_evidence_is_not_reused_for_another_indication_or_molecule(tmp_path):
+    home = tmp_path / "pharmaradar-demo"
+    import_demo_profile(home, live_home=tmp_path / "pharmaradar-live")
+    visible = _load_cache_bundle(home / "cache", allow_demo_records=True)
+    bundle = {"records": visible["records"]}
+    for indication, names in (
+        ("asthma", ["dupilumab"]),
+        ("atopic dermatitis", ["mavacamten"]),
+    ):
+        row = {"indication": indication, "anchor_nct": "NCT00000000", "discovery": {}}
+        scope, protocol, definition, direct, chains, audit = normalize(
+            row, names, bundle, as_of=date(2026, 12, 5)
+        )
+        assert definition is None
+        assert direct == []
+        assert chains == []
