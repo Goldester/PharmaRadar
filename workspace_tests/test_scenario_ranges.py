@@ -274,7 +274,8 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(case["context_inputs"]["trial"]["duration_weeks"], 16)
         self.assertEqual(case["context_inputs"]["price_request"]["status"], "rejected")
         self.assertEqual(result["route_conditions"]["licensing"]["feasibility"]["status"], "unverified")
-\n    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
+
+    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
         scope = dict(SCOPE, protocol_applicability={"status": "partial", "missing_criteria": ["age"]})
         result = build_scenario_ranges(
             scope,
