@@ -353,8 +353,8 @@ from openpyxl import load_workbook
 book=load_workbook(sys.argv[1],data_only=True)
 required={"Итог","Воронка","Сценарии","Годовой прогноз","Денежные потоки","Подтверждения"}
 assert required.issubset(book.sheetnames), sorted(required-set(book.sheetnames))
-actual=[str(row[8]) for row in book["Годовой прогноз"].iter_rows(min_row=2,values_only=True) if row[8] is not None]
-expected=json.loads(sys.argv[2])
+actual=[float(row[8]) for row in book["Годовой прогноз"].iter_rows(min_row=2,values_only=True) if row[8] is not None]
+expected=[float(value) for value in json.loads(sys.argv[2])]
 assert actual==expected, (actual,expected)
 assert book["Воронка"].max_row>1
 print("Ordinary UI/XLSX parity:",actual)
