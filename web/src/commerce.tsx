@@ -228,6 +228,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
       {Object.keys(assumptions).length > 0 && (
         <p className="caption">Базы сценариев: когорта — {str(assumptions.eligible_population_basis)}; доступ — {str(assumptions.access_basis)}; охват — {str(assumptions.share_basis)}; цена — {str(assumptions.price_basis)}</p>
       )}
+      {Boolean(contract.limitation) && <p className="caption">Ограничение оценки: {str(contract.limitation)}</p>}
       <div className="scrollTable">
         <table>
           <thead><tr><th>Подтверждённый вход / оценка</th><th>Значение</th><th>Статус</th></tr></thead>
