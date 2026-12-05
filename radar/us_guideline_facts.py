@@ -8,6 +8,8 @@ SOURCE_NAME = "US clinical guideline catalogues (AAN/ADA/ASCO/CHEST)"
 CHECKED_ON = "2026-12-05"
 AAN_URL = "https://www.aan.com/Guidelines/Home/GetGuidelineContent/1048"
 AAN_DOC_ID = "US:AAN:PD:2021"
+AAN_HISTORY_URL = "https://pubmed.ncbi.nlm.nih.gov/11781398/"
+AAN_HISTORY_DOC_ID = "US:AAN:PD:2002"
 
 
 def _doc(*, ident, organization, title, edition, url, scope,
@@ -36,16 +38,35 @@ AAN_DOC = _doc(
 )
 
 
-def _timing():
+AAN_HISTORY_DOC = _doc(
+    ident=AAN_HISTORY_DOC_ID, organization="American Academy of Neurology",
+    title="Practice parameter: initiation of treatment for Parkinson's disease: an evidence-based review",
+    edition="2002", publication_date="2002-01-08", source_date="2002-01-08",
+    url=AAN_HISTORY_URL, access="PubMed_abstract",
+    source_status="found", rights_status="abstract_metadata_only",
+    scope=("Retired historical guideline; only PubMed abstract metadata was checked. The abstract "
+           "states that the 1993 AAN parameter considered levodopa the most effective PD drug; "
+           "the 2002 parameter states either levodopa or a dopamine agonist can be used to initiate "
+           "symptomatic therapy and that selegiline has very mild symptomatic benefit. This is "
+           "historical option evidence, not current prescribing advice or a full-text extraction."),
+)
+
+
+def _timing(*, first_date=None, precision=None, first_edition=None,
+            status="edition_only_first_inclusion_unknown", basis=None, scope=None):
+    evidence_ids = [AAN_HISTORY_DOC_ID, AAN_DOC_ID] if first_edition or scope else [AAN_DOC_ID]
     return dict(
-        status="edition_only_first_inclusion_unknown", edition="2021",
-        first_documented_inclusion_date=None, exact_date=None, precision=None,
-        interval=None, evidence_doc_ids=[AAN_DOC_ID],
+        status=status, edition="2021",
+        first_documented_inclusion_date=first_date,
+        exact_date=first_date if precision == "day" else None,
+        precision=precision, interval=None,
+        first_inclusion_edition=first_edition, basis=basis, scope=scope,
+        evidence_doc_ids=evidence_ids,
     )
 
 
 def _row(*, section, locator_page, original, kind, inns, line, cohort,
-         statement, polarity="positive", strength="Level B", form=None):
+         statement, polarity="positive", strength="Level B", form=None, timing=None):
     return dict(
         doc_id=AAN_DOC_ID, country="US", kind=kind, original=original,
         inns=list(inns), class_id=None, route=None, form=form, line=line,
@@ -59,7 +80,7 @@ def _row(*, section, locator_page, original, kind, inns, line, cohort,
         consumer_drug_projection_allowed=False, registration=None, actual_use=None,
         complete_regimen_verified=False,
         subtype_applicability="early_PD_motor_symptoms_only",
-        redistribution_allowed=False, timing=_timing(),
+        redistribution_allowed=False, timing=timing or _timing(),
     )
 
 
@@ -70,6 +91,12 @@ AAN_ROWS = [
         cohort={"disease_stage": "early", "symptoms": "motor", "treatment_needed": True},
         statement=("For early Parkinson disease with motor symptoms requiring treatment, "
                    "prefer levodopa as the initial dopaminergic therapy."),
+        timing=_timing(
+            first_date="1993", precision="year", first_edition="1993",
+            status="first_documented_mention",
+            basis="The 2002 AAN abstract states that the 1993 AAN practice parameter considered levodopa the most effective PD drug.",
+            scope="Historical drug inclusion in an AAN PD treatment parameter; not proof that the 2021 preferential wording was present in 1993.",
+        ),
     ),
     _row(
         section="1c", locator_page=85, original="dopamine agonists", kind="class",
@@ -79,6 +106,12 @@ AAN_ROWS = [
         statement=("A dopamine agonist is an alternative initial option only for selected patients "
                    "younger than 60 years with higher risk of dyskinesia."),
         strength="Level C",
+        timing=_timing(
+            first_date="2002-01-08", precision="day", first_edition="2002",
+            status="first_documented_initial_therapy_option",
+            basis="The 2002 AAN practice parameter states either levodopa or a dopamine agonist can be used to initiate symptomatic therapy.",
+            scope="Drug-class option in initial symptomatic therapy; not the same age/risk restrictions as the 2021 recommendation.",
+        ),
     ),
     _row(
         section="1d", locator_page=85, original="dopamine agonists", kind="class",
@@ -91,6 +124,12 @@ AAN_ROWS = [
         statement=("Avoid dopamine agonists in early Parkinson disease when medication-adverse-effect "
                    "risk is high, including older age or the listed neuropsychiatric/sleep risk factors."),
         polarity="negative", strength="Level B",
+        timing=_timing(
+            first_date="2002-01-08", precision="day", first_edition="2002",
+            status="first_documented_initial_therapy_option",
+            basis="The 2002 AAN practice parameter states either levodopa or a dopamine agonist can be used to initiate symptomatic therapy.",
+            scope="Drug-class option in initial symptomatic therapy; not the same age/risk restrictions as the 2021 recommendation.",
+        ),
     ),
     _row(
         section="2a", locator_page=86, original="levodopa immediate-release", kind="drug",
@@ -149,5 +188,5 @@ US_CATALOGUE_DOCS = {
 def checked_facts(selected):
     code = selected.get("code")
     if code == "G20":
-        return [AAN_DOC], list(AAN_ROWS)
+        return [AAN_HISTORY_DOC, AAN_DOC], list(AAN_ROWS)
     return list(US_CATALOGUE_DOCS.get(code, [])), []

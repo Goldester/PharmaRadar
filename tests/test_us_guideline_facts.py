@@ -3,16 +3,22 @@ from radar import us_guideline_facts
 
 def test_aan_parkinson_recommendations_keep_early_stage_and_strength():
     docs, rows = us_guideline_facts.checked_facts({"code": "G20"})
-    assert len(docs) == 1
+    assert [doc["id"] for doc in docs] == ["US:AAN:PD:2002", "US:AAN:PD:2021"]
     assert len(rows) == 5
     by_section = {row["section"]: row for row in rows}
     assert by_section["Recommendation 1b"]["inns"] == ["levodopa"]
     assert by_section["Recommendation 1b"]["strength"] == "Level B"
+    assert by_section["Recommendation 1b"]["timing"]["first_documented_inclusion_date"] == "1993"
+    assert by_section["Recommendation 1b"]["timing"]["precision"] == "year"
     assert by_section["Recommendation 1c"]["cohort"]["age_upper_exclusive"] == 60
+    assert by_section["Recommendation 1c"]["timing"]["first_documented_inclusion_date"] == "2002-01-08"
+    assert by_section["Recommendation 1c"]["timing"]["precision"] == "day"
     assert by_section["Recommendation 1d"]["polarity"] == "negative"
     assert by_section["Recommendation 2a"]["form"] == "immediate-release"
+    assert by_section["Recommendation 2a"]["timing"]["first_documented_inclusion_date"] is None
     assert by_section["Recommendation 6b"]["strength"] == "Level C"
-    assert all(row["timing"]["first_documented_inclusion_date"] is None for row in rows)
+    assert by_section["Recommendation 6b"]["timing"]["first_documented_inclusion_date"] is None
+    assert all(row["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2002", "US:AAN:PD:2021"] for row in rows)
     assert all(row["review_status"] == "source_checked_needs_clinical_review" for row in rows)
 
 
