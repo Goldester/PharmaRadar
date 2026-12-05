@@ -3,6 +3,7 @@ from hashlib import sha256
 import re
 from urllib.parse import urlencode
 from xml.etree import ElementTree as ET
+from .sources import source_failure_kind
 
 API = 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'
 GROUPS = {
@@ -133,7 +134,8 @@ def discover(client, condition, *, aliases=(), article_loader=None, page_size=20
                 doc['query_kinds'].append(kind)
                 doc['search_sources'].append(snap.reference())
         except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as exc:
-            receipt.update(status='source_unavailable', reason=type(exc).__name__)
+            receipt.update(status='source_unavailable', reason=type(exc).__name__,
+                           source_outcome=source_failure_kind(exc), error=str(exc)[:180])
     out['documents'] = list(docs.values())
     attempts = 0
     for doc in out['documents']:

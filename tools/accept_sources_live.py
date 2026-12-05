@@ -17,16 +17,47 @@ def run(client, *, timeout=150, **operation):
     submit = client.post("/api/v1/jobs", json=operation, headers={"X-PharmaRadar": "1"})
     submit.raise_for_status()
     url = "/api/v1/jobs/" + submit.json()["id"]
-    deadline = monotonic() + timeout
+    started = monotonic()
+    deadline = started + timeout
+    history, trace = [], {}
+    diagnostic = operation.get("kind") in {"commercial", "therapy"}
+
+    def observe(job):
+        nonlocal trace
+        if not diagnostic:
+            return
+        progress = job.get("progress")
+        if not history or history[-1]["progress"] != progress:
+            history.append(dict(progress=progress, status=job.get("status"),
+                                elapsed_seconds=round(monotonic()-started, 2)))
+            history[:] = history[-100:]
+        trace = (job.get("partial") or {}).get("Сетевые запросы", trace)
+
+    def attach(result, job):
+        if not diagnostic:
+            return result
+        return dict(result, _acceptance_diagnostics=dict(
+            elapsed_seconds=round(monotonic()-started, 2), status_at_return=job.get("status"),
+            last_progress=job.get("progress"), progress_history=history,
+            network_trace=trace))
+
     while monotonic() < deadline:
         job = client.get(url).json()
+        observe(job)
         if job["status"] == "done":
-            return job["result"]
+            return attach(job["result"], job)
         if job["status"] in ("failed", "cancelled"):
-            return {"job_status": job["status"], "error": job["error"]}
+            return attach({"job_status": job["status"], "error": job["error"]}, job)
         sleep(0.5)
+    job = client.get(url).json()
+    observe(job)
+    if job["status"] == "done":
+        return attach(job["result"], job)
+    if job["status"] in ("failed", "cancelled"):
+        return attach({"job_status": job["status"], "error": job["error"]}, job)
+    result = attach({"job_status": "timeout"}, job)
     client.delete(url, headers={"X-PharmaRadar": "1"}).raise_for_status()
-    return {"job_status": "timeout"}
+    return result
 
 
 def source_states(rows):

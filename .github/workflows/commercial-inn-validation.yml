@@ -3,6 +3,8 @@ on:
   pull_request:
     paths:
       - "pharmaradar/commerce.py"
+      - "pharmaradar/network.py"
+      - "workspace_tests/test_commercial_source_budget.py"
       - "pharmaradar/therapy.py"
       - "tools/accept_commercial_inn_cases.py"
       - "tools/accept_sources_live.py"
@@ -27,5 +29,7 @@ jobs:
           python-version: "3.12"
       - name: Install source acceptance dependencies
         run: python -m pip install '.[test]'
+      - name: Run optional provider deadline regressions
+        run: python -m unittest discover -s workspace_tests -p 'test_commercial_source_budget.py'
       - name: Run independent commercial INN source probes
         run: python tools/accept_commercial_inn_cases.py

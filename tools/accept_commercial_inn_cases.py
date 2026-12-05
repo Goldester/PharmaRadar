@@ -69,6 +69,13 @@ def detail_summary(result):
             ))
             for anchor in potential.get("price_anchors", [])[:20]
         ]
+    summary["source_diagnostics"] = result.get("_acceptance_diagnostics")
+    summary["literature_budget"] = result.get("literature_budget")
+    summary["source_outcome_counts"] = {}
+    for row in result.get("sources", []):
+        outcome = row.get("source_outcome")
+        if outcome:
+            summary["source_outcome_counts"][outcome] = summary["source_outcome_counts"].get(outcome, 0) + 1
     summary["timeout_seconds"] = CASE_TIMEOUT_SECONDS
     return summary
 

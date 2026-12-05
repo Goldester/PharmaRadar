@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from radar.registries.regulatory_refresh import atomic
-from radar.commercial.sources import Snapshot, SourceClient, SourceError
+from radar.commercial.sources import Snapshot, SourceClient, SourceError, source_failure_kind
 
 TEMPORARY = {408, 425, 429, 500, 502, 503, 504}
 
@@ -68,6 +68,60 @@ class Network:
         self.missed = {}
         self.retry_missing = False
         self.context = local()
+        self.europe_pmc_budget = None
+        self.europe_pmc_deadline = None
+        self.europe_pmc_attempts = 0
+        self.europe_pmc_skips = 0
+        self.missed_outcomes = {}
+        self.trace_lock = Lock()
+        self.active_requests = {}
+        self.recent_requests = []
+        self.slowest_requests = []
+        self.request_sequence = 0
+        self.trace_enabled = False
+
+    def limit_optional_literature(self, seconds=45, attempt_timeout=8):
+        """Commercial only: bound new Europe PMC requests; preserve checked cache."""
+        if seconds <= 0 or attempt_timeout <= 0:
+            raise ValueError("Positive literature budget required")
+        self.europe_pmc_budget = (seconds, attempt_timeout)
+        self.trace_enabled = True
+
+    def literature_budget_report(self):
+        with self.lock:
+            return dict(provider="Europe PMC",
+                        budget_seconds=self.europe_pmc_budget[0] if self.europe_pmc_budget else None,
+                        per_attempt_timeout_seconds=self.europe_pmc_budget[1] if self.europe_pmc_budget else None,
+                        attempts=self.europe_pmc_attempts, skipped_budget=self.europe_pmc_skips,
+                        policy="Single attempt; no new network reads after shared provider deadline; checked cache remains usable.")
+
+    def _limited_literature(self, url):
+        parsed = urlsplit(url)
+        return bool(self.europe_pmc_budget and parsed.hostname == "www.ebi.ac.uk"
+                    and parsed.path.startswith("/europepmc/"))
+
+    def _literature_timeout(self, url, timeout):
+        if not self._limited_literature(url):
+            return timeout
+        with self.lock:
+            clock = time.monotonic()
+            if self.europe_pmc_deadline is None:
+                self.europe_pmc_deadline = clock + self.europe_pmc_budget[0]
+            remaining = self.europe_pmc_deadline - clock
+            if remaining <= 0:
+                self.europe_pmc_skips += 1
+                exc = SourceError("Europe PMC: source_budget_exhausted; optional literature deadline reached")
+                exc.source_outcome = "source_budget_exhausted"
+                raise exc
+            self.europe_pmc_attempts += 1
+            return min(timeout, self.europe_pmc_budget[1], remaining)
+
+    def _publish_trace(self):
+        # Called with trace_lock held. Record public provider routes, not response bodies.
+        self.job.preview("Сетевые запросы", dict(
+            active=[dict(row) for row in self.active_requests.values()],
+            recent=[dict(row) for row in self.recent_requests[-24:]],
+            slowest=[dict(row) for row in self.slowest_requests]))
 
     def stage(self, text):
         self.context.stage = text
@@ -80,8 +134,40 @@ class Network:
 
     def read(self, url, check=None, *, ttl=86400, limit=32_000_000, timeout=12, load=None):
         key = hashlib.sha256(url.encode()).hexdigest()
-        with self.locks[int(key[:2], 16) % len(self.locks)]:
-            return self._read(url, key, check, ttl, limit, timeout, load)
+        stripe = self.locks[int(key[:2], 16) % len(self.locks)]
+        if not self.trace_enabled:
+            with stripe:
+                return self._read(url, key, check, ttl, limit, timeout, load)
+        started = time.monotonic()
+        parsed = urlsplit(url)
+        with self.trace_lock:
+            self.request_sequence += 1
+            ident = self.request_sequence
+            row = dict(request_id=ident, request_key=key, route=(parsed.hostname or "") + parsed.path,
+                       stage=getattr(self.context, "stage", "Поиск"), phase="queued",
+                       started_at=now())
+            if parsed.hostname in {"www.ebi.ac.uk", "clinicaltrials.gov"}:
+                row["url"] = url[:1400]
+            self.active_requests[ident] = row
+            self._publish_trace()
+        try:
+            with stripe:
+                acquired = time.monotonic()
+                with self.trace_lock:
+                    row.update(phase="reading", queue_seconds=round(acquired-started, 3))
+                    self._publish_trace()
+                return self._read(url, key, check, ttl, limit, timeout, load)
+        finally:
+            with self.trace_lock:
+                self.active_requests.pop(ident, None)
+                receipt = self.log.get(key, {})
+                row.update(phase="finished", elapsed_seconds=round(time.monotonic()-started, 3),
+                           status=receipt.get("status"), source_outcome=receipt.get("source_outcome"))
+                self.recent_requests.append(dict(row))
+                self.recent_requests = self.recent_requests[-24:]
+                self.slowest_requests = sorted([*self.slowest_requests, dict(row)],
+                    key=lambda entry: entry["elapsed_seconds"], reverse=True)[:12]
+                self._publish_trace()
 
     def _read(self, url, key, check, ttl, limit, timeout, load):
         host = urlsplit(url).hostname
@@ -115,11 +201,12 @@ class Network:
             raise OSError("Нет проверенной локальной копии " + host)
 
         def fetch():
+            effective_timeout = self._literature_timeout(url, timeout)
             if load:
                 raw, final = load()
             else:
                 with urlopen(
-                    Request(url, headers={"User-Agent": "PharmaRadar/0.1 (local research)"}), timeout=timeout
+                    Request(url, headers={"User-Agent": "PharmaRadar/0.1 (local research)"}), timeout=effective_timeout
                 ) as r:
                     final = r.geturl()
                     raw = r.read(limit + 1)
@@ -133,7 +220,9 @@ class Network:
 
         try:
             if key in self.missed or self.failures.get(route, 0) >= 2:
-                raise SourceError(self.missed.get(key, "Повторные сбои поставщика. Повтори этап позднее."))
+                exc = SourceError(self.missed.get(key, "Повторные сбои поставщика. Повтори этап позднее."))
+                exc.source_outcome = self.missed_outcomes.get(key, "source_unavailable")
+                raise exc
             name = {
                 "www.ebi.ac.uk": "ChEMBL" if "/chembl/" in route else "Europe PMC",
                 "api.fda.gov": "openFDA",
@@ -141,9 +230,12 @@ class Network:
                 "dailymed.nlm.nih.gov": "DailyMed",
             }.get(host, host)
             stage = getattr(self.context, "stage", "Поиск")
-            raw, meta = retry(
-                fetch, self.job.progress, f"{stage} · {name} · ответов обработано {len(self.log)}"
-            )
+            label = f"{stage} · {name} · ответов обработано {len(self.log)}"
+            if self._limited_literature(url):
+                self.job.progress(label)
+                raw, meta = fetch()
+            else:
+                raw, meta = retry(fetch, self.job.progress, label)
             self.failures[route] = 0
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / "response.part"
@@ -159,14 +251,19 @@ class Network:
             ):
                 self.failures[route] = self.failures.get(route, 0) + 1
             msg = str(exc) if isinstance(exc, SourceError) else reason(exc)
+            outcome = source_failure_kind(exc)
             self.missed[key] = msg
-            self.note(key, dict(old[1] if old else {"url": url}, status="stale" if old else "error", error=msg))
+            self.missed_outcomes[key] = outcome
+            self.note(key, dict(old[1] if old else {"url": url}, status="stale" if old else "error",
+                                error=msg, source_outcome=outcome))
             if old:
                 (folder / "failed").touch()
                 return old
             if isinstance(exc, HTTPError) and exc.code == 404:
                 raise
-            raise OSError(host + " · " + msg) from None
+            error = OSError(host + " · " + msg)
+            error.source_outcome = outcome
+            raise error from None
 
     def json(self, url, **kwargs):
         def validate(raw, meta):
@@ -193,8 +290,11 @@ class Client(SourceClient):
         try:
             return self.net.json(url, timeout=15)
         except (OSError, ValueError) as exc:
-            if (self.cache / key / "meta.json").is_file():
+            # Legacy fallback is replay only: a missing body must not reopen the provider.
+            if (self.cache / key / "meta.json").is_file() and (self.cache / key / "response.json").is_file():
                 return super()._get(url, key)
             if self.offline:
                 raise SourceError("No cached response; offline mode") from None
-            raise SourceError(str(exc)) from None
+            error = SourceError(str(exc))
+            error.source_outcome = source_failure_kind(exc)
+            raise error from None

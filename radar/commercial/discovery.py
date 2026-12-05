@@ -5,7 +5,7 @@ import re
 
 from radar.evidence.indication_context import extract_indication_context
 
-from .sources import SourceError
+from .sources import SourceError, source_failure_kind
 from .evidence_triage import focused_plan, RUSSIAN_SIGNALS, triage
 
 
@@ -201,10 +201,12 @@ def discover(client, nct, page_size=20, max_queries=10, molecule_terms=None, *,
                     evidence[item["id"]] = item
                     found += 1
             searches.append({**task, "status": "ok", "hit_count": snapshot.payload.get("hitCount"),
+                             "source_outcome": "not_found_in_checked_search" if snapshot.payload.get("hitCount") == 0 and not articles else "response_received",
                              "articles_scanned": len(articles), "candidate_matches": found,
                              "source": snapshot.reference()})
         except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            searches.append({**task, "status": "error", "error": str(exc)})
+            searches.append({**task, "status": "error", "error": str(exc),
+                             "source_outcome": source_failure_kind(exc)})
     result = {"schema": "pharmaradar.commercial.discovery.v1", "cohort": cohort,
             "searches": searches, "unsearched": tasks[max_queries:],
             "evidence_candidates": list(evidence.values()),
@@ -295,10 +297,12 @@ def market_research(client, indication, molecule_terms, *, page_size=20):
             truncated = bool(snapshot.payload.get("nextCursorMark")) or (
                 isinstance(count, int) and not isinstance(count, bool) and count > scanned)
             searches.append(dict(task, status="checked_bounded", hit_count=count,
+                source_outcome="not_found_in_checked_search" if count == 0 and not articles else "response_received",
                 articles_scanned=scanned, candidate_publications=matched, rejected=rejected,
                 truncated=truncated, source=snapshot.reference()))
         except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            searches.append(dict(task, status="source_unavailable", error=str(exc)))
+            searches.append(dict(task, status="source_unavailable", error=str(exc),
+                                 source_outcome=source_failure_kind(exc)))
     unavailable = sum(s["status"] == "source_unavailable" for s in searches)
     return dict(schema="pharmaradar.commercial.market_research.v1", indication=indication,
                 molecule_terms=names,

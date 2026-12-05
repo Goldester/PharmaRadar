@@ -242,6 +242,48 @@ test("therapy stays offline until consent and labels evidence separately", async
     await expect(page.getByText("Найденные документы").first()).toBeVisible()
   }
 })
+test("ambiguous therapy search lets the user choose a candidate ID", async ({ page }) => {
+  const submitted: Record<string, unknown>[] = []
+  const candidate = {
+    id: "c34-lung-cancer",
+    code: "C34",
+    name_ru: "Злокачественное новообразование бронхов и лёгкого",
+    name_en: "Malignant neoplasm of bronchus and lung",
+  }
+  const countries = ["RU", "US", "JP", "CN"].map((country) => ({
+    country, status: "needs_manual_review", documents: [], recommendations: [],
+  }))
+  await page.route("**/api/v1/jobs", async (route) => {
+    if (route.request().method() !== "POST") return route.continue()
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    submitted.push(body)
+    const result = body.selection
+      ? { resolution: { status: "resolved", selected: candidate, candidates: [candidate] }, countries }
+      : { resolution: { status: "ambiguous", selected: null, candidates: [
+          candidate,
+          { id: "c50-breast-cancer", code: "C50", name_ru: "Злокачественное новообразование молочной железы" },
+        ] }, countries: [] }
+    await route.fulfill({ json: {
+      id: "synthetic-therapy-" + submitted.length,
+      status: "done",
+      progress: "Готово",
+      result,
+      error: null,
+    } })
+  })
+
+  await page.goto("/#therapy?q=malignant%20neoplasm")
+  await page.getByRole("button", { name: "Открыть карту" }).click()
+  await expect(page.getByText("Есть несколько совпадений. Выбери заболевание.")).toBeVisible()
+  await expect(page.getByRole("button", { name: /C34 · Злокачественное новообразование бронхов/ })).toBeVisible()
+  await page.getByRole("button", { name: /C34 · Злокачественное новообразование бронхов/ }).click()
+  await expect(page.getByRole("heading", { name: /C34 · Злокачественное новообразование бронхов/ })).toBeVisible()
+  expect(submitted).toHaveLength(2)
+  expect(submitted[0]).toMatchObject({ kind: "therapy", query: "malignant neoplasm" })
+  expect(submitted[0].selection).toBeUndefined()
+  expect(submitted[1]).toMatchObject({ kind: "therapy", query: "malignant neoplasm", selection: "c34-lung-cancer" })
+})
+
 test("scenario envelopes are routed to the reviewed scenario engine", async ({ page }) => {
   await page.goto("/#commercial?tab=1")
   let submitted: Record<string, unknown> | undefined
