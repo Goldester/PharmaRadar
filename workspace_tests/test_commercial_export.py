@@ -174,7 +174,27 @@ class CommercialExportTest(unittest.TestCase):
 
 
     def test_summary_revenue_table_columns_are_fitted_and_filter_targets_header(self):
-        workbook = load_workbook(BytesIO(render(preliminary_with_revenue_contract())), data_only=False)
+        fixture = preliminary_with_revenue_contract()
+
+        class Queue:
+            def __init__(self):
+                self.job = Job()
+                self.job.state.update(status="done", result=fixture)
+
+            def get(self, ident):
+                return self.job
+
+            def close(self):
+                return None
+
+        with patch("pharmaradar.api.jobs.Queue", Queue), tempfile.TemporaryDirectory() as home:
+            app = create_app(home)
+            with TestClient(app, base_url="http://127.0.0.1") as client:
+                response = client.get("/api/v1/jobs/example/result.xlsx")
+                self.assertEqual(response.status_code, 200)
+                self.assertIn("spreadsheetml.sheet", response.headers["content-type"])
+                workbook = load_workbook(BytesIO(response.content), data_only=False)
+
         summary = workbook["Итог"]
         header_row = next(
             row for row in range(1, summary.max_row + 1)
