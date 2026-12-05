@@ -177,6 +177,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
         Фактические входы, зарегистрированный ценовой benchmark и сценарии показаны раздельно.
         52-week equivalent не является прогнозом запуска или денежным потоком финансового маршрута.
       </p>
+      <p className="caption">Статус: {str(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
       <div className="scrollTable">
         <table>
           <thead><tr><th>Фактический показатель</th><th>Значение</th><th>Статус</th></tr></thead>
