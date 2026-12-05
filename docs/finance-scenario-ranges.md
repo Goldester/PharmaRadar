@@ -31,7 +31,7 @@ As of 2026-12-06, the following is a traceable preliminary case, not an investme
 
 | Input | Scenario handling | Basis and limitation |
 |---|---|---|
-| Russian eligible cohort | Missing in all three scenarios | Russian PAH registry samples are context only. A 740-person registry sample (2012–2019) is not a national denominator or an eligible ralinepag cohort. |
+| Russian eligible cohort | Missing in all three scenarios | Russian PAH registry counts are context only. The 2024 Russian guideline cites 740 newly diagnosed PAH patients in the registry; this is not a national prevalence denominator or an eligible ralinepag cohort. |
 | Access | Comparable-analogue range, low confidence | In a 2012–2017 Russian PAH registry, 69.9% of 470 PAH patients received PAH-specific therapy. This is not ralinepag access; it can only inform a wide same-indication analogue. |
 | Prescribing share | Missing | No ralinepag Russian prescribing share was identified. A different PAH drug's share is not silently transferred. |
 | Treatment duration | Missing | NCT03626688 is event-driven with follow-up up to three years. Trial follow-up is not an observed individual treatment duration. |
@@ -40,7 +40,7 @@ As of 2026-12-06, the following is a traceable preliminary case, not an investme
 | Comparable price reference | Reference only | FAS decision of 2026-09-14 lists a 109,101.97 RUB manufacturer ceiling for selexipag 200/800 mcg packs of 60 tablets. It is an analogue ceiling, not ralinepag net price. |
 | Development/licensing/localization/rights costs | Missing or stress-only | No verified ralinepag rights, license terms, transfer agreement, qualified manufacturing site, capex or route-specific cost ledger. |
 
-The NCT record reports 687 trial participants and an event-driven design with follow-up up to three years. The trial enrollment must never be used as a Russian population denominator. The 2019 registry paper reports 470 PAH patients and 69.9% receiving PAH-specific therapy in 2012–2017. A separate 2020 report describes a broader Russian PH registry sample through 2019; these are registry samples, not national prevalence estimates. The 2026 FAS decision is a registered ceiling for selexipag, not manufacturer net for ralinepag.
+The NCT record reports 687 trial participants, once-daily extended-release dosing titrated to the highest tolerated dose, and event-driven follow-up up to three years. Trial enrollment is not a Russian population denominator. The 2019 Russian PAH registry paper reports 470 adults in 15 expert centres during 2012–2017; 69.9% received any PAH-specific therapy. A separate 2020 Russian PH registry paper reports 1,105 PAH/CTEPH patients across 52 regions through 2019, including 727 newly diagnosed patients. These registry counts are not interchangeable and neither is national prevalence. The 2024 Russian PAH guideline separately cites 740 newly diagnosed PAH patients in the registry. The 2026 FAS decision is a registered ceiling for selexipag, not manufacturer net for ralinepag.
 
 ## Worked case 2 — dupilumab / atopic dermatitis / NCT02755649
 
