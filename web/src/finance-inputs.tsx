@@ -113,12 +113,37 @@ function validateEvidence(value:unknown,label:string){
     throw Error(label+": требуется обоснование сценария либо источник и метод.")
   }
 }
+// The preliminary dossier and scenario assumptions are displayed separately from the editable,
+ // signed financial inputs. No source status is promoted and no approval is implied.
+function AutoFinanceIntake({packet}:{packet:Obj}){
+  const intake=record(record(record(packet.candidate).research_context).auto_finance_intake)
+  if(!intake.schema)return null
+  const scenarios=record(intake.scenarios), facts=record(intake.source_inputs)
+  const titles:Record<string,string>={eligible_patients:"Подходящая когорта РФ",access_fraction:"Доступ",share_fraction:"Доля назначений",packs_per_treated_patient_year:"Упаковок на пациента за 52 недели",manufacturer_net_rub_per_pack:"Цена нетто производителя",net_rub_per_pack:"Сценарная цена нетто",registered_ceiling:"Зарегистрированная предельная цена",manufacturer_revenue:"Выручка производителя за 52 недели"}
+  const statusLabels:Record<string,string>={verified:"Проверено",estimate:"Оценка",derived_estimate:"Расчётная оценка",scenario:"Сценарное допущение",scenario_range:"Сценарный диапазон",estimate_range:"Диапазон оценки",missing:"Нет данных",reference_only:"Справочно",observed_not_net:"Наблюдаемая цена, не нетто",benchmark:"Ориентир"}
+  const renderValue=(v:unknown)=>string(v)||(v==null?"":JSON.stringify(v))
+  const factRows=(entries:Obj)=>Object.entries(entries).map(([key,value])=>{
+    const row=record(value), valueText=row.value==null?(row.low!=null&&row.high!=null?renderValue(row.low)+"–"+renderValue(row.high):"Нет данных"):renderValue(row.value)
+    return <tr key={key}><th scope="row">{titles[key]||key}</th><td>{valueText} {renderValue(row.unit)}</td><td>{statusLabels[string(row.status)]||string(row.status)||"Не указано"}</td><td>{renderValue(row.confidence)||"Не указана"}</td><td>{[row.method,row.assumption,row.missing_reason].map(renderValue).filter(Boolean).join(" · ")||"—"}{row.source!=null&&<details><summary>Источник {renderValue(row.source_date)}</summary><p style={{overflowWrap:"anywhere"}}>{renderValue(row.source)}</p></details>}</td></tr>
+  })
+  const table=(entries:Obj)=><table><thead><tr><th>Параметр</th><th>Значение</th><th>Статус</th><th>Уверенность</th><th>Основание и источник</th></tr></thead><tbody>{factRows(entries)}</tbody></table>
+  return <section aria-label="Автоматические предпосылки из досье" className="my-4">
+    <h2>Автоматические предпосылки из досье</h2>
+    <p>Предварительные сведения и сценарные предложения. Не являются подтверждённым финансовым расчётом. Требуются два экспертных подтверждения.</p>
+    <details open><summary>Фактические входы и пробелы</summary>{table(facts)}</details>
+    {([["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]] as Option[]).map(([key,label])=>{
+      const scenario=record(scenarios[key])
+      return <details key={key}><summary>{label} сценарий (52 недели)</summary>{table({...record(scenario.inputs),manufacturer_revenue:scenario.manufacturer_revenue})}<p>Не заменяет многолетний прогноз и NPV.</p></details>
+    })}
+    <p>{renderValue(record(intake.decision).action_text)}</p>
+  </section>
+}
 export function FinanceInputs({text,disabled,apply,onDirty}:{text:string;disabled:boolean;apply:(packet:Obj)=>void;onDirty:(dirty:boolean)=>void}){
   let packet:Obj
   try{packet=record(JSON.parse(text))}catch{return null}
   const candidate=record(packet.candidate)
   if(packet.schema_version!==1||!candidate.nct||!candidate.indication||!packet.patient_forecast||!packet.cashflow_model)return null
-  return <Editor key={text} original={packet} disabled={disabled} apply={apply} onDirty={onDirty}/>
+  return <><AutoFinanceIntake packet={packet}/><Editor key={text} original={packet} disabled={disabled} apply={apply} onDirty={onDirty}/></>
 }
 function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean;apply:(packet:Obj)=>void;onDirty:(dirty:boolean)=>void}){
   const [draft,setDraft]=useState(()=>structuredClone(original))
