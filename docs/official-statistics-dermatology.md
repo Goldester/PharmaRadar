@@ -1,0 +1,43 @@
+# Российская статистика атопического дерматита (L20)
+
+## Adult prevalence and incidence
+
+The State Research Centre of Dermatovenereology and Cosmetology's 2024 article
+"Дерматовенерология в Российской Федерации: итоги 2023 г." reports, for the
+Russian Federation in 2023, adult (18+) atopic-dermatitis prevalence of 131.4
+and first-diagnosis incidence of 41.4 per 100,000 corresponding adult
+population. The observations are rates, not absolute patient counts. The
+source does not provide the exact adult denominator in persons in Figure 23;
+the application must not back-calculate counts from the rounded rate.
+
+Source: https://vestnikdv.ru/jour/issue/download/110/72#page=19
+DOI: https://doi.org/10.25208/vdv16795
+Locator: Figure 23, printed page 23, row "Российская Федерация".
+
+## Child first diagnoses
+
+The Ministry of Health / TSNIIOIZ statistical collection for children aged
+0–14 reports first-time atopic-dermatitis diagnoses:
+
+| Year | Persons | Per 100,000 children |
+|---|---:|---:|
+| 2023 | 169,659 | 669.7 |
+| 2024 | 159,860 | 636.3 |
+
+Source: https://mednet.ru/images/materials/statistika/2025/05_%D0%97%D0%B0%D0%B1%D0%BE%D0%BB%D0%B5%D0%B2%D0%B0%D0%B5%D0%BC%D0%BE%D1%81%D1%82%D1%8C%20%D0%B4%D0%B5%D1%82%D1%81%D0%BA%D0%BE%D0%B3%D0%BE%20%D0%BD%D0%B0%D1%81%D0%B5%D0%BB%D0%B5%D0%BD%D0%B8%D1%8F%20%D0%A0%D0%BE%D1%81%D1%81%D0%B8%D0%B8%20%280-14%20%D0%BB%D0%B5%D1%82%29%20%D0%B2%202024%20%D0%B3%D0%BE%D0%B4%D1%83%20.pdf#page=169
+Locator: table 5.82, page 169, row "Российская Федерация".
+
+These are incident diagnoses, not prevalent disease stock. They must not be
+added to adult observations or interpreted as eligible patients.
+
+## Contract and limitations
+
+- Exact asserted indication code: L20. No inheritance to L20 subcodes.
+- Adult and child populations are separate scopes.
+- Adult prevalence is a rate only; no raw count is asserted.
+- Child values are first diagnoses, not prevalent stock.
+- All records are reference-only. eligible_population remains null and the
+  records are not financial-model inputs.
+- No severity, age-within-adult, prior systemic therapy, contraindication or
+  reimbursement filters are quantified. No eligible dupilumab cohort can be
+  derived from these facts.

@@ -74,7 +74,8 @@ def load_bundle(cache, *, statistics_root=None, allow_demo_records=False):
         bundle["reference_index"] = {"status": "needs_manual_review", "reason": type(exc).__name__}
     from .official_statistics import load as load_statistics
     from .official_statistics_seed import records as statistical_facts
-    facts = statistical_facts()
+    from .official_statistics_dermatology import records as dermatology_facts
+    facts = [*statistical_facts(), *dermatology_facts()]
     root = statistics_root if statistics_root is not None else (Path(cache) / "official_statistics" if cache is not None else None)
     rows, receipt = load_statistics(root) if root is not None else ([], {"status": "not_installed", "records": 0})
     if {r["id"] for r in facts} & {r["id"] for r in rows}:
