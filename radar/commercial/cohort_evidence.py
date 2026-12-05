@@ -157,10 +157,9 @@ def criterion_states(definition):
     supplied = supplied if isinstance(supplied, dict) else {}
     states = {}
     for field in CRITERIA:
-        raw = supplied.get(field)
-        state = str(raw or "").strip().casefold()
-        if state in CRITERION_STATES:
-            states[field] = state
+        if field in supplied:
+            state = str(supplied.get(field) or "").strip().casefold()
+            states[field] = state if state in CRITERION_STATES else "unknown"
             continue
         value = criteria.get(field)
         normalized = str(value or "").strip().casefold()
@@ -174,19 +173,54 @@ def criterion_states(definition):
 
 
 def _age_range(value):
-    """Parse an explicit age range; 'adults' means 18+ only."""
-    text = str(value or "").casefold()
-    numbers = [int(x) for x in re.findall(r"(?<![a-z])\d{1,3}(?![a-z])", text)]
-    if len(numbers) >= 2:
-        return numbers[0], numbers[1]
-    if len(numbers) == 1:
-        if re.search(r"\b(?:under|younger than|less than|up to|below|до)\b", text):
-            return None, numbers[0]
-        return numbers[0], None
-    if re.search(r"\b(?:adult|adults|совершеннолетн\w*)\b", text):
-        return 18, None
-    return None
+    """Parse age bounds into days, supporting years, months, weeks and days."""
+    text = str(value or "").casefold().replace(",", ".")
+    numbers = list(re.finditer(r"\d+(?:\.\d+)?", text))
+    if not numbers:
+        if re.search(r"\b(?:adult|adults|совершеннолетн\w*)\b", text):
+            return round(18 * 365.25, 4), None
+        return None
 
+    unit_patterns = (
+        (r"days?|d\b|дн\w*", 1.0),
+        (r"weeks?|w\b|недел\w*", 7.0),
+        (r"months?|mos?|mo\b|месяц\w*", 365.25 / 12.0),
+        (r"years?|yrs?|yr\b|y\b|лет|год\w*", 365.25),
+    )
+    parsed = []
+    explicit_units = []
+    for match in numbers:
+        tail = text[match.end():match.end() + 16]
+        unit_value = None
+        for pattern, days in unit_patterns:
+            unit_match = re.match(r"\s*(?:" + pattern + r")", tail)
+            if unit_match:
+                unit_value = days
+                explicit_units.append(days)
+                break
+        parsed.append(float(match.group(0)))
+
+    if explicit_units:
+        common_unit = explicit_units[0] if len(set(explicit_units)) == 1 else None
+        values = []
+        for number, match in zip(parsed, numbers):
+            tail = text[match.end():match.end() + 16]
+            unit_value = None
+            for pattern, days in unit_patterns:
+                if re.match(r"\s*(?:" + pattern + r")", tail):
+                    unit_value = days
+                    break
+            if unit_value is None:
+                unit_value = common_unit or 365.25
+            values.append(round(number * unit_value, 4))
+    else:
+        values = [round(number * 365.25, 4) for number in parsed]
+
+    if len(values) >= 2:
+        return values[0], values[1]
+    if re.search(r"\b(?:under|younger than|less than|up to|below|до|младше)\b", text):
+        return None, values[0]
+    return values[0], None
 
 def _text_match(expected, observed, threshold=0.75):
     left, right = _criteria_tokens(expected), _criteria_tokens(observed)
@@ -210,8 +244,10 @@ def _exclusion_text(value):
 
 
 def _protocol_age(value):
-    match = re.search(r"(\d+)\s*(?:years?|лет)", str(value or ""), re.I)
-    return int(match.group(1)) if match else None
+    parsed = _age_range(value)
+    if not parsed:
+        return None
+    return parsed[0] if parsed[0] is not None else parsed[1]
 
 
 def assess_protocol_applicability(trial, definition, indication):
