@@ -279,7 +279,8 @@ test("ambiguous therapy search lets the user choose a candidate ID", async ({ pa
   await page.getByRole("button", { name: /C34 · Злокачественное новообразование бронхов/ }).click()
   await expect(page.getByRole("heading", { name: /C34 · Злокачественное новообразование бронхов/ })).toBeVisible()
   expect(submitted).toHaveLength(2)
-  expect(submitted[0]).toMatchObject({ kind: "therapy", query: "malignant neoplasm", selection: undefined })
+  expect(submitted[0]).toMatchObject({ kind: "therapy", query: "malignant neoplasm" })
+  expect(submitted[0].selection).toBeUndefined()
   expect(submitted[1]).toMatchObject({ kind: "therapy", query: "malignant neoplasm", selection: "c34-lung-cancer" })
 })
 
