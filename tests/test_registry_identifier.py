@@ -1,6 +1,6 @@
 from types import SimpleNamespace
 
-from radar.commercial.identity_resolution import NCT_ID, resolve_trial_identifier
+from radar.commercial.identity_resolution import NCT_ID, resolve_molecule, resolve_trial_identifier
 
 
 def client_for(interventions, nct="NCT05929066"):
@@ -86,3 +86,20 @@ def test_unprepared_molecule_mavacamten_uses_the_same_generic_identifier_path():
     assert result["status"] == "unique_source_candidate"
     assert result["clinical_search_terms"] == ["Mavacamten"]
     assert result["registry"]["nct"] == "NCT04349072"
+
+
+def test_unmapped_research_code_is_forwarded_as_literal_registry_search():
+    class EmptyRegistrySearch:
+        def get(self, url):
+            return SimpleNamespace(
+                payload={"molecules": [], "page_meta": {"total_count": 0}},
+                reference=lambda: {"url": url, "source_date": "2026-06-03"},
+            )
+    result = resolve_molecule(
+        EmptyRegistrySearch(), "LY3437943",
+        grls_loader=lambda query, identity_lookup=False: {"products": []},
+        crosswalk_path=None,
+    )
+    assert result["status"] == "literal_registry_search_only"
+    assert result["clinical_search_terms"] == ["LY3437943"]
+    assert result["search_query"] == "LY3437943"

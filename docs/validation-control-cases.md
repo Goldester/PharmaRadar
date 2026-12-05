@@ -58,3 +58,5 @@ All per-INN records retain the molecule name, country, date, source and method s
 ## Trial eligibility versus Russian population
 
 The ClinicalTrials.gov eligibility module is retained as protocol evidence and matched against the source-defined target cohort. Age and condition fields are checked separately from severity, treatment-line and exclusion language. If those criteria are not fully mapped, a candidate cohort count remains a benchmark and the first missing link is protocol applicability. No trial enrollment count is transferred to the Russian population.
+
+Research-code aliases are handled as literal search inputs through the same registry adapters, not by a fixed production lookup table. Examples on the control records include retatrutide / LY3437943, dupilumab / REGN668, and mavacamten / MYK-461. The resolver preserves the original code as a clinical-search term when no exact ChEMBL or curated crosswalk identity is confirmed; the study intervention must still verify the candidate.
