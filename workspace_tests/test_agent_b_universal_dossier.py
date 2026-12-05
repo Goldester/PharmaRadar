@@ -242,7 +242,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         snapshot = {
             "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
             "receipt": "receipt-1", "sha256": "abc", "as_of": "2026-01-01",
-            "products": [{"registration": "LP-001", "product": "Example", "status": "Active"}],
+            "products": [{"registration": "LP-001", "product": "Example", "inn": "dupilumab", "status": "Active"}],
             "status_products": [],
         }
         registration = _registration_fact(None, "RU", "dupilumab", page,
@@ -437,6 +437,23 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(len(chosen), 2)
         self.assertEqual([x["trials"][0]["nct"] for x in chosen], ["NCT01859988", "NCT04349072"])
         self.assertEqual(deferred, [])
+
+
+
+
+    def test_grls_fuzzy_or_wrong_inn_row_is_not_verified(self):
+        page = {"country": "RU", "documents": []}
+        wrong_snapshot = {
+            "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
+            "receipt": "receipt-wrong", "sha256": "abc", "as_of": "2026-01-01",
+            "products": [{"registration": "LP-002", "product": "Mavacamten",
+                          "inn": "mavacamten", "status": "Active"}],
+            "status_products": [],
+        }
+        result = _registration_fact(None, "RU", "dupilumab", page,
+                                    grls_lookup=lambda name: wrong_snapshot)
+        self.assertEqual(result["status"], "missing")
+        self.assertIsNone(result["value"])
 
 
 if __name__ == "__main__":
