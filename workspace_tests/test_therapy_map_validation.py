@@ -70,3 +70,29 @@ class TestTherapyMapValidation(unittest.TestCase):
         assert not any(row.get("doc_id") == "US:AAN:PD:2021" for row in pages["US"]["recommendations"])
         assert not any(row.get("doc_id") == "JP:JSN:PD:2018" for row in pages["JP"]["recommendations"])
         assert not any(row.get("doc_id") == "CN:CMA:PD:2026:5" for row in pages["CN"]["recommendations"])
+
+    def test_k50_us_crohn_catalogue_metadata_attaches_without_projecting_recommendations(self):
+        reference = (
+            {"K50": "Crohn disease"},
+            {"K50": ["Болезнь Крона"]},
+            {},
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            store = Store(Path(tmp))
+            with patch.object(therapy, "reference", return_value=reference):
+                result = therapy.build(
+                    store, Operation(kind="therapy", query="K50"), Job()
+                )
+
+        pages = {page["country"]: page for page in result["countries"]}
+        us_page = pages["US"]
+        doc_ids = {row["id"] for row in us_page["documents"]}
+        assert {"US:ACG:CD:2025", "US:AGA:CD:2025"}.issubset(doc_ids)
+        assert not any(
+            row.get("doc_id") in {"US:ACG:CD:2025", "US:AGA:CD:2025"}
+            for row in us_page["recommendations"]
+        )
+        assert any(
+            row.get("source") == us_guideline_facts.SOURCE_NAME
+            for row in us_page["discovery"]["sources"]
+        )
