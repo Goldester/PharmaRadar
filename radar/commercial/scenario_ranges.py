@@ -237,7 +237,7 @@ def _valid_candidate(record, field, unit, target, tier):
 def _bounds(record, field, tier):
     low = _number(record.get("low"))
     high = _number(record.get("high"))
-    value = _number(record.get("value"))
+    value = _number(record.get("value", record.get("base")))
     if low is not None or high is not None:
         if low is None or high is None or low > high:
             return None
@@ -410,7 +410,7 @@ def _scenario_input(range_record, field, scenario):
     result.pop("low", None)
     result.pop("base", None)
     result.pop("high", None)
-    value = range_record.get(scenario)
+    value = range_record.get({"pessimistic": "low", "base": "base", "optimistic": "high"}[scenario])
     result.update(
         value=value,
         unit=FIELD_UNITS[field],
@@ -497,18 +497,30 @@ def build_scenario_ranges(
             "usable_in_financial_model": False,
         }
 
+    condition_keys = {
+        "development": ("rights", "freedom_to_operate", "development_capability", "development_budget"),
+        "licensing": ("rights", "freedom_to_operate", "contract_terms"),
+        "localization": ("rights", "freedom_to_operate", "production_capability", "site_qualification",
+                         "transfer_requirements", "contract_terms"),
+        "rights_acquisition": ("rights", "freedom_to_operate", "contract_terms"),
+    }
     route_output = {}
     for route in ROUTES:
         supplied = _mapping(route_conditions.get(route))
+        conditions = {
+            name: _condition(supplied.get(name), name)
+            for name in condition_keys[route]
+        }
+        route_verified = all(item["status"] == "verified" for item in conditions.values())
         route_output[route] = {
             "feasibility": {
-                "status": "conditional" if (
-                    _condition(supplied.get("rights"), "rights")["status"] == "verified"
-                    and (route != "localization" or
-                         _condition(supplied.get("production_capability"), "production_capability")["status"] == "verified")
-                ) else "unverified",
-                "rights": _condition(supplied.get("rights"), "rights"),
-                "production_capability": _condition(supplied.get("production_capability"), "production_capability"),
+                "status": "verified" if route_verified else "unverified",
+                "conditions": conditions,
+                "rights": conditions["rights"],
+                "production_capability": conditions.get(
+                    "production_capability",
+                    {"status": "not_applicable", "missing_reason": None},
+                ),
                 "required_conditions": list(ROUTE_REQUIREMENTS[route]),
                 "automatic_selection": False,
             },
