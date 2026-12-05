@@ -191,3 +191,5 @@ Finance must never use this count as Russian patients, eligible population, dema
 The edition-date evidence also carries \`edition_status\`: \`verified\` when the edition value has a source URL, \`benchmark\` when a value exists without a source locator, and \`missing\` when no edition value is available. The edition's year/month precision does not populate the first-inclusion date.
 
 A valued RU eligible-cohort candidate tied to a selected study must include a protocol applicability assessment. If the assessment is absent, the finance contract synthesizes a \`missing\` applicability fact, retains the candidate only as \`benchmark\`, and blocks actual eligibility/revenue promotion. If no valued cohort candidate exists, the first missing link remains the earlier missing cohort/denominator stage rather than being incorrectly reported as protocol applicability.
+
+When protocol applicability blocks a candidate, \`first_missing_link\` includes both \`missing_criteria\` and exact \`mismatches\` (target value versus protocol value). Its \`required_evidence\` lists the missing criteria or conflicting fields, and \`next_action\` describes how to resolve them.
