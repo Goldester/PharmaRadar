@@ -322,7 +322,8 @@ class ScenarioRangeTests(unittest.TestCase):
         )
         result = build_scenario_ranges(SCOPE, {"manufacturer_net_rub_per_pack": price})
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
-\n    def test_route_rights_and_manufacturing_are_separate_conditions(self):
+
+    def test_route_rights_and_manufacturing_are_separate_conditions(self):
         result = build_scenario_ranges(
             SCOPE, {},
             route_conditions={
