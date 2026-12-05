@@ -8,7 +8,7 @@ on:
         default: false
   pull_request:
   push:
-    branches: [main]
+    branches: [main, codex/b-release-candidate]
 permissions:
   contents: read
 jobs:
@@ -166,12 +166,14 @@ jobs:
           runner.os == 'Linux' &&
           ((github.event_name == 'workflow_dispatch' && inputs.live_sources) ||
            (github.event_name == 'pull_request' &&
-            github.event.pull_request.head.ref == 'codex/b-release-candidate'))
+            github.event.pull_request.head.ref == 'codex/b-release-candidate') ||
+           (github.event_name == 'push' &&
+            github.ref == 'refs/heads/codex/b-release-candidate'))
         timeout-minutes: 15
         run: |
           cd ../candidate
           source ../freeze/bin/activate
-          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" || "$GITHUB_EVENT_NAME" == "push" ]]; then
             python tools/accept_sources_live.py --held-out
           else
             python tools/accept_sources_live.py

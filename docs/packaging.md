@@ -75,7 +75,7 @@ Workflow собирает и запускает standalone smoke на Linux, Win
 
 ### Held-out live-source acceptance
 
-On PR `codex/b-release-candidate`, the Linux job runs the installed-demo/offline
+On push to `codex/b-release-candidate`, the Linux job runs the installed-demo/offline
 acceptance first, then checks the held-out pair `C34` and `osimertinib` once
 each against live providers in a fresh temporary profile. The output preserves
 resolution candidates, country/source coverage, official-statistics match
