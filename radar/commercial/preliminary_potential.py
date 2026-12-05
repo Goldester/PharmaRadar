@@ -123,8 +123,8 @@ def price_match_candidates(item, role):
         if (_key(price.get("inn")) != _key(item.get("query"))
                 or _key(grls.get("inn")) != _key(item.get("query"))
                 or not grls.get("registration") or not price.get("registration")
-                or re.sub(r"\\W+", "", str(price.get("registration")).upper())
-                   != re.sub(r"\\W+", "", str(grls.get("registration")).upper())):
+                or re.sub(r"\W+", "", str(price.get("registration")).upper())
+                   != re.sub(r"\W+", "", str(grls.get("registration")).upper())):
             continue
         try:
             value = Decimal(str(price.get("ceiling_rub_ex_vat")))
@@ -164,6 +164,10 @@ def price_anchors(item, role):
                 or not price.get("effective_raw") or not price.get("registry_id")
                 or not receipt.get("url") or not receipt.get("retrieved_at")
                 or not receipt.get("sha256") or not grls.get("registration")
+                or link.get("presentation_match") not in (None, "exact_text")
+                or not price.get("registration")
+                or re.sub(r"\W+", "", str(price.get("registration")).upper())
+                   != re.sub(r"\W+", "", str(grls.get("registration")).upper())
                 or _key(price.get("inn")) != _key(item.get("query"))
                 or _key(grls.get("inn")) != _key(item.get("query"))):
             continue
@@ -177,6 +181,7 @@ def price_anchors(item, role):
             "kind": "registered_ceiling", "status": "observed_not_net",
             "value_rub": str(value), "unit": "one_registered_pack",
             "presentation": price["presentation"], "registration": grls["registration"],
+            "presentation_match": link.get("presentation_match") or "not_established",
             "registry_id": price["registry_id"], "source": receipt,
             "source_date": price["effective_raw"], "registry_url": price.get("registry_url"),
             "method": "Exact INN and registration match; active marker as observed; no VAT.",
