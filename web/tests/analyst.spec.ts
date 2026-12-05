@@ -305,7 +305,7 @@ test("demo package is available only when the server confirms the isolated demo 
   await page.reload()
   await expect(page.getByRole("button", { name: "Загрузить пример" })).toBeVisible()
   let submitted: Record<string, unknown> | undefined
-  const rawDemo = '{\\n  "schema": "pharmaradar.commercial.route_comparison.v1",\\n  "demo_profile": true,\\n  "demo_disclaimer": "synthetic",\\n  "baseline_phase": 2.0,\\n  "routes": {}\\n}\\n'
+  const rawDemo = '{\n  "schema": "pharmaradar.commercial.route_comparison.v1",\n  "demo_profile": true,\n  "demo_disclaimer": "synthetic",\n  "baseline_phase": 2.0,\n  "routes": {}\n}\n'
   const demo = JSON.parse(rawDemo)
   await page.route("**/api/v1/jobs", async (route) => {
     submitted = route.request().postDataJSON()
@@ -322,5 +322,5 @@ test("demo package is available only when the server confirms the isolated demo 
   await expect(page.getByText("Полный демонстрационный пакет загружен в редактор")).toBeVisible()
   const editor = page.getByRole("textbox", { name: "Пакет проверки" })
   await expect(editor).toHaveValue(rawDemo)
-  await expect(editor).toHaveValue(/"baseline_phase": 2\\.0/)
+  await expect(editor).toHaveValue(/"baseline_phase": 2\.0/)
 })
