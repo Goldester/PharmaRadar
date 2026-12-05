@@ -156,7 +156,14 @@ def _protocol_verified(scope):
     )
 
 
-def _exact_scope_match(record, target):
+def _population_signature(scope):
+    for name in ("population_id", "population_definition", "criteria_signature", "denominator_definition"):
+        if scope.get(name):
+            return name, scope.get(name)
+    return None, None
+
+
+def _exact_scope_match(record, target, field):
     candidate = _mapping(record.get("scope"))
     territory = candidate.get("territory") or candidate.get("country") or record.get("territory")
     indication = candidate.get("indication") or record.get("indication")
@@ -165,23 +172,69 @@ def _exact_scope_match(record, target):
         return False
     if _key(indication) != _key(target.get("indication")):
         return False
-    if target.get("molecule") and molecule and _key(molecule) != _key(target.get("molecule")):
-        return False
-    if target.get("nct") and candidate.get("nct") and candidate.get("nct") != target.get("nct"):
-        return False
-    target_population = target.get("population_id")
-    candidate_population = candidate.get("population_id")
-    if target_population and candidate_population and target_population != candidate_population:
-        return False
+
+    if field in {"eligible_patients", "access_fraction", "share_fraction"}:
+        target_name, target_population = _population_signature(target)
+        candidate_name, candidate_population = _population_signature(candidate or record)
+        if not target_population or not candidate_population or target_name != candidate_name:
+            return False
+        if _key(target_population) != _key(candidate_population):
+            return False
+
+    if field in {"share_fraction", "packs_per_treated_patient_year", "manufacturer_net_rub_per_pack"}:
+        if not target.get("molecule") or not molecule or _key(molecule) != _key(target.get("molecule")):
+            return False
+
+    if field in {"packs_per_treated_patient_year", "manufacturer_net_rub_per_pack"}:
+        target_presentation = (
+            target.get("presentation_id") or target.get("presentation") or target.get("pack_id")
+        )
+        candidate_presentation = (
+            candidate.get("presentation_id") or candidate.get("presentation") or candidate.get("pack_id")
+            or record.get("presentation_id") or record.get("presentation") or record.get("pack_id")
+        )
+        if not target_presentation or not candidate_presentation:
+            return False
+        if _key(target_presentation) != _key(candidate_presentation):
+            return False
+
+    if field == "duration_months":
+        metric = record.get("metric")
+        trial_specific = (
+            record.get("evidence_basis") == "trial"
+            or metric in {"trial_treatment_duration", "trial_follow_up"}
+            or bool(candidate.get("nct") or record.get("nct") or record.get("trial_id"))
+        )
+        if trial_specific:
+            candidate_nct = candidate.get("nct") or record.get("nct")
+            if not target.get("nct") or candidate_nct != target.get("nct"):
+                return False
+        else:
+            target_name, target_population = _population_signature(target)
+            candidate_name, candidate_population = _population_signature(candidate or record)
+            if target_population and (
+                not candidate_population or target_name != candidate_name
+                or _key(target_population) != _key(candidate_population)
+            ):
+                return False
+
+    if field in ROUTE_COST_FIELDS:
+        target_route = field.split(".", 1)[0]
+        candidate_route = candidate.get("route") or record.get("route")
+        if candidate_route != target_route:
+            return False
+        currency = candidate.get("currency") or record.get("currency")
+        if currency and currency != "RUB" and not record.get("normalized_to_target_currency"):
+            return False
     return True
 
 
 def _compatible(record, target, tier, field):
     marker = record.get("scope_match")
     if tier == "direct":
-        if marker in (True, "exact", "exact_target"):
-            return True
-        return _exact_scope_match(record, target)
+        if marker not in (True, "exact", "exact_target") and not _exact_scope_match(record, target, field):
+            return False
+        return _exact_scope_match(record, target, field)
 
     if tier == "analog":
         if marker not in ("same_indication", "same_class", "comparable", "same_population"):
