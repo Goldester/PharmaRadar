@@ -813,6 +813,14 @@ function FinanceReport({ r }: { r: Obj }) {
               })}</tbody>
             </table>
           </div>
+          {r.conditional_policy&&<section className="notice my-4">
+            <h3>Условный экономический приоритет · не подтверждение реализуемости</h3>
+            <p>{str(r.conditional_notice)}</p>
+            <div className="scrollTable"><table><thead><tr><th>Сценарий</th><th>Максимальный условный NPV</th><th>NPV Изварино</th><th>Блокеры</th></tr></thead><tbody>{scenarioNames.map(name=>{
+              const first=object(object(object(decision.conditional_scenario_priority)[name]).first)
+              return <tr key={name}><td>{scenarioLabels[name]}</td><td>{routeNames[str(first.route,"")]||"Не определён"}</td><td>{money(first.expected_npv,currency)}</td><td>{array(first.blockers).map(x=>String(x)).join("; ")||"—"}</td></tr>
+            })}</tbody></table></div>
+          </section>}
           <h3 className="mt-4">Цена и когорта безубыточности</h3>
           <p className="caption">Порог рассчитан по дисконтированным денежным потокам Изварино. Если COGS, роялти или постоянные затраты не внесены в ledger, порог является нижней оценкой, а не полной маржой.</p>
           <div className="scrollTable">
