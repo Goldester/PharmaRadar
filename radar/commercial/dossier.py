@@ -399,6 +399,8 @@ def build_dossier(payload, *, allow_demo=False):
     return {
         "schema_version": 1,
         "status": overall,
+        **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
+           if payload.get("demo_profile") is True else {}),
         "candidate": candidate,
         "reviewed_forecast_inputs": reviewed,
         "patient_forecast": forecast,
@@ -989,6 +991,8 @@ def build_route_comparison(payload, *, allow_demo=False):
                                  discount_rate=rates[name].get(owner))
         rankings[name] = owners
     return dict(schema=ROUTE_COMPARISON_SCHEMA, status="reviewed_comparison_not_decision",
+                **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
+                   if payload.get("demo_profile") is True else {}),
                 basis={**basis, "demand_population_basis": demand_population_basis},
                 routes=rows, refusal=baseline, rankings=rankings,
                 calculations=calculations, weights=None,
