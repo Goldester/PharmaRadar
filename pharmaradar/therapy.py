@@ -1,5 +1,6 @@
 """Build, persist and query the personal therapy map with independent country coverage."""
 
+import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import cache, partial
 import json
