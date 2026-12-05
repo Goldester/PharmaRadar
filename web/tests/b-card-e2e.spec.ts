@@ -244,7 +244,8 @@ test("structured assumptions preserve identity and invalidate only commercial ap
 })
 
 
-test("ordinary README process: upload pending packet, fill forms, approve, calculate and reject stale finance",async({page})=>{
+test("ordinary README process: upload pending packet, fill forms, approve, calculate, export XLSX and reject stale finance",async({page},info)=>{
+  test.setTimeout(180_000)
   const normal=process.env.PHARMARADAR_ZIP_URL
   test.skip(!normal,"Run tools/b_acceptance_zip.py for ordinary launch acceptance")
   await page.goto(normal+"/#commercial?tab=1")
@@ -339,6 +340,26 @@ test("ordinary README process: upload pending packet, fill forms, approve, calcu
   expect(await table.locator("tbody tr").count()).toBe(3)
   expect(await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))).toEqual(["7800","6600","0"])
   await expect(page.getByRole("heading",{name:"Изварино Фарма"})).toBeVisible()
+  const uiRevenue=await table.locator("tbody tr td:last-child").evaluateAll(cells=>cells.map(c=>c.getAttribute("title")))
+  const financeXlsx=page.getByRole("link",{name:"Скачать XLSX"}).last()
+  await expect(financeXlsx).toBeVisible()
+  const [financeDownload]=await Promise.all([page.waitForEvent("download"),financeXlsx.click()])
+  expect(financeDownload.suggestedFilename()).toMatch(/\\.xlsx$/i)
+  const workbook=info.outputPath("ordinary-finance.xlsx")
+  await financeDownload.saveAs(workbook)
+  const parity=execFileSync(python,["-c",String.raw`
+import json,sys
+from openpyxl import load_workbook
+book=load_workbook(sys.argv[1],data_only=True)
+required={"Итог","Воронка","Сценарии","Годовой прогноз","Денежные потоки","Подтверждения"}
+assert required.issubset(book.sheetnames), sorted(required-set(book.sheetnames))
+actual=[str(row[8]) for row in book["Годовой прогноз"].iter_rows(min_row=2,values_only=True) if row[8] is not None]
+expected=json.loads(sys.argv[2])
+assert actual==expected, (actual,expected)
+assert book["Воронка"].max_row>1
+print("Ordinary UI/XLSX parity:",actual)
+`,workbook,JSON.stringify(uiRevenue)],{cwd:root,encoding:"utf8"})
+  expect(parity).toContain("Ordinary UI/XLSX parity:")
   // A later edit cannot silently reuse the old signed financial inputs.
   await fill("Цена нетто за единицу терапии · значение","20")
   await expect(page.getByRole("heading",{name:"Пациенты и выручка"})).toHaveCount(0)
