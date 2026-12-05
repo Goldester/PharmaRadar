@@ -101,6 +101,37 @@ def _indication_selection_basis(group, candidate_groups, explicit_indication):
     return ("Condition appears in the registry record but not the study title; retained as research context.")
 
 
+
+
+def _trial_count_evidence(group):
+    unique = {}
+    for trial in group.get("trials", []):
+        nct = trial.get("nct")
+        if nct:
+            unique.setdefault(nct, trial)
+    sources, dates = [], []
+    for trial in unique.values():
+        source = trial.get("source")
+        if isinstance(source, dict):
+            sources.append(source)
+            raw_date = trial.get("last_update") or source.get("source_date") or source.get("retrieved_at")
+        else:
+            raw_date = trial.get("last_update")
+        if isinstance(raw_date, str) and raw_date.strip():
+            value = raw_date.strip()
+            dates.append(value[:10] if re.match(r"^\d{4}-\d{2}-\d{2}T", value) else value)
+    latest = max(dates) if dates else None
+    precision = ("day" if latest and re.fullmatch(r"\d{4}-\d{2}-\d{2}", latest) else
+                 "month" if latest and re.fullmatch(r"\d{4}-\d{2}", latest) else
+                 "year" if latest and re.fullmatch(r"\d{4}", latest) else None)
+    return {
+        "value": len(unique), "status": "benchmark", "unit": "studies",
+        "country": "global", "date": latest, "date_precision": precision,
+        "source": sources,
+        "method": "Count of distinct NCT records returned by the bounded ClinicalTrials.gov discovery result; not the total trial universe and never a patient/population denominator.",
+    }
+
+
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
@@ -277,6 +308,8 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             "indication_inventory": [
                 {"condition": g["condition"], "concept": concept(g["condition"]),
                  "role": _indication_role(g, groups)[0],
+                 "trial_count": _trial_count_evidence(g)["value"],
+                 "trial_count_evidence": _trial_count_evidence(g),
                  "commercial_eligible": False,
                  "commercial_candidate": _indication_role(g, groups)[1],
                  "commercial_eligibility_status": "missing",
@@ -284,8 +317,11 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                  "title_supported": _title_supported_condition(g),
                  "ncts": sorted({t["nct"] for t in g["trials"]})}
                 for g in [*groups, *research_contexts]],
-            "research_contexts": [{"condition": g["condition"], "commercial_eligible": False,
-                "commercial_candidate": False, "commercial_eligibility_status": "missing",
+            "research_contexts": [{"condition": g["condition"],
+                "trial_count": _trial_count_evidence(g)["value"],
+                "trial_count_evidence": _trial_count_evidence(g),
+                "commercial_eligible": False, "commercial_candidate": False,
+                "commercial_eligibility_status": "missing",
                 "ncts": sorted({t["nct"] for t in g["trials"]})} for g in research_contexts],
             "deferred_indications": [g["condition"] for g in deferred],
             "deferred_indication_contexts": [{"condition": g["condition"], "concept": concept(g["condition"]),
