@@ -176,7 +176,7 @@ class CommercialExportTest(unittest.TestCase):
                             for row in funnel))
         self.assertTrue(any(isinstance(row[0], str) and "manufacturer_net_rub_per_pack" in str(row[1]) for row in summary))
         sources = list(workbook["Источники"].values)
-        self.assertTrue(any(isinstance(row[0], str) and row[0] == "https://example.org/cohort" for row in sources))
+        self.assertTrue(any(isinstance(row[1], str) and row[1] == "https://example.org/cohort" for row in sources))
 
 
     def test_empty_revenue_contract_scenarios_remain_blank_without_chart_or_zero(self):
