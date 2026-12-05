@@ -17,10 +17,14 @@ class FinanceDemoTest(unittest.TestCase):
         for route in result["routes"].values():
             self.assertEqual(route["status"], "modelled")
             self.assertEqual(set(route["scenarios"]), {"pessimistic", "base", "optimistic"})
-        for route in result["calculations"].values():
+        for route_name, route in result["calculations"].items():
             self.assertEqual(route["status"], "reviewed_scenarios")
             for case in route["cases"].values():
-                self.assertEqual(case["status"], "complete")
+                self.assertIn(case["status"], {"complete", "partial"})
+                self.assertEqual(case["patient_forecast"]["status"], "complete")
+                self.assertEqual(case["cashflow"]["perspectives"]["izvarino"]["status"], "complete")
+                partner_status = case["cashflow"]["perspectives"]["manufacturing_partner"]["status"]
+                self.assertEqual(partner_status, "complete" if route_name == "localization" else "not_modelled")
                 self.assertEqual(case["candidate"]["identity_review"]["status"], "approved")
                 self.assertEqual(case["candidate"]["review"]["status"], "approved")
 
