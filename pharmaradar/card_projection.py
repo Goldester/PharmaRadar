@@ -255,6 +255,34 @@ def project(dossier, ranking_context=None):
                         add('Расчёт когорты · источники',field,fact,path,step)
                         if step.get('low')!=step.get('high'):
                             range_rows('Расчёт когорты · источники',field,{**fact,'low':step.get('low'),'high':step.get('high')},path,step)
+            protocol_candidate = obj(cohort.get('protocol_unverified_candidate'))
+            if protocol_candidate:
+                candidate_reason = (protocol_candidate.get('reason')
+                                    or 'Протокольная применимость не подтверждена; кандидат не является eligible.')
+                add('Экспертный разбор когорты',
+                    'Непроверенный кандидат когорты — benchmark, не eligible',
+                    {'value': protocol_candidate.get('value'), 'unit': protocol_candidate.get('unit'),
+                     'status': 'benchmark', 'reason': candidate_reason},
+                    cp+'/protocol_unverified_candidate',
+                    {'scope': cohort.get('scope'),
+                     'protocol_applicability': cohort.get('protocol_applicability'),
+                     'candidate': protocol_candidate})
+                for j, step in enumerate(arr(protocol_candidate.get('steps'))):
+                    step = obj(step)
+                    unit = step.get('unit')
+                    value = step.get('value')
+                    if unit == 'fraction' and value is None and step.get('low') == step.get('high'):
+                        value = step.get('low')
+                    field = ('Исходный знаменатель (benchmark)' if j == 0
+                             else 'Условная клиническая доля (benchmark) '+str(j))
+                    fact = {'value': value, 'unit': unit, 'status': 'benchmark',
+                            'reason': 'Протокольная применимость не подтверждена; не использовать как eligible или финансовый вход.'}
+                    path = cp+'/protocol_unverified_candidate/steps/'+str(j)
+                    add('Расчёт когорты · источники', field, fact, path, step)
+                    if step.get('low') != step.get('high'):
+                        range_rows('Расчёт когорты · источники', field,
+                                   {**fact, 'low': step.get('low'), 'high': step.get('high')},
+                                   path, step)
             scoped_scope=obj(scoped.get('scope'))
             cohort_scope=obj(cohort.get('scope'))
             sp=fp+'/scoped_market_funnel'

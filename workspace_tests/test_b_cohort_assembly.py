@@ -121,7 +121,11 @@ class CohortAssemblyTests(unittest.TestCase):
             self.assertFalse(p["usable_in_financial_model"])
             source_rows=[r for r in p["cards"][0]["rows"] if r["group"]=="Расчёт когорты · источники"]
             self.assertEqual([r["value"] for r in source_rows],[1000,"0.4","0.25"])
+            self.assertTrue(all(r["status"]=="benchmark" for r in source_rows))
             self.assertTrue(all(YEAR in r["dates"] and "example.invalid" in r["links"] for r in source_rows))
+            benchmark_rows=[r for r in p["cards"][0]["rows"] if r["group"]=="Экспертный разбор когорты"
+                            and r["value"]==100 and r["status"]=="benchmark"]
+            self.assertEqual(len(benchmark_rows),1)
             book=load_workbook(BytesIO(workbook(p)))
             self.assertIsNone(book["Карточка"]["E2"].value)
             funnel_rows=list(book["Воронка"].iter_rows(values_only=True))
