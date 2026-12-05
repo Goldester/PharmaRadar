@@ -20,7 +20,7 @@ def run(client, *, timeout=150, **operation):
     started = monotonic()
     deadline = started + timeout
     history, trace = [], {}
-    diagnostic = operation.get("kind") == "commercial"
+    diagnostic = operation.get("kind") in {"commercial", "therapy"}
 
     def observe(job):
         nonlocal trace
