@@ -19,6 +19,16 @@ from pharmaradar.packages import Problem
 class FinanceDemoTest(unittest.TestCase):
     def test_all_four_routes_and_three_scenarios_use_real_engine(self):
         package = build_demo_package()
+        self.assertEqual(package["molecule"], "Retatrutide · синтетическое демо")
+        self.assertEqual(package["indication"], "Ожирение · синтетическая демо-когорта")
+        candidate = package["routes"]["localization"]["cases"]["base"]["candidate"]
+        self.assertEqual(candidate["nct"], "NCT99999999")
+        self.assertEqual(candidate["label"], "Retatrutide · синтетическое демо")
+        self.assertEqual(candidate["indication"], "Ожирение · синтетическая демо-когорта")
+        self.assertTrue(candidate["registry_match"]["synthetic_placeholder"])
+        self.assertTrue(candidate["registry_match"]["source"]["synthetic_demo"])
+        self.assertEqual(candidate["registry_match"]["source"]["source_type"],
+                         "synthetic_clinicaltrials_api_cache")
         result = build_route_comparison(package, allow_demo=True)
         self.assertEqual(set(result["routes"]), {
             "development", "licensing", "localization", "rights_acquisition",
