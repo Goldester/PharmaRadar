@@ -230,6 +230,34 @@ def main():
                     raise RuntimeError(
                         f"Ambiguous query did not preserve candidate selection: {summary}"
                     )
+                # The UI's candidate buttons resubmit the same query with the
+                # selected disease ID. Verify that this follow-up resolves the
+                # ambiguity instead of merely hiding the candidate list.
+                selected_code = "C34"
+                candidate = next(
+                    (row for row in (result.get("resolution", {}).get("candidates") or [])
+                     if row.get("code") == selected_code),
+                    None,
+                )
+                if not candidate or not candidate.get("id"):
+                    raise RuntimeError(
+                        f"Ambiguous query did not offer selectable candidate {selected_code}: {summary}"
+                    )
+                selected_id = candidate["id"]
+                selected_result = run(
+                    client, kind="therapy", query=AMBIGUOUS_QUERY,
+                    selection=selected_id, live=True,
+                    icd_consent=True, timeout=150,
+                )
+                selected_summary = therapy_detail(selected_result)
+                report(f"{AMBIGUOUS_QUERY} · user selection {selected_code}", selected_summary)
+                if (selected_summary["job"] != "done" or selected_summary["error"]
+                        or selected_summary.get("resolution") != "resolved"
+                        or selected_summary.get("selected") != selected_code):
+                    raise RuntimeError(
+                        f"Ambiguous query selection {selected_code} did not resolve: {selected_summary}"
+                    )
+
                 if not args.therapy_only:
                     for inn in MOLECULE_CASES:
                         result = run(

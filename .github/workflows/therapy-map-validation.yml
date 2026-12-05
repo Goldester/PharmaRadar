@@ -13,6 +13,9 @@ on:
       - "radar/icd_reference.py"
       - "tests/test_authorized_asia.py"
       - "tests/test_icd_reference.py"
+      - "tests/test_therapy_map_timing.py"
+      - "tests/test_therapy_regulatory_status.py"
+      - "web/tests/analyst.spec.ts"
       - "workspace_tests/test_therapy_source_status.py"
       - "workspace_tests/test_guideline_followup.py"
       - "workspace_tests/test_russian_catalog_receipt_status.py"
@@ -46,6 +49,9 @@ jobs:
       - name: Run offline ICD and source-status regressions
         run: |
           python -m unittest discover -s tests -p 'test_icd_reference.py'
+          python -m unittest discover -s tests -p 'test_therapy_map_timing.py'
+          python -m unittest discover -s tests -p 'test_therapy_regulatory_status.py'
+          python -m unittest discover -s workspace_tests -p 'test_therapy_map_validation.py'
           python -m unittest discover -s tests -p 'test_authorized_asia.py'
           python -m unittest discover -s tests -p 'test_cn_guideline_facts.py'
           python -m unittest discover -s tests -p 'test_jp_guideline_facts.py'
