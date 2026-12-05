@@ -14,11 +14,8 @@ permissions:
 jobs:
   desktop:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name != 'pull_request' &&
-       github.event.repository.private == false)
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
@@ -177,6 +174,7 @@ jobs:
             python tools/accept_sources_live.py --held-out
           else
             python tools/accept_sources_live.py
+          fi
       - name: Stage standalone candidate artifact
         if: always()
         run: |
@@ -192,4 +190,3 @@ jobs:
           path: release-artifacts/*
           if-no-files-found: warn
           retention-days: 7
-          fi
