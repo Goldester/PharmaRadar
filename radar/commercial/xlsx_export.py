@@ -230,6 +230,7 @@ def _summary_rows(result, cases):
             (f"Подтверждённые входы и оценка revenue_contract · {indication}", actual),
             (f"Benchmark · зарегистрированный ceiling · {indication}",
              (revenue_contract.get("benchmarks") or {}).get("registered_ceiling")),
+            (f"Revenue contract используется в NPV? · {indication}", revenue_contract.get("usable_in_financial_model")),
             (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
         ])
     for indication, nct, contract in _contracts(result):
