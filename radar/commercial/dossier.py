@@ -126,6 +126,14 @@ def _reviewed_evidence(inputs):
 def _validate_candidate(candidate, payload, *, allow_demo=False):
     if not isinstance(candidate, dict):
         raise ValueError("candidate: expected an object")
+    if not allow_demo:
+        for field in ("identity_review", "review"):
+            approval = candidate.get(field)
+            if isinstance(approval, dict) and (
+                approval.get("demo_only") is True
+                or str(approval.get("reviewer") or "").strip().casefold().startswith("demo only")
+            ):
+                raise ValueError("Synthetic demo approvals are invalid outside the isolated demo profile")
     nct = _text(candidate.get("nct"), "candidate.nct").upper()
     if len(nct) != 11 or not nct.startswith("NCT") or not nct[3:].isdigit():
         raise ValueError("candidate.nct: expected NCT followed by eight digits")
@@ -188,12 +196,6 @@ def _validate_candidate(candidate, payload, *, allow_demo=False):
     review = candidate.get("review")
     if not isinstance(review, dict) or review.get("status") != "approved":
         raise ValueError("candidate.review.status must be approved before financial modeling")
-    if not allow_demo and any(
-        approval.get("demo_only") is True
-        or str(approval.get("reviewer") or "").strip().casefold().startswith("demo only")
-        for approval in (identity_review, review)
-    ):
-        raise ValueError("Synthetic demo approvals are invalid outside the isolated demo profile")
     _text(identity_review.get("reviewer"), "candidate.identity_review.reviewer")
     _text(identity_review.get("rationale"), "candidate.identity_review.rationale")
     _text(identity_review.get("evidence_locator"), "candidate.identity_review.evidence_locator")
