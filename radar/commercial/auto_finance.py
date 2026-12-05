@@ -535,6 +535,23 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             "contract_scope": deepcopy(contract_scope),
             "protocol_applicability": deepcopy(protocol),
         },
+        "population_context": {
+            "scope": deepcopy(cohort_scope),
+            "eligible_estimate_reference": _fact(
+                cohort.get("eligible_estimate"), _FACT_UNITS["eligible_patients"],
+                "No source-defined eligible treatment cohort.",
+            ),
+            "protocol_applicability": deepcopy(protocol),
+            "reference_observations": deepcopy(
+                cohort.get("population_reference_observations")
+                or cohort.get("reference_observations")
+                or cohort.get("official_statistics")
+                or []
+            ),
+            "denominator_chain": deepcopy(cohort.get("denominator_chain") or []),
+            "historical_estimates": deepcopy(cohort.get("historical_estimates") or []),
+            "limitation": "Disease prevalence, first-diagnosis incidence, denominators and historical scenarios are context only; none is promoted to eligible treated patients without exact protocol and population matching.",
+        },
         "source_inputs": facts,
         "price_context": {
             "manufacturer_net_price_range": price_range,
