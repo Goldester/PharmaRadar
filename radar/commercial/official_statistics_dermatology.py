@@ -34,7 +34,7 @@ ALIASES = ["атопический дерматит", "atopic dermatitis", "ат
 
 
 def _row(*, identifier, population, year, metric, unit, value, source,
-         locator, denominator_definition, limitation):
+         locator, denominator_definition, limitation, method):
     return {
         "id": identifier,
         "disease": "Атопический дерматит",
@@ -47,9 +47,11 @@ def _row(*, identifier, population, year, metric, unit, value, source,
         "aliases": list(ALIASES),
         "metric": metric,
         "year": year,
+        "period": str(year),
         "value": value,
         "unit": unit,
         "denominator_definition": denominator_definition,
+        "method": method,
         "status": "reference_only",
         "source": dict(source),
         "locator": dict(locator),
@@ -91,6 +93,7 @@ def records():
                 "year": 2023,
             },
             denominator_definition=adult_denominator,
+            method="Published age-specific prevalence/incidence rate per 100,000, transcribed from Figure 23; no conversion to persons.",
             limitation=(
                 "Age-specific historical rate, not an absolute patient count or "
                 "drug-eligible cohort. Adult severity, treatment line and other "
@@ -130,6 +133,7 @@ def records():
                 "year": 2023,
             },
             denominator_definition=child_017_denominator,
+            method="Published age-specific prevalence/incidence rate per 100,000, transcribed from Figure 22; no conversion to persons.",
             limitation=(
                 "Aggregate 0–17 rate overlaps the separately reported 0–14 series; "
                 "do not add the two age groups or derive 15–17 values by subtraction. "
@@ -167,6 +171,7 @@ def records():
                     "year": year,
                 },
                 denominator_definition=child_denominator,
+                method="Absolute first-diagnosis count and corresponding rate transcribed from table 5.82; not prevalence.",
                 limitation=(
                     "Incident diagnoses only, not registered prevalent stock and "
                     "not a treatment-eligible cohort. Do not combine with the adult "

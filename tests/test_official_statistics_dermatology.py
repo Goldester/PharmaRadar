@@ -22,6 +22,9 @@ class DermatologyStatisticsTest(unittest.TestCase):
                 if x["population"] == "Взрослое население 18 лет и старше"
                 and x["metric"] == "registered_total"]
         self.assertEqual(row["year"], 2023)
+        self.assertEqual(row["period"], "2023")
+        self.assertIn("Figure 23", row["method"])
+        self.assertEqual(row["territory"], "RU")
         self.assertEqual(row["unit"], "per_100000_population")
         self.assertEqual(row["value"], 131.4)
         self.assertEqual(row["source"]["doi"], "10.25208/vdv16795")
