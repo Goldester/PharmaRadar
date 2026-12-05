@@ -14,6 +14,7 @@ on:
       - "tests/test_authorized_asia.py"
       - "tests/test_icd_reference.py"
       - "workspace_tests/test_therapy_source_status.py"
+      - "workspace_tests/test_guideline_followup.py"
       - "workspace_tests/test_russian_catalog_receipt_status.py"
       - "web/src/evidence.tsx"
       - "tests/test_jp_guideline_facts.py"
@@ -30,7 +31,7 @@ jobs:
   source-matrix:
     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -51,6 +52,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_us_guideline_facts.py'
           python -m unittest discover -s tests -p 'test_ru_guideline_facts.py'
           python -m unittest discover -s workspace_tests -p 'test_therapy_source_status.py'
+          python -m unittest discover -s workspace_tests -p 'test_guideline_followup.py'
           python -m unittest discover -s workspace_tests -p 'test_russian_catalog_receipt_status.py'
       - name: Run cross-area therapy map and INN source acceptance
         run: python tools/accept_therapy_map_cases.py --therapy-only
