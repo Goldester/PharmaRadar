@@ -163,7 +163,7 @@ class CohortAssemblyTests(unittest.TestCase):
             self.assertNotIn("Воронка", book.sheetnames)
             book.close()
             book=load_workbook(BytesIO(render(dossier)))
-            self.assertIn(("Тип выгрузки", "Досье молекулы"), list(book["Итог"].values))
+            self.assertTrue(any(row[0] == "Тип выгрузки" and row[1] == "Досье молекулы" for row in book["Итог"].values))
             funnel_rows=list(book["Воронка"].iter_rows(values_only=True))
             self.assertTrue(any("Оценка выручки.Справочные ориентиры.Непроверенный кандидат когорты" in str(r[0])
                                 and r[1]==100 and r[3]=="Ориентир · не подтверждённый факт" for r in funnel_rows))
