@@ -73,7 +73,9 @@ class IdentityTest(unittest.TestCase):
         result = ids.resolve_molecule(FakeChEMBL("unrelated"), "неизвестное",
                                       grls_loader=no_grls, crosswalk_path=None)
         self.assertEqual(result["status"], "unresolved")
-        self.assertFalse(result["clinical_search_terms"])
+        self.assertTrue(result["clinical_search_terms"])
+        self.assertEqual(result["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
+        self.assertFalse(result["clinical_search_terms_verified"])
         result = ids.resolve_molecule(FakeChEMBL("unrelated"), "NEW-CODE-123",
                                       grls_loader=no_grls, crosswalk_path=None)
         self.assertEqual(result["status"], "literal_registry_search_only")
@@ -97,11 +99,16 @@ class IdentityTest(unittest.TestCase):
             out = ids.resolve_molecule(FakeChEMBL("different"), "пример",
                                        grls_loader=no_grls, crosswalk_path=path)
             self.assertEqual(out["status"], "crosswalk_conflict")
-            self.assertFalse(out["clinical_search_terms"])
+            self.assertTrue(out["clinical_search_terms"])
+            self.assertEqual(out["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
+            self.assertFalse(out["clinical_search_terms_verified"])
             path.write_text("{}", encoding="utf8")
             out = ids.resolve_molecule(FakeChEMBL("example"), "пример",
                                        grls_loader=no_grls, crosswalk_path=path)
-            self.assertEqual(out["status"], "crosswalk_invalid")
+            self.assertEqual(out["status"], "unresolved")
+            self.assertEqual(out["crosswalk_status"], "invalid")
+            self.assertTrue(out["clinical_search_terms"])
+            self.assertEqual(out["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
 
 
 def study(nct, name, conditions, phase="PHASE2", kind="DRUG"):

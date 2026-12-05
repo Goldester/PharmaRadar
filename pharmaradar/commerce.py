@@ -54,7 +54,7 @@ def identity(store, client, query, grls):
         and not links.internal(query)
         and not ids.CYRILLIC.search(query)
         and not ids.ID.fullmatch(query)
-        and normalizer.state(store)["ready"]
+        and normalizer.state(store).get("ready")
     ):
         from .full_identity import inspect
 
@@ -63,7 +63,8 @@ def identity(store, client, query, grls):
         initial["normalization"] = resolved
         if resolved.get("id"):
             hits = links.find(folder, resolved["id"])
-        if "conflict" in resolved["method"] or "ambiguous" in resolved["method"]:
+        method = str(resolved.get("method") or "")
+        if "conflict" in method or "ambiguous" in method:
             return dict(initial, status="ambiguous")
     if not hits:
         if links.internal(query):
@@ -74,7 +75,7 @@ def identity(store, client, query, grls):
             client, query, grls_loader=grls,
             crosswalk_path=store.home / "russian_inn_crosswalk.json",
         )
-        if not external["clinical_search_terms"] or external["status"] != "unique_source_candidate":
+        if not external.get("clinical_search_terms") or external.get("status") != "unique_source_candidate":
             return external
         exact = (external.get("chembl") or {}).get("exact") or []
         for term in [*(x["chembl_id"] for x in exact), *external["clinical_search_terms"]]:
@@ -152,11 +153,16 @@ def identity(store, client, query, grls):
     if not russian_hint and ids.CYRILLIC.search(query):
         russian_hint = query
     registered = grls(russian_hint or terms[0], identity_lookup=True)
-    russian = {links.key(p["inn"]): p["inn"] for p in registered["products"] if p["inn"]}
+    russian = {
+        links.key(p["inn"]): p["inn"]
+        for p in (registered or {}).get("products", [])
+        if isinstance(p, dict) and isinstance(p.get("inn"), str) and p["inn"].strip()
+    }
     if not russian:
         for row in links.records(store, "prices", "price"):
-            inn = row["details"]["inn"]
-            if links.key(terms[0]) in links.ru_keys(inn):
+            details = row.get("details") or {}
+            inn = details.get("inn") if isinstance(details, dict) else None
+            if isinstance(inn, str) and inn.strip() and links.key(terms[0]) in links.ru_keys(inn):
                 russian[links.key(inn)] = inn
     candidate = list(russian.values())[0] if len(russian) == 1 else None
     ru_basis = "library" if candidate else None
@@ -489,9 +495,11 @@ def run(store, op, job):
                 raise ValueError("Explicit molecule and indication required")
             hit = resolve(client, op.query.strip())
             terms = hit["clinical_search_terms"]
-            target = hit.get("russian_inn_candidate")
+            target = hit.get("russian_inn_candidate") or (
+                op.query.strip() if ids.CYRILLIC.search(op.query) else (terms[0] if terms else None)
+            )
             if not terms or not target:
-                raise ValueError("Molecule and Russian INN must be resolved")
+                raise ValueError("Molecule search terms and a source-search target are required")
             job.progress("Повторная сверка инструкции и упаковки из локальной библиотеки")
             label_evidence = labels.molecule_label_context(store, terms, net, search_remote=True)
             schedules = [s for r in label_evidence["records"] for s in r.get("regimen_candidates", [])]
@@ -514,7 +522,9 @@ def run(store, op, job):
             terms = hit["clinical_search_terms"]
             if not terms:
                 raise ValueError("Molecule identity unresolved")
-            target = hit.get("russian_inn_candidate") or terms[0]
+            target = hit.get("russian_inn_candidate") or (
+                op.query.strip() if ids.CYRILLIC.search(op.query) else terms[0]
+            )
             names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
             job.progress("Повторная сверка численного доказательства из локального кеша")
             research = market_research(client, op.indication, names)
