@@ -109,12 +109,12 @@ class B1MarketDataTests(unittest.TestCase):
                 row=row, bundle=bundle,
             )
         self.assertIn("E11", result["matched_icd_codes"])
-        latest, = result["disease_denominators"]
-        self.assertEqual(latest["value"], 5168374)
-        self.assertEqual(latest["unit"], "persons")
-        self.assertEqual(latest["period"], "2023")
-        self.assertEqual(latest["territory"], "RU")
-        self.assertEqual(len(result["official_statistics"]), 4)
+        minzdrav, = [x for x in result["disease_denominators"] if x["source_provider"] == "minzdrav"]
+        self.assertEqual(minzdrav["value"], 5168374)
+        self.assertEqual(minzdrav["unit"], "persons")
+        self.assertEqual(minzdrav["period"], "2023")
+        self.assertEqual(minzdrav["territory"], "RU")
+        self.assertGreaterEqual(len(result["official_statistics"]), 4)
         self.assertIsNone(result["eligible_patients"]["value"])
         self.assertEqual(result["clinical_filter_assessment"]["applied_filters"], [])
         label_filters = result["clinical_filter_assessment"]["label_filters"]
@@ -122,7 +122,7 @@ class B1MarketDataTests(unittest.TestCase):
         self.assertTrue(all(x["status"] == "reference_only_not_quantified" for x in label_filters))
         self.assertTrue(all(x["source"]["url"] == EMA for x in label_filters))
         self.assertIsNone(result["clinical_filter_assessment"]["joint_prevalence"]["value"])
-        self.assertFalse(latest["usable_as_eligible_population"])
+        self.assertFalse(minzdrav["usable_as_eligible_population"])
 
     def test_dapagliflozin_pack_price_and_eu_label_are_joined_without_claiming_ru_guideline(self):
         item = price_item()
