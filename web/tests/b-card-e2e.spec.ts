@@ -163,7 +163,7 @@ test("two expert forms, stale identity rejection and no finance bypass",async({p
   expect(approved.patient_forecast.inputs.eligible).toBeNull()
   await page.getByRole("button",{name:"Проверить и рассчитать"}).click()
   await expect(page.getByRole("alert")).toBeVisible()
-  await expect(page.getByText("Пациенты и выручка",{exact:true})).toHaveCount(0)
+  await expect(page.getByRole("heading",{name:/Пациенты и сценарная выручка/})).toHaveCount(0)
 })
 
 
