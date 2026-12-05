@@ -49,4 +49,4 @@ python tools/package_workspace.py ../desktop
 
 The packaged-app smoke checks the profile marker, isolated home, ranking date, L20 map row, offline Retatrutide/obesity dossier, a second molecule with a partial result, four routes, three scenarios, the difference between revenue and NPV, XLSX, approval-digest rejection after tampering, ordinary-profile isolation and absence of outbound network calls. The Linux Playwright test separately follows the user interface from the radar to XLSX on the extracted standalone archive.
 
-To reset the demo, remove only the separate \`PharmaRadar-Demo\` directory. Do not remove the ordinary working profile. A nonempty demo directory without the штатный marker is not overwritten automatically.
+To reset the demo, remove only the separate \`PharmaRadar-Demo\` directory. Do not remove the ordinary working profile. A nonempty demo directory without the valid profile marker is not overwritten automatically.

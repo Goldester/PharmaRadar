@@ -118,8 +118,14 @@ def stage(out):
         paths = list(files(demo_root))
         for src, _ in paths:
             path = src if src.is_absolute() else ROOT / src
+            resolved = path.resolve()
+            allowed_root = demo_root.resolve() if src.is_absolute() else ROOT.resolve()
             limit = 20 if src.as_posix() == "pharmaradar/v2/encoder.json.gz" else 5
-            if path.resolve() != path or not path.is_file() or path.stat().st_size > limit * 1024**2:
+            if (
+                not resolved.is_relative_to(allowed_root)
+                or not path.is_file()
+                or path.stat().st_size > limit * 1024**2
+            ):
                 raise ValueError("Missing or unexpected input: " + str(src))
         out.mkdir(parents=True, exist_ok=False)
         for src, dst in paths:

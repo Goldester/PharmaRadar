@@ -207,7 +207,7 @@ class FinanceDemoTest(unittest.TestCase):
         for route in package["routes"].values():
             for case in route["cases"].values():
                 case.pop("demo_profile", None)
-        with self.assertRaisesRegex(ValueError, "demo approvals"):
+        with self.assertRaisesRegex(ValueError, "both current approvals"):
             build_route_comparison(package)
 
     def test_changed_document_invalidates_financial_approval_digest(self):
