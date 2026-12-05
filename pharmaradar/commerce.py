@@ -657,6 +657,8 @@ def run(store, op, job):
                     "reason": type(exc).__name__, "source": None}
         selected = resolved.get("selected") or {}
         codes = selected.get("codes") or ([selected.get("code")] if selected.get("code") else [])
+        if isinstance(codes, str):
+            codes = [codes]
         return {"status": resolved.get("status", "unknown"),
                 "codes": [c for c in codes if isinstance(c, str)],
                 "selected": {k: selected.get(k) for k in ("code", "codes", "name_ru", "name_en") if selected.get(k)},
