@@ -39,6 +39,12 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         }
 
     def test_generic_package_parser_extracts_form_strength_and_units(self):
+        tablet = pack("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные")
+        self.assertEqual((tablet["form"], tablet["strength"], tablet["strength_unit"],
+                          tablet["units_per_pack"], tablet["unit"]),
+                         ("tablet", "10", "мг", 30, "tablet"))
+        blister_pack = pack("таблетки, покрытые пленочной оболочкой, 5 мг, 15.0 шт. — блистеры (4) — пачки картонные")
+        self.assertEqual(blister_pack["units_per_pack"], 60)
         capsule = pack("Капсулы, 50 мг, 30 шт. — блистеры (2) — пачки картонные")
         self.assertEqual((capsule["form"], capsule["strength"], capsule["strength_unit"],
                           capsule["units_per_pack"], capsule["unit"]),
@@ -54,12 +60,12 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
         self.assertIsNone(pack("Капсулы, 50 мг"))
 
     def test_only_exact_registration_and_parsed_pack_reaches_price_anchors(self):
-        exact = self.price_row("Капсулы, 50 мг, 30 шт. — блистеры (2)", "REG-1")
-        mismatch = self.price_row("Капсулы, 50 мг, 30 шт. — блистеры (2)", "REG-2")
-        unparsed = self.price_row("Капсулы, 50 мг", "REG-3")
+        exact = self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные", "REG-1")
+        mismatch = self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные", "REG-2")
+        unparsed = self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг", "REG-3")
         report = self.report([
             {"price": exact, "grls_match": self.grls(), "match_basis": "exact registration"},
-            {"price": mismatch, "grls_match": self.grls("Таблетки, 10 мг, 30 шт."), "match_basis": "exact registration"},
+            {"price": mismatch, "grls_match": self.grls("таблетки, покрытые пленочной оболочкой, 5 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные"), "match_basis": "exact registration"},
             {"price": unparsed, "grls_match": self.grls(), "match_basis": "exact registration"},
         ], without=[self.price_row("Капсулы, 50 мг, 30 шт.", "REG-4")])
         _annotate_price_pack_matches(report)
@@ -88,9 +94,9 @@ class RegisteredPricePackMatchingTest(unittest.TestCase):
 
     def test_multiple_exact_package_options_are_returned_without_selection(self):
         rows = [
-            {"price": self.price_row("Капсулы, 50 мг, 30 шт.", "REG-1"),
+            {"price": self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 30.0 шт. — упаковки ячейковые контурные (1) — пачки картонные", "REG-1"),
              "grls_match": self.grls(), "match_basis": "exact registration"},
-            {"price": self.price_row("Капсулы, 100 мг, 30 шт.", "REG-2"),
+            {"price": self.price_row("таблетки, покрытые пленочной оболочкой, 10 мг, 60.0 шт. — банки (1) — пачки картонные", "REG-2"),
              "grls_match": self.grls(), "match_basis": "exact registration"},
         ]
         report = self.report(rows)

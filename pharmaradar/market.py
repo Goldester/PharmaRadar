@@ -404,7 +404,7 @@ def _annotate_price_pack_matches(result):
         summary_status = "multiple_exact_pack_options"
     elif review:
         summary_status = "needs_manual_review"
-    elif source_status in ("source_unavailable", "personal_only", "ru_inn_required"):
+    elif source_status in ("source_unavailable", "source_error", "error", "personal_only", "ru_inn_required", "partial_or_unknown_total"):
         summary_status = "source_unavailable_or_import_required"
     else:
         summary_status = "no_exact_registration_match"

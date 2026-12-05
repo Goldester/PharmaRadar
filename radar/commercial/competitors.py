@@ -324,7 +324,7 @@ def render_competitors(report):
     if pack_summary:
         out.append(f"<p>Сопоставление упаковки: {escape(str(pack_summary.get('status')))}; точных вариантов: {escape(str(pack_summary.get('exact_pack_matches', 0)))}; требуют проверки: {escape(str(pack_summary.get('needs_manual_review', 0)))}. {escape(str(pack_summary.get('reason') or ''))}</p>")
         out.append(f"<p>Ручной импорт при недоступности источника: {escape(str(pack_summary.get('manual_import_path')))} · {escape(str(pack_summary.get('manual_import_endpoint')))}</p>")
-    out.append("<table><tr><th>Реестровая запись</th><th>РУ</th><th>Форма / дозировка / упаковка</th><th>Цена без НДС, ₽</th><th>Действует</th><th>Совпадение с ГРЛС</th><th>Статус упаковки</th><th>Разобранные атрибуты</th><th>Причина / ограничение</th></tr>")
+    out.append("<table><tr><th>Реестровая запись</th><th>РУ</th><th>Форма / дозировка / упаковка</th><th>Цена без НДС, ₽</th><th>Действует</th><th>Совпадение с ГРЛС</th><th>Статус упаковки</th><th>Разобранные атрибуты</th><th>URL записи</th><th>Причина / ограничение</th></tr>")
     price_rows = list(report.get("price_rows_matched_to_grls_all")
                       or report.get("price_rows_matched_to_grls") or [])
     price_rows.extend(report.get("price_rows_without_grls_match") or [])
@@ -337,7 +337,7 @@ def render_competitors(report):
                        if parsed.get("units_per_pack") and parsed.get("unit") else ""))
         status = item.get("pack_match_status") or "no_grls_registration_match"
         reason = item.get("pack_match_reason") or item.get("match_basis") or "Не сопоставлено с действующей регистрацией ГРЛС."
-        out.append(f"<tr><td>{escape(str(row.get('registry_id')))}</td><td>{escape(str(row.get('registration')))}</td><td>{escape(str(row.get('presentation')))}</td><td>{escape(str(row.get('ceiling_rub_ex_vat')))}</td><td>{escape(str(row.get('active_marker')))}</td><td>{escape(str(item.get('match_basis') or '—'))}</td><td>{escape(str(status))}</td><td>{escape(pack_label or 'не разобрана')}</td><td>{escape(str(reason))}</td></tr>")
+        out.append(f"<tr><td>{escape(str(row.get('registry_id')))}</td><td>{escape(str(row.get('registration')))}</td><td>{escape(str(row.get('presentation')))}</td><td>{escape(str(row.get('ceiling_rub_ex_vat')))}</td><td>{escape(str(row.get('active_marker')))}</td><td>{escape(str(item.get('match_basis') or '—'))}</td><td>{escape(str(status))}</td><td>{escape(pack_label or 'не разобрана')}</td><td>{escape(str(row.get('registry_url') or '—'))}</td><td>{escape(str(reason))}</td></tr>")
     out.append("</table></section>")
     out.append("<section><h2>ЕИС · сохранённые контракты</h2>")
     out.append(f"<p>Локальных снимков: {len(report['procurement_snapshots'])}; строк по МНН: {len(report['procurement_observations'])}. Живой поиск по ЕИС не выполняется.</p>")
