@@ -120,6 +120,7 @@ jobs:
         run: |
           source ../freeze/bin/activate
           cd ../candidate
+          export PYTHONDONTWRITEBYTECODE=1
           python -m pip install '.[test,explain]'
           python -m pip check
           python -m unittest discover -s workspace_tests
