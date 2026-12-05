@@ -25,6 +25,7 @@ All amounts are RUB. The demo uses an explicit 0% discount-rate assumption to ma
 | Licensing | 1,550,000 | 2,050,000 | 2,550,000 | Not modelled |
 | Localization | 1,880,000 | **2,370,000** | 2,860,000 | 37,000 / **45,000** / 53,000 |
 | Rights acquisition | -100,000 | **400,000** | 900,000 | Not modelled |
+| No-project baseline | 0 | **0** | 0 | Not modelled |
 
 Localization includes a 30,000 technology-transfer payment, contract-manufacturing fees of 40,000 / 50,000 / 60,000, partner CAPEX of 25,000, production cost of 8,000 / 10,000 / 12,000 and two paired internal transfers. Rights acquisition includes a 1,700,000 upfront payment and a 400,000 milestone payment. The three scenario revenue inputs are 2,000,000 / 2,500,000 / 3,000,000 RUB before route costs.
 
