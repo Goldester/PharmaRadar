@@ -36,8 +36,8 @@ const sourceStatusLabels: Record<string, string> = {
   partial: "Частичный охват",
 }
 const sourceStatusLabel = (value: unknown) => {
-  const key = str(value, "unknown")
-  return sourceStatusLabels[key] || term(key)
+  const key = str(value, "")
+  return sourceStatusLabels[key] || (key ? term(key) : "Требуется проверка")
 }
 function SourceStatusSummary({ page }: { page: Obj }) {
   const counts = object(page.source_status_counts)
