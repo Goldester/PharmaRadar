@@ -30,6 +30,9 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertTrue(candidate["registry_match"]["source"]["synthetic_demo"])
         self.assertEqual(candidate["registry_match"]["source"]["source_type"],
                          "synthetic_clinicaltrials_api_cache")
+        self.assertTrue(candidate["registry_match"]["source"]["url"].startswith(
+            "https://example.org/pharmaradar-demo/clinicaltrials/"
+        ))
         result = build_route_comparison(package, allow_demo=True)
         self.assertEqual(set(result["routes"]), {
             "development", "licensing", "localization", "rights_acquisition",
