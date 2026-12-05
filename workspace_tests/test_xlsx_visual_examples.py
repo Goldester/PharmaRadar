@@ -135,8 +135,8 @@ def main():
         "statuses (column G) remain Сценарное допущение.\n"
         "- Подтверждения retains reviewer A / identity and reviewer B / commercial "
         "approval, including the original SHA-256 digests.\n"
-        "- The before file is the same export payload with only the pre-fix widths and "
-        "filter range restored; all worksheet cell values are asserted identical.\n\n"
+        "- The before file is the same export payload with only the chart anchor and "
+        "zebra fills restored to their prior values; all worksheet cell values are identical.\n\n"
         f"- Before SHA-256: { _digest(before_path) }\n"
         f"- After SHA-256: { _digest(after_path) }\n"
     )
