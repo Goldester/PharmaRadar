@@ -135,7 +135,8 @@ def _trial_count_evidence(group):
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
-                     market_loader=build_competitor_report, progress=None, cohort_search=None):
+                     market_loader=build_competitor_report, progress=None, cohort_search=None,
+                     indication_code_resolver=None):
     """Discover separate indication dossiers from exact drug-name matches.
 
     A user-supplied name/alias is a search term, not verified substance identity.
@@ -238,6 +239,27 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 row["cohort_discovery"] = dict(status="source_unavailable", documents=[], candidates=[],
                     reason=type(exc).__name__, usable_in_financial_model=False)
             emit({"stage": "cohort_literature", "status": row["cohort_discovery"]["status"], "condition": group["condition"]})
+        if indication_code_resolver is not None:
+            emit({"stage": "indication_classification", "status": "started", "condition": group["condition"]})
+            try:
+                resolution = indication_code_resolver(group["condition"])
+                if not isinstance(resolution, dict):
+                    raise ValueError("Invalid indication classification response")
+            except (SourceError, OSError, ValueError, KeyError, TypeError) as exc:
+                resolution = {"status": "source_unavailable", "codes": [],
+                              "reason": type(exc).__name__, "source": None}
+            codes = []
+            for code in resolution.get("codes") or []:
+                if isinstance(code, str) and re.fullmatch(r"[A-Z][0-9]{2}(?:\\.[A-Z0-9]{1,4})?", code.upper()):
+                    if code.upper() not in codes:
+                        codes.append(code.upper())
+            row["indication_code_resolution"] = {**resolution, "codes": codes}
+            row["indication_codes"] = codes
+            emit({"stage": "indication_classification", "status": resolution.get("status", "unknown"),
+                  "codes": len(codes), "condition": group["condition"]})
+        else:
+            row["indication_code_resolution"] = {"status": "not_requested", "codes": [], "source": None}
+            row["indication_codes"] = []
         dossiers.append(row)
         emit({"stage": "indication", "status": "finished" if row["error"] is None else "error",
               "index": index, "condition": group["condition"]})
