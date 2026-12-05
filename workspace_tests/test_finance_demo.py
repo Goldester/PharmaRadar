@@ -117,6 +117,50 @@ class FinanceDemoTest(unittest.TestCase):
 
 
 
+
+    def test_second_non_demo_inn_requires_real_identity_review_before_any_npv(self):
+        # Dupilumab / atopic dermatitis is a non-demo acceptance case.
+        # It deliberately has no expert approvals and must not borrow demo attestations.
+        nct = "NCT01859988"
+        source = {
+            "url": "https://clinicaltrials.gov/study/" + nct,
+            "sha256": "b" * 64,
+            "retrieved_at": "2026-12-05T00:00:00Z",
+        }
+        payload = {
+            "schema_version": 1,
+            "candidate": {
+                "molecule_id": "dupilumab",
+                "label": "Dupilumab",
+                "indication": "atopic dermatitis",
+                "nct": nct,
+                "ranking_provenance": {
+                    "schema": "pharmaradar.commercial.catboost_manifest.v1",
+                    "ranking_type": "catboost_phase_transition",
+                    "ranking_source": "test identity fixture only; not a ranking result",
+                    "ranking_sha256": "a" * 64,
+                    "ranking_date": "2026-12-05",
+                    "rank": 1,
+                    "molecule_id": "dupilumab",
+                    "label": "Dupilumab",
+                    "catboost_score": 0.5,
+                    "baseline_phase": 3,
+                    "model_event": "test_identity_fixture",
+                },
+                "registry_match": {
+                    "nct": nct,
+                    "exact_match": True,
+                    "matched_search_terms": ["dupilumab"],
+                    "matched_interventions": ["dupilumab"],
+                    "source": source,
+                },
+                "identity_review": {"status": "pending"},
+                "review": {"status": "pending"},
+            },
+        }
+        with self.assertRaisesRegex(ValueError, "candidate.identity_review.status must be approved"):
+            build_dossier(payload)
+
     def test_server_parses_original_json_text_and_reports_line_column(self):
         raw = '{\n  "schema_version": 1,\n  "candidate": }\n'
         request = SimpleNamespace(
