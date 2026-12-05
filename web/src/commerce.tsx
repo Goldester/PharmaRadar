@@ -804,7 +804,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   const [demoProfile, setDemoProfile] = useState(false)
   useEffect(() => {
     let active = true
-    request<Obj>("/status").then((status) => {
+    request<Obj>("status").then((status) => {
       if (active) setDemoProfile(status.demo_profile === true)
     }).catch(() => {
       if (active) setDemoProfile(false)
