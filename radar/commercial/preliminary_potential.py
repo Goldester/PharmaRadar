@@ -113,8 +113,48 @@ def coverage_summary(rows, deferred):
             "warning": "Source coverage is not confidence, eligibility or expected revenue. Never sum patients."}
 
 
+def price_match_candidates(item, role):
+    """Expose exact-registration candidates, including inactive or presentation-mismatched rows."""
+    result = item.get("result") or {}
+    candidates = []
+    for link in result.get("price_rows_matched_to_grls") or []:
+        price, grls = link.get("price") or {}, link.get("grls_match") or {}
+        receipt = price.get("source") or {}
+        if (_key(price.get("inn")) != _key(item.get("query"))
+                or _key(grls.get("inn")) != _key(item.get("query"))
+                or not grls.get("registration") or not price.get("registration")
+                or re.sub(r"\\W+", "", str(price.get("registration")).upper())
+                   != re.sub(r"\\W+", "", str(grls.get("registration")).upper())):
+            continue
+        try:
+            value = Decimal(str(price.get("ceiling_rub_ex_vat")))
+        except (InvalidOperation, ValueError):
+            value = None
+        presentation_match = link.get("presentation_match") or "not_established"
+        exact = (presentation_match == "exact_text" and bool(price.get("active_marker"))
+                 and bool(price.get("presentation")) and value is not None and value.is_finite() and value > 0
+                 and receipt.get("url") and receipt.get("retrieved_at") and receipt.get("sha256"))
+        reason = ("Exact INN, registration and presentation-text match; active registered ceiling."
+                  if exact else
+                  "Presentation text is not an exact GRLS match; do not use as a price anchor."
+                  if presentation_match != "exact_text" else
+                  "Price row is inactive or its source receipt/value is incomplete.")
+        candidates.append({
+            "inn": item.get("query"), "role": role, "registration": grls.get("registration"),
+            "registry_id": price.get("registry_id"), "presentation": price.get("presentation"),
+            "presentation_match": presentation_match, "active_marker": bool(price.get("active_marker")),
+            "value_rub": str(value) if value is not None and value.is_finite() and value > 0 else None,
+            "unit": "RUB_per_registered_pack_ex_vat", "territory": "RU",
+            "period": price.get("effective_raw"), "source": receipt or None,
+            "method": "Exact registration-number join to GRLS; presentation match checked separately; ceiling excluding VAT is not manufacturer net.",
+            "status": "benchmark" if exact else "candidate",
+            "reason": reason, "usable_as_manufacturer_net": False,
+        })
+    return candidates
+
+
 def price_anchors(item, role):
-    """Only exact GRLS-linked active ceilings, per literal presentation."""
+    """Only exact GRLS-linked active ceilings with an exact presentation match."""
     result = item.get("result") or {}
     anchors = []
     for link in result.get("price_rows_matched_to_grls") or []:
@@ -195,7 +235,7 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
                   if x.get("parameter") in METRICS and _key(x.get("condition_query")) == _key(condition)]
     context = [{**x, "status": "observed_context_only", "usable_as_eligible_population": False,
                 "index_checked_date": "2026-12-03"} for x in CONTEXT.get(_key(condition), [])]
-    anchors, coverage, scoped_market = [], [], []
+    anchors, coverage, scoped_market, price_candidates = [], [], [], []
     for item in russian:
         scopes = item.get("scopes") or []
         if item["role"] != "target" and not any(s["indication"] == condition and s["anchor_nct"] == nct for s in scopes):
@@ -214,6 +254,7 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
                          "query_script": "cyrillic" if re.search(r"[а-яё]", item["query"], re.I) else "non_cyrillic",
                          "error": item.get("error") or price.get("error")})
         anchors.extend(price_anchors(item, item["role"]))
+        price_candidates.extend(price_match_candidates(item, item["role"]))
     maintenance = _reference_maintenance(condition, anchors)
     references = reference_costs(condition, anchors)
     ranges = cost_ranges(references)
@@ -250,12 +291,12 @@ def build_potential(row, russian, *, target_names=(), cohort_bundle=None):
     funnel["regimen_exposure"] = regimen
     funnel["scoped_market_funnel"] = scoped_market_funnel(cohort, market_bundle)
     funnel["foreign_price_references"] = foreign_price_references(cohort, market_bundle)
-    revenue_contract = build_revenue_contract(cohort, funnel, anchors)
+    revenue_contract = build_revenue_contract(cohort, funnel, anchors, price_candidates)
     funnel["revenue_contract"] = revenue_contract
     return {"schema": SCHEMA, "status": "partial" if discovery or anchors or context else "insufficient_evidence",
             "scope": {"indication": condition, "anchor_nct": nct}, "inputs": inputs, "calculation": calc,
             "population_context": context, "population_bases": bases, "epidemiology_candidates": candidates,
-            "price_anchors": anchors, "source_coverage": coverage,
+            "price_anchors": anchors, "price_match_candidates": price_candidates, "source_coverage": coverage,
             "source_market_evidence": source_market,
             "indication_funnel": funnel,
             "revenue_contract": revenue_contract,
@@ -449,7 +490,7 @@ def _protocol_is_verified(fact):
             and fact.get("match_status") in (None, "verified"))
 
 
-def build_revenue_contract(cohort, funnel, price_anchors=()):
+def build_revenue_contract(cohort, funnel, price_anchors=(), price_candidates=()):
     """Build fact/scenario contract without mixing molecules, indications or cohorts."""
     cohort = cohort if isinstance(cohort, dict) else {}
     funnel = funnel if isinstance(funnel, dict) else {}
@@ -706,11 +747,19 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
         })
 
     scenario_count = sum(x["manufacturer_revenue"]["value"] is not None for x in scenarios)
+    registered_candidates = [x for x in price_candidates if x.get("role") == "target"]
+    if missing and missing.get("field") == "eligible_patients":
+        missing["disease_denominators"] = cohort.get("disease_denominators") or []
+        missing["clinical_filter_assessment"] = cohort.get("clinical_filter_assessment")
     return {
         "schema": DOSSIER_CONTRACT_SCHEMA, "scope": scope,
         "status": "scenario_ready" if scenario_count == 3 else "partial_scenarios" if scenario_count else "partial",
         "actual_estimate": {**actual_fields, "annual_manufacturer_revenue": actual_revenue},
         "benchmarks": {"registered_ceiling": price_benchmark,
+                       "registered_ceiling_candidates": registered_candidates,
+                       "russian_disease_denominators": cohort.get("disease_denominators") or [],
+                       "clinical_filter_assessment": cohort.get("clinical_filter_assessment"),
+                       "matched_icd_codes": cohort.get("matched_icd_codes") or [],
                        "protocol_unverified_cohort": protocol_candidate},
         "scenario_assumptions": {
             "scenario_order": list(SCENARIO_NAMES),
