@@ -263,6 +263,20 @@ def one_attempt(fetch, emit, label):
     return fetch()
 
 
+def held_out_case(label, fetch, validate, failures):
+    """Run one independent live case; preserve its failure without aborting later cases."""
+    try:
+        summary = fetch()
+        validate(label, summary)
+    except Exception as exc:
+        failure = {"scenario": label, "status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        failures.append(failure)
+        print(json.dumps(failure, ensure_ascii=False), flush=True)
+        return None
+    report(label, summary)
+    return summary
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--guidelines-only", action="store_true", help="Run N18/G40 once each, without network retries.")
@@ -273,23 +287,41 @@ def main():
                    for name in ("therapy_map_index", "ru_access_index", "cohort_publications"))
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
             if args.held_out:
+                failures = []
                 with patch("pharmaradar.network.retry", one_attempt):
-                    therapy = therapy_summary(run(
-                        client, kind="therapy", query="C34", live=True, icd_consent=True, timeout=240))
-                    validate_therapy_summary("C34 · held-out", therapy)
-                    report("C34 · held-out (not demo)", therapy)
-                    osimertinib = commerce_summary(run(
-                        client, kind="commercial", query="osimertinib", live=True, timeout=240))
-                    validate_commercial_summary("osimertinib · held-out", osimertinib)
-                    report("осимертиниб · held-out (not demo)", osimertinib)
+                    held_out_case(
+                        "C34 · held-out",
+                        lambda: therapy_summary(run(
+                            client, kind="therapy", query="C34", live=True, icd_consent=True, timeout=240)),
+                        validate_therapy_summary,
+                        failures,
+                    )
+                    held_out_case(
+                        "osimertinib · held-out",
+                        lambda: commerce_summary(run(
+                            client, kind="commercial", query="osimertinib", live=True, timeout=240)),
+                        validate_commercial_summary,
+                        failures,
+                    )
                     # Exercise ordinary Russian INN entry across unrelated therapy
                     # areas. These are source-path checks, not expected positive coverage:
                     # missing registry, cohort or price evidence must stay missing.
                     for query in ("канакинумаб", "мацитентан", "ралинепаг"):
-                        summary = commerce_summary(run(
-                            client, kind="commercial", query=query, live=True, timeout=90))
-                        validate_commercial_summary(query + " · held-out", summary)
-                        report(query + " · held-out (not demo)", summary)
+                        held_out_case(
+                            query + " · held-out",
+                            lambda query=query: commerce_summary(run(
+                                client, kind="commercial", query=query, live=True, timeout=90)),
+                            validate_commercial_summary,
+                            failures,
+                        )
+                summary = {
+                    "scenario": "held-out summary",
+                    "status": "failed" if failures else "passed",
+                    "failed_cases": failures,
+                }
+                print(json.dumps(summary, ensure_ascii=False), flush=True)
+                if failures:
+                    raise SystemExit(1)
                 return
             if args.guidelines_only:
                 with patch("pharmaradar.network.retry", one_attempt):
