@@ -61,6 +61,13 @@ class UniversalInnSearchTests(unittest.TestCase):
         self.assertIn("не подтверждение международной идентичности", result["identity_warning"])
         self.assertEqual(result["identity_resolution"], identity)
 
+    def test_unmapped_latin_inn_or_research_code_remains_searchable_and_unverified(self):
+        result = self.resolve("NEW-INN-42")
+        self.assertEqual(result["status"], "literal_registry_search_only")
+        self.assertEqual(result["clinical_search_terms"], ["NEW-INN-42"])
+        self.assertEqual(result["clinical_search_terms_basis"], "unverified_search_hints")
+        self.assertFalse(result["clinical_search_terms_verified")
+
     def test_multiple_russian_registration_candidates_remain_ambiguous(self):
         result = self.resolve("неоднозначное мно", [
             {"inn": "вещество-а"}, {"inn": "вещество-б"},
