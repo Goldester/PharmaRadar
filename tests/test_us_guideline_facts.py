@@ -19,7 +19,10 @@ def test_aan_parkinson_recommendations_keep_early_stage_and_strength():
     assert by_section["Recommendation 2a"]["timing"]["first_documented_inclusion_date"] is None
     assert by_section["Recommendation 6b"]["strength"] == "Level C"
     assert by_section["Recommendation 6b"]["timing"]["first_documented_inclusion_date"] is None
-    assert all(row["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2002", "US:AAN:PD:2021"] for row in rows)
+    for section in ("Recommendation 1b", "Recommendation 1c", "Recommendation 1d"):
+        assert by_section[section]["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2002", "US:AAN:PD:2021"]
+    for section in ("Recommendation 2a", "Recommendation 6b"):
+        assert by_section[section]["timing"]["evidence_doc_ids"] == ["US:AAN:PD:2021"]
     assert all(row["review_status"] == "source_checked_needs_clinical_review" for row in rows)
 
 
