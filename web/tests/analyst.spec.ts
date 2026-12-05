@@ -238,7 +238,7 @@ test("scenario envelopes are routed to the reviewed scenario engine", async ({ p
   }
   await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
-  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "scenarios", payload: envelope })
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "scenarios", payload: JSON.stringify(envelope), demo_profile: false })
   await expect(page.getByRole("link", { name: "Скачать XLSX" })).toBeVisible()
 })
 
@@ -255,7 +255,7 @@ test("route comparison envelopes are routed to the reviewed route engine", async
   const envelope = { schema: "pharmaradar.commercial.route_comparison.v1", routes: { development: { cases: {} } } }
   await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
-  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "route-comparison", payload: envelope })
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "route-comparison", payload: JSON.stringify(envelope), demo_profile: false })
 })
 
 test("financial submission cannot bypass review", async ({ page }) => {
@@ -266,4 +266,50 @@ test("financial submission cannot bypass review", async ({ page }) => {
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
   await expect(page.getByRole("alert")).toBeVisible()
   await expect(page.getByText("Пациенты и выручка")).toHaveCount(0)
+})
+
+
+test("financial JSON upload preserves the exact original text for server validation", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  let submitted: Record<string, unknown> | undefined
+  await page.route("**/api/v1/jobs", async (route) => {
+    submitted = route.request().postDataJSON()
+    await route.fulfill({ json: { id: "raw-finance-job", status: "queued", progress: "Ожидание", result: null, error: null } })
+  })
+  await page.route("**/api/v1/jobs/raw-finance-job", async (route) => route.fulfill({
+    json: { id: "raw-finance-job", status: "done", progress: "Готово", result: { schema: "pharmaradar.commercial.route_comparison.v1", routes: {}, calculations: {} }, error: null },
+  }))
+  const raw = '{\n  "schema": "pharmaradar.commercial.route_comparison.v1",\n  "routes": { "development": { "cases": {} } }\n}\n'
+  await page.getByLabel("Открыть пакет для проверки").setInputFiles({
+    name: "route-comparison.json", mimeType: "application/json", buffer: Buffer.from(raw),
+  })
+  await expect(page.getByRole("textbox", { name: "Пакет проверки" })).toHaveValue(raw)
+  await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
+  await expect.poll(() => submitted).toMatchObject({
+    kind: "finance", operation: "route-comparison", payload: raw, demo_profile: false,
+  })
+})
+
+test("demo package is available only in the demo profile and remains explicitly marked", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  await expect(page.getByRole("button", { name: "Загрузить пример" })).toHaveCount(0)
+  await page.getByRole("button", { name: "Открыть демопрофиль" }).click()
+  await expect(page.getByRole("button", { name: "Загрузить пример" })).toBeVisible()
+  let submitted: Record<string, unknown> | undefined
+  const demo = {
+    schema: "pharmaradar.commercial.route_comparison.v1",
+    demo_profile: true,
+    demo_disclaimer: "synthetic",
+    routes: {},
+  }
+  await page.route("**/api/v1/jobs", async (route) => {
+    submitted = route.request().postDataJSON()
+    await route.fulfill({ json: { id: "demo-package-job", status: "queued", progress: "Ожидание", result: null, error: null } })
+  })
+  await page.route("**/api/v1/jobs/demo-package-job", async (route) => route.fulfill({
+    json: { id: "demo-package-job", status: "done", progress: "Готово", result: demo, error: null },
+  }))
+  await page.getByRole("button", { name: "Загрузить пример" }).click()
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "demo-package", demo_profile: true })
+  await expect(page.getByRole("textbox", { name: "Пакет проверки" })).toHaveValue(JSON.stringify(demo, null, 2))
 })
