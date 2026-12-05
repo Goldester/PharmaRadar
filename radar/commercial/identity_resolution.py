@@ -291,7 +291,9 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             matched = exact[0]["matched_names"]
             status, terms = "unique_source_candidate", _clinical_terms(exact, matched[0] if matched else search_query)
         elif len(exact) == 1:
-            status, terms = "truncated_search_requires_review", []
+            # Keep searching on the literal/transliterated user input, but do
+            # not elevate a truncated ChEMBL page to a unique identity.
+            status, terms = "truncated_search_requires_review", search_queries[:7]
         elif CYRILLIC.search(query):
             # Any Russian INN can proceed to clinical search even when GRLS,
             # ChEMBL and the curated crosswalk cannot confirm its Latin name.
@@ -306,7 +308,7 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
 
     russian_inn = russian[0]["inn"] if len(russian) == 1 else None
     russian_inn_basis = "grls_or_local_crosswalk" if russian_inn else None
-    if not russian_inn and CYRILLIC.search(query) and status in {"unique_source_candidate", "unresolved_search_only"}:
+    if not russian_inn and CYRILLIC.search(query) and status in {"unique_source_candidate", "unresolved_search_only", "truncated_search_requires_review"}:
         # Keep the user's literal Russian input available for GRLS/market lookup;
         # this is a search hint, never a registration assertion.
         russian_inn = query
@@ -328,8 +330,10 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             "clinical_search_terms_basis": (
                 "unverified_transliteration_search_hints"
                 if status in {"russian_name_candidate", "unresolved_search_only"}
+                else "unverified_search_hints"
+                if status in {"truncated_search_requires_review", "literal_registry_search_only",
+                              "crosswalk_candidate_source_unavailable"}
                 else "chembl_exact_name_candidate" if status == "unique_source_candidate"
-                else "literal_user_query" if status == "literal_registry_search_only"
                 else "none"
             ),
             "clinical_search_terms_verified": False,
