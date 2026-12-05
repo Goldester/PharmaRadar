@@ -54,13 +54,22 @@ def candidate_approval_digest(payload):
     return _canonical_sha256(unsigned)
 
 
-def _validate_snapshot_reference(source, name):
+def _validate_snapshot_reference(source, name, *, allow_demo=False):
     if not isinstance(source, dict):
         raise ValueError(f"{name}: source snapshot is required")
     source_url = source.get("url")
     parsed = urlparse(source_url if isinstance(source_url, str) else "")
-    if parsed.scheme != "https" or parsed.hostname != "clinicaltrials.gov":
-        raise ValueError(f"{name}: expected a ClinicalTrials.gov source URL")
+    official_registry = parsed.scheme == "https" and parsed.hostname == "clinicaltrials.gov"
+    synthetic_placeholder = (
+        allow_demo
+        and source.get("synthetic_demo") is True
+        and source.get("source_type") == "synthetic_clinicaltrials_api_cache"
+        and parsed.scheme == "https"
+        and parsed.hostname == "example.org"
+        and "NCT99999999" in parsed.path
+    )
+    if not (official_registry or synthetic_placeholder):
+        raise ValueError(f"{name}: expected a ClinicalTrials.gov source URL or an explicitly marked demo-only placeholder")
     if not SHA256_PATTERN.fullmatch(str(source.get("sha256", ""))):
         raise ValueError(f"{name}: expected a valid SHA-256")
     try:
@@ -170,7 +179,8 @@ def _validate_candidate(candidate, payload):
             isinstance(value, str) and value.strip() for value in values
         ):
             raise ValueError(f"candidate.registry_match.{field} must contain retained exact-match values")
-    _validate_snapshot_reference(registry_match.get("source"), "candidate.registry_match.source")
+    _validate_snapshot_reference(registry_match.get("source"), "candidate.registry_match.source",
+                                 allow_demo=payload.get("demo_profile") is True)
 
     identity_review = candidate.get("identity_review")
     if not isinstance(identity_review, dict) or identity_review.get("status") != "approved":
@@ -219,7 +229,8 @@ def _validate_candidate(candidate, payload):
     cohort = discovery.get("cohort")
     if not isinstance(cohort, dict) or cohort.get("nct") != nct:
         raise ValueError("candidate.discovery.cohort.nct must match candidate.nct")
-    _validate_snapshot_reference(cohort.get("source"), "candidate.discovery.cohort.source")
+    _validate_snapshot_reference(cohort.get("source"), "candidate.discovery.cohort.source",
+                                 allow_demo=payload.get("demo_profile") is True)
     if decisions.get("nct") != nct:
         raise ValueError("candidate.review_decisions.nct must match candidate.nct")
     reviewed = reviewed_inputs(discovery, decisions)
