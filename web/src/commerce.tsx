@@ -795,7 +795,7 @@ function FinanceReport({ r }: { r: Obj }) {
   }
   return <FinanceCase r={r} />
 }
-function readPayload(text: string): { payload: string; operation: string; label: string } {
+function readPayload(text: string): { payload: Obj | string; operation: string; label: string } {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
@@ -807,11 +807,11 @@ function readPayload(text: string): { payload: string; operation: string; label:
   const payload = object(parsed)
   const schema = str(payload.schema, "")
   if (schema === "pharmaradar.commercial.scenarios.v1")
-    return { payload: text, operation: "scenarios", label: "Три финансовых сценария" }
+    return { payload, operation: "scenarios", label: "Три финансовых сценария" }
   if (schema === "pharmaradar.commercial.route_comparison.v1")
-    return { payload: text, operation: "route-comparison", label: "Сравнение маршрутов" }
+    return { payload, operation: "route-comparison", label: "Сравнение маршрутов" }
   const candidate = object(payload.candidate)
-  return { payload: text, operation: "", label: candidate.label ? str(candidate.label) + " · " + str(candidate.indication) : "JSON-документ" }
+  return { payload, operation: "", label: candidate.label ? str(candidate.label) + " · " + str(candidate.indication) : "JSON-документ" }
 }
 
 export function Commerce({ text, setText }: { text: string; setText: (s: string) => void }) {

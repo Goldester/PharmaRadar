@@ -16,6 +16,21 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
     const method = response.request().method()
     if (url.includes("/api/v1/jobs") && !url.includes("/result") &&
         (method === "GET" || (method === "POST" && response.request().postData()?.includes("route-comparison")))) {
+      if (method === "POST") {
+        const post = response.request().postData() || "{}"
+        const requestBody = JSON.parse(post)
+        const packet = typeof requestBody.payload === "string" ? JSON.parse(requestBody.payload) : requestBody.payload
+        const firstCase = packet?.routes?.development?.cases?.pessimistic
+        financeJobResponses.push("POST payload summary: " + JSON.stringify({
+          demo_profile: requestBody.demo_profile,
+          payload_type: typeof requestBody.payload,
+          schema: packet?.schema,
+          identity_status: firstCase?.candidate?.identity_review?.status,
+          has_identity_digest: Boolean(firstCase?.candidate?.identity_review?.approved_evidence_sha256),
+          review_status: firstCase?.candidate?.review?.status,
+          has_input_digest: Boolean(firstCase?.candidate?.review?.approved_input_sha256),
+        }))
+      }
       const body = await response.text().catch(() => "")
       financeJobResponses.push(`${method} ${response.status()} ${url}: ${body.slice(0, 1800)}`)
     }
