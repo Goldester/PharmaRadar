@@ -200,11 +200,11 @@ def _exact_scope_match(record, target, field):
         if _key(target_presentation) != _key(candidate_presentation):
             return False
 
-    if field in {"duration_months", "packs_per_treated_patient_year"}:
+    if field == "duration_months":
         metric = record.get("metric")
         trial_specific = (
             record.get("evidence_basis") == "trial"
-            or metric in {"trial_treatment_duration", "trial_follow_up", "trial_regimen"}
+            or metric in {"trial_treatment_duration", "trial_follow_up"}
             or bool(candidate_scope.get("nct") or candidate_scope.get("trial_id"))
         )
         if trial_specific:
@@ -218,6 +218,17 @@ def _exact_scope_match(record, target, field):
                 not candidate_population or target_name != candidate_name
                 or _key(target_population) != _key(candidate_population)
             ):
+                return False
+
+    if field == "packs_per_treated_patient_year":
+        trial_specific = (
+            record.get("evidence_basis") == "trial"
+            or record.get("metric") == "trial_regimen"
+            or bool(candidate_scope.get("nct") or candidate_scope.get("trial_id"))
+        )
+        if trial_specific:
+            candidate_nct = candidate_scope.get("nct")
+            if not target.get("nct") or candidate_nct != target.get("nct"):
                 return False
 
     if field in ROUTE_COST_FIELDS:
