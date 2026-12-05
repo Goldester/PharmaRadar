@@ -97,8 +97,8 @@ class B1MarketDataTests(unittest.TestCase):
             store = Store(Path(tmp))
             bundle = commerce.bundle(store, store.home / "cache")
             row = {"indication": "Type 2 Diabetes Mellitus", "anchor_nct": "NCT00000001",
-                   "indication_codes": ["E11"],
-                   "indication_code_resolution": {"status": "resolved", "codes": ["E11"],
+                   "indication_codes": ["E11.9"],
+                   "indication_code_resolution": {"status": "resolved", "codes": ["E11.9"],
                        "source": [{"url": "https://example.org/icd", "locator": "E11"}]}}
             result = cohort_estimate.build_cohort_estimate(
                 {"indication": row["indication"], "anchor_nct": row["anchor_nct"], "territory": "RU", "period": "2026"},
