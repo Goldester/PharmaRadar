@@ -19,6 +19,85 @@ from .market_reference import select_distinct, concept
 from .cohort_evidence import load_bundle, publication_priority
 
 
+def _merge_official_statistics(bundle, discovery):
+    """Merge only source-backed reference rows; never promote them to eligible inputs."""
+    if not isinstance(bundle, dict) or not isinstance(discovery, dict):
+        return 0
+    rows = bundle.setdefault("official_statistics_records", [])
+    if not isinstance(rows, list):
+        rows = []
+        bundle["official_statistics_records"] = rows
+    positions = {r.get("id"): i for i, r in enumerate(rows)
+                 if isinstance(r, dict) and r.get("id")}
+    added = 0
+    refreshed = 0
+    candidates = discovery.get("records", [])
+    for candidate in candidates if isinstance(candidates, list) else []:
+        if (not isinstance(candidate, dict) or not candidate.get("id")
+                or candidate.get("usable_in_financial_model") is not False
+                or candidate.get("usable_as_eligible_population") is not False):
+            continue
+        index = positions.get(candidate["id"])
+        if index is None:
+            positions[candidate["id"]] = len(rows)
+            rows.append(candidate)
+            added += 1
+            continue
+        old = rows[index]
+        old_source = old.get("source") if isinstance(old.get("source"), dict) else {}
+        new_source = candidate.get("source") if isinstance(candidate.get("source"), dict) else {}
+        if old_source.get("url") == new_source.get("url") and (
+                new_source.get("retrieved_at") or new_source.get("network_status") not in (
+                    None, "not_checked_at_runtime", "unknown")):
+            rows[index] = candidate
+            refreshed += 1
+    index = bundle.setdefault("official_statistics_index", {})
+    if not isinstance(index, dict):
+        index = {}
+        bundle["official_statistics_index"] = index
+    searches = index.setdefault("live_searches", [])
+    if not isinstance(searches, list):
+        searches = []
+        index["live_searches"] = searches
+    search = discovery.get("search")
+    if isinstance(search, dict):
+        searches.append(dict(search, records_added=added, records_refreshed=refreshed))
+    else:
+        searches.append(dict(status=discovery.get("status", "unknown"), value=added + refreshed,
+                             unit="records", records_added=added, records_refreshed=refreshed))
+    return added + refreshed
+
+
+def _search_official_statistics(client, indication, *, aliases=()):
+    """Use the shared checked-response cache; a failed provider never blocks the dossier."""
+    from urllib.parse import urlsplit
+    from radar.commercial import official_statistics
+
+    net = getattr(client, "net", None)
+
+    def fetch_registry(url):
+        if net is None or not callable(getattr(net, "read", None)):
+            raise OSError("network client unavailable")
+        if callable(getattr(net, "stage", None)):
+            net.stage("Российская статистика · " + str(indication))
+
+        def verify(raw, meta):
+            final = urlsplit(meta.get("final", url))
+            if (final.scheme != "https" or final.hostname != "sd.diaregistry.ru"
+                    or final.path != "/content/o-proekte.html"):
+                raise ValueError("Unexpected federal diabetes registry response")
+
+        raw, receipt = net.read(url, verify, ttl=30 * 86400, limit=2_000_000)
+        log = getattr(net, "log", {})
+        network_status = next((entry.get("status") for entry in log.values()
+                               if isinstance(entry, dict) and entry.get("url") == url), "unknown") if isinstance(log, dict) else "unknown"
+        return raw, receipt, network_status
+
+    return official_statistics.discover(
+        indication, fetch=fetch_registry, aliases=aliases,
+        network_enabled=bool(getattr(net, "live", False)))
+
+
 def _key(value):
     return "".join(c for c in unicodedata.normalize("NFKC", str(value)).casefold() if c.isalnum())
 
@@ -135,7 +214,8 @@ def _trial_count_evidence(group):
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
-                     market_loader=build_competitor_report, progress=None, cohort_search=None):
+                     market_loader=build_competitor_report, progress=None, cohort_search=None,
+                     official_statistics_search=None):
     """Discover separate indication dossiers from exact drug-name matches.
 
     A user-supplied name/alias is a search term, not verified substance identity.
@@ -188,6 +268,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
               and (not nct or any(t["nct"] == nct for t in g["trials"]))]
     chosen, deferred = select_distinct(chosen, max_indications)
     dossiers = []
+    statistics_search = official_statistics_search or _search_official_statistics
     for index, group in enumerate(chosen, 1):
         emit({"stage": "indication", "status": "started", "index": index,
               "total": min(len(chosen), max_indications), "condition": group["condition"]})
@@ -238,6 +319,24 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 row["cohort_discovery"] = dict(status="source_unavailable", documents=[], candidates=[],
                     reason=type(exc).__name__, usable_in_financial_model=False)
             emit({"stage": "cohort_literature", "status": row["cohort_discovery"]["status"], "condition": group["condition"]})
+        emit({"stage": "official_statistics", "status": "started", "condition": group["condition"]})
+        try:
+            found = statistics_search(client, group["condition"],
+                aliases=indication_aliases if indication else ())
+            _merge_official_statistics(cohort_bundle, found)
+            row["official_statistics_search"] = found.get("search") if isinstance(found, dict) else None
+            search_status = found.get("status", "unknown") if isinstance(found, dict) else "needs_manual_review"
+        except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            row["official_statistics_search"] = dict(status="source_unavailable", reason=type(exc).__name__)
+            _merge_official_statistics(cohort_bundle, {
+                "status": "source_unavailable",
+                "search": {"provider": "diaregistry", "status": "source_unavailable",
+                           "value": 0, "unit": "observations", "network_status": "error",
+                           "matched_indication": group["condition"],
+                           "reason": type(exc).__name__, "usable_in_financial_model": False},
+            })
+            search_status = "source_unavailable"
+        emit({"stage": "official_statistics", "status": search_status, "condition": group["condition"]})
         dossiers.append(row)
         emit({"stage": "indication", "status": "finished" if row["error"] is None else "error",
               "index": index, "condition": group["condition"]})
@@ -455,11 +554,22 @@ def render_molecule(result):
                         (x["metric_hint"], x["raw_value"], x["unit_hint"], x["numerator_candidate"], x["denominator_candidate"], x["locator"], x["source"])
                         for x in research.get("candidates", [])]))
                 if cohort.get("official_statistics"):
-                    out.append("<p>Официальная статистика · справочно, не численность пригодной когорты</p>")
-                    out.append(table(["Группа / коды", "Год", "Территория", "Показатель", "Значение", "Единица", "Охват", "Источник"], [
+                    out.append("<p>Зарегистрированная популяция · справочный benchmark, не численность пригодной когорты</p>")
+                    out.append(table(["Нозология / коды", "Год", "Территория", "Показатель", "Значение", "Единица",
+                                      "Статус", "Популяция", "Определение знаменателя", "Охват", "Локатор", "Источник"], [
                         (x["disease"]+"; "+", ".join(x["codes"]), x["year"], x["geography"], x["metric"],
-                         x["value"], x["unit"], x["match_scope"], x["source"])
+                         x["value"], x["unit"], x.get("status"), x.get("population"),
+                         x.get("denominator_definition"), x["match_scope"], x.get("locator"),
+                         (x.get("source") or {}).get("url") if isinstance(x.get("source"), dict) else x.get("source"))
                         for x in cohort["official_statistics"]]))
+                stats_index = (cohort.get("source_coverage") or {}).get("official_statistics_index") or {}
+                if stats_index.get("live_searches"):
+                    out.append("<p>Состояние сетевой проверки российского источника</p>")
+                    out.append(table(["Поставщик", "Результат", "Сетевой статус", "Проверено", "Наблюдений", "Источник", "Причина"], [
+                        (x.get("provider"), x.get("status"), x.get("network_status"), x.get("checked_at"),
+                         x.get("value"), (x.get("source") or {}).get("url") if isinstance(x.get("source"), dict) else None,
+                         x.get("reason"))
+                        for x in stats_index["live_searches"]]))
                 if cohort.get("reference_observations"):
                     out.append("<p>Справочные наблюдения (не национальная или подходящая когорта)</p>")
                     out.append(table(["Исход", "Значение", "Единица", "95% ДИ", "Территория / когорта", "Период", "Знаменатель", "Источник", "Ограничения"], [
