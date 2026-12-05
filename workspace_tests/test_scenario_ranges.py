@@ -229,7 +229,8 @@ class ScenarioRangeTests(unittest.TestCase):
         result = build_scenario_ranges(SCOPE, {"manufacturer_net_rub_per_pack": price})
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["provenance_tier"], "direct")
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["base"], 125000)
-\n    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
+
+    def test_unverified_protocol_blocks_cohort_even_if_numeric_direct_fact_exists(self):
         scope = dict(SCOPE, protocol_applicability={"status": "partial", "missing_criteria": ["age"]})
         result = build_scenario_ranges(
             scope,
