@@ -431,6 +431,11 @@ def _scenario_series(actual, *, default_values, multipliers=(Decimal("0.8"), Dec
     return [_decimal(x) for x in default_values], "Illustrative scenario assumptions; no measured RU observation."
 
 
+def _protocol_is_verified(fact):
+    return (isinstance(fact, dict) and fact.get("status") == "verified"
+            and fact.get("match_status") in (None, "verified"))
+
+
 def build_revenue_contract(cohort, funnel, price_anchors=()):
     """Build fact/scenario contract without mixing molecules, indications or cohorts."""
     cohort = cohort if isinstance(cohort, dict) else {}
@@ -451,7 +456,7 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
             "reason": "The selected NCT has not been matched to the source-defined target cohort.",
         }
     protocol_candidate = cohort.get("protocol_unverified_candidate")
-    if protocol_applicability and protocol_applicability.get("status") != "verified":
+    if protocol_applicability and not _protocol_is_verified(protocol_applicability):
         raw_candidate = protocol_candidate
         if not isinstance(raw_candidate, dict) or raw_candidate.get("value") is None:
             raw_candidate = cohort.get("eligible_estimate")
@@ -534,7 +539,7 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
         "manufacturer_net_rub_per_pack": net_price,
     }
     missing = _first_missing(actual_fields)
-    if (protocol_applicability and protocol_applicability.get("status") != "verified"
+    if (protocol_applicability and not _protocol_is_verified(protocol_applicability)
             and protocol_candidate):
         protocol_reason = protocol_applicability.get("reason") or "Trial eligibility criteria are not fully matched to the source-defined target cohort."
         eligible = evidence_fact(unit="patients_RU", country=country, date=period,
