@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 from radar.commercial.cashflow_engine import calculate
 from radar.commercial.demo_finance import build_demo_package
 from radar.commercial.dossier import candidate_approval_digest, build_dossier, build_route_comparison
-from radar.commercial.xlsx_export import render
+from radar.commercial.xlsx_export import ROUTE_NAMES, render
 from pharmaradar.analysis import task
 from pharmaradar.packages import Problem
 
@@ -54,6 +54,7 @@ class FinanceDemoTest(unittest.TestCase):
                 self.assertEqual(case["patient_forecast"]["annual_schedule"][0]["gross_net_price_revenue"], 0)
                 self.assertEqual(case["patient_forecast"]["annual_schedule"][1]["gross_net_price_revenue"], expected_revenue)
                 self.assertEqual(case["cashflow"]["perspectives"]["izvarino"]["status"], "complete")
+                self.assertTrue(case["cashflow"]["perspectives"]["izvarino"]["metrics"]["probabilistic_model_specified"])
                 partner_status = case["cashflow"]["perspectives"]["manufacturing_partner"]["status"]
                 self.assertEqual(partner_status, "complete" if route_name == "localization" else "not_modelled")
                 self.assertEqual(case["candidate"]["identity_review"]["status"], "approved")
@@ -65,6 +66,13 @@ class FinanceDemoTest(unittest.TestCase):
             "localization": (1_880_000, 2_370_000, 2_860_000),
             "rights_acquisition": (-100_000, 400_000, 900_000),
         }
+        self.assertEqual(result["decision"]["first_route_to_study"], "development")
+        self.assertEqual(result["decision"]["scenario_priority"]["pessimistic"], "localization")
+        self.assertEqual(result["decision"]["scenario_priority"]["base"], "development")
+        self.assertEqual(result["decision"]["scenario_priority"]["optimistic"], "development")
+        self.assertEqual(result["decision"]["break_even"]["development"]["status"], "calculated")
+        self.assertEqual(result["decision"]["break_even"]["licensing"]["status"], "not_calculated")
+        self.assertEqual(result["decision"]["break_even"]["localization"]["status"], "not_calculated")
         for route_name, expected_values in expected_company_npv.items():
             for scenario_name, expected_value in zip(
                 ("pessimistic", "base", "optimistic"), expected_values
@@ -114,6 +122,15 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(matrix["E5"].value, result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
         self.assertEqual(matrix["E4"].value, 2_370_000)
         self.assertEqual(matrix["E5"].value, 400_000)
+        self.assertIn("Приоритет и пороги", workbook.sheetnames)
+        decision_sheet = workbook["Приоритет и пороги"]
+        decision_rows = list(decision_sheet.values)
+        first_row = next(row for row in decision_rows[1:] if row[2] is True)
+        first_route = result["decision"]["first_route_to_study"]
+        first_threshold = result["decision"]["break_even"][first_route]
+        self.assertEqual(first_row[0], ROUTE_NAMES[first_route])
+        self.assertEqual(first_row[3], first_threshold["expected_npv"])
+        self.assertEqual(first_row[6], first_threshold["break_even_net_price_per_unit"])
         self.assertEqual([matrix[cell].value for cell in ("C6", "E6", "G6")], [0, 0, 0])
         self.assertEqual([matrix[cell].value for cell in ("D6", "F6", "H6")], [None, None, None])
         summary = list(workbook["Итог"].values)
@@ -316,6 +333,10 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(company["status"], "complete")
         self.assertEqual(company["metrics"]["expected_npv"], 0)
         self.assertEqual(company["missing_inputs"], [])
+        self.assertFalse(company["metrics"]["probabilistic_model_specified"])
+        self.assertEqual(company["metrics"]["npv_basis"], "deterministic_cash_flows")
+        self.assertIsNone(company["metrics"]["probability_positive_npv"])
+        self.assertIsNone(company["metrics"]["npv_p50"])
 
 
 if __name__ == "__main__":

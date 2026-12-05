@@ -250,12 +250,38 @@ test("route comparison envelopes are routed to the reviewed route engine", async
     await route.fulfill({ json: { id: "route-job", status: "queued", progress: "Ожидание", result: null, error: null } })
   })
   await page.route("**/api/v1/jobs/route-job", async (route) => route.fulfill({
-    json: { id: "route-job", status: "done", progress: "Готово", result: { schema: "pharmaradar.commercial.route_comparison.v1", routes: {}, calculations: {} }, error: null },
+    json: { id: "route-job", status: "done", progress: "Готово", result: {
+      schema: "pharmaradar.commercial.route_comparison.v1",
+      basis: { currency: "RUB" },
+      routes: { development: { status: "modelled", scenarios: {
+        pessimistic: { feasibility: { status: "reviewed_positive", missing_evidence: [], blocking_evidence: [] }, perspectives: { izvarino: { expected_npv: 900 }, manufacturing_partner: { status: "not_modelled" } } },
+        base: { feasibility: { status: "reviewed_positive", missing_evidence: [], blocking_evidence: [] }, perspectives: { izvarino: { expected_npv: 1000 }, manufacturing_partner: { status: "not_modelled" } } },
+        optimistic: { feasibility: { status: "reviewed_positive", missing_evidence: [], blocking_evidence: [] }, perspectives: { izvarino: { expected_npv: 1100 }, manufacturing_partner: { status: "not_modelled" } } },
+      } } },
+      refusal: { status: "not_modelled" },
+      decision: {
+        first_route_to_study: "development", first_route_expected_npv: 1000,
+        first_route_reason: "Highest base-case Izvarino NPV among reviewed-positive routes.",
+        scenario_priority: { pessimistic: "development", base: "development", optimistic: "development" },
+        break_even: { development: {
+          status: "lower_bound", break_even_net_price_per_unit: 80, price_unit: "RUB/patient_month",
+          break_even_population_inputs: [{ field: "existing_eligible", current_value: 100, break_even_value: 40, unit: "patients" }],
+          blockers: ["patient_forecast.inputs.variable_cost_per_unit"], next_action: "Add missing costs.",
+        } },
+        sensitivity_drivers: { development: ["patient_forecast.inputs.net_price_per_unit"] },
+        route_blockers: { development: { status: "available", blockers: [], next_action: "Keep reviewed evidence current." } },
+      },
+      calculations: {},
+    }, error: null },
   }))
   const envelope = { schema: "pharmaradar.commercial.route_comparison.v1", routes: { development: { cases: {} } } }
   await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
   await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "route-comparison", payload: JSON.stringify(envelope), demo_profile: false })
+  await expect(page.getByRole("heading", { name: "Какой маршрут изучать первым" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Цена и когорта безубыточности" })).toBeVisible()
+  await expect(page.getByText("existing_eligible: 40 patients")).toBeVisible()
+  await expect(page.getByText("Параметры, меняющиеся между сценариями")).toBeVisible()
 })
 
 test("financial submission cannot bypass review", async ({ page }) => {
