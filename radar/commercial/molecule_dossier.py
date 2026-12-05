@@ -54,18 +54,27 @@ def _is_research_context(condition):
 
 
 def _title_supported_condition(group):
-    """A CT.gov condition is an indication candidate only when the title supports it."""
-    return bool(condition_priority(group)[2])
+    """A CT.gov condition is title-supported only when the condition phrase occurs there."""
+    condition = " ".join(str(group.get("condition") or "").casefold().split())
+    if not condition:
+        return False
+    pattern = re.compile(r"(?<!\\w)" + re.escape(condition) + r"(?!\\w)", re.I)
+    return any(pattern.search(" ".join(str(t.get("title") or t.get("official_title") or "").casefold().split()))
+               for t in group.get("trials", []))
 
 
 def _partition_indication_groups(groups):
-    """Keep non-title conditions visible as contexts; do not auto-promote comorbidities."""
-    candidates, contexts = [], []
-    for group in groups:
-        if _is_research_context(group.get("condition")) or not _title_supported_condition(group):
-            contexts.append(group)
-        else:
-            candidates.append(group)
+    """Use title evidence to separate contexts when it disambiguates the registry list.
+
+    If no condition appears in any study title, preserve all non-healthy
+    conditions as provisional candidates rather than silently dropping them.
+    """
+    nonhealthy = [g for g in groups if not _is_research_context(g.get("condition"))]
+    title_supported = [g for g in nonhealthy if _title_supported_condition(g)]
+    if not title_supported:
+        return nonhealthy, [g for g in groups if _is_research_context(g.get("condition"))]
+    candidates = title_supported
+    contexts = [g for g in groups if g not in candidates]
     return candidates, contexts
 
 
