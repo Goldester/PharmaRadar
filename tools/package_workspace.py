@@ -11,8 +11,10 @@ import socket
 import socketserver
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
+import zipfile
 import time
 from urllib.request import build_opener, ProxyHandler, Request
 
@@ -632,6 +634,39 @@ def smoke_source_launcher():
         print("Documented --demo source launcher smoke passed: clean first run and offline replay.")
 
 
+def smoke_archive(archive):
+    """Extract the produced archive into a clean folder and exercise the extracted app."""
+    with tempfile.TemporaryDirectory(prefix="pharmaradar-archive-smoke-") as temporary:
+        root = Path(temporary).resolve()
+        if os.name == "nt":
+            with zipfile.ZipFile(archive) as bundle:
+                for name in bundle.namelist():
+                    normalized = name.replace("\\", "/")
+                    if normalized.startswith("/") or ".." in normalized.split("/"):
+                        raise RuntimeError("Unsafe path in standalone ZIP")
+                bundle.extractall(root)
+        else:
+            with tarfile.open(archive, "r:gz") as bundle:
+                members = bundle.getmembers()
+                for member in members:
+                    target = (root / member.name).resolve()
+                    if target != root and root not in target.parents:
+                        raise RuntimeError("Unsafe path in standalone tar archive")
+                bundle.extractall(root, members=members, filter="data")
+        app = root / "PharmaRadar"
+        binary = app / ("PharmaRadar.exe" if os.name == "nt" else "PharmaRadar")
+        if not binary.is_file():
+            raise RuntimeError("The extracted standalone archive has no application executable")
+        for required in ("README.md", "DATA_LICENSES.md", "THIRD_PARTY_NOTICES", "PYTHON_NOTICES.txt"):
+            if not (app / required).is_file():
+                raise RuntimeError(f"The extracted standalone archive is missing {required}")
+        if os.name != "nt" and not os.access(binary, os.X_OK):
+            raise RuntimeError("The extracted standalone executable lost its executable bit")
+        smoke(binary)
+        smoke_demo(binary)
+        print("Extracted standalone archive smoke passed: clean profile, isolated demo and offline replay.")
+
+
 def package(out):
     if sys.prefix == sys.base_prefix:
         raise ValueError("Use a fresh virtual environment")
@@ -668,12 +703,10 @@ def package(out):
             shutil.copy2(ROOT / file, app)
         if (ROOT / "LICENSE").is_file():
             shutil.copy2(ROOT / "LICENSE", app)
-        binary = app / ("PharmaRadar.exe" if sys.platform == "win32" else "PharmaRadar")
-        smoke(binary)
-        smoke_demo(binary)
         # tar preserves symlinks used by PyInstaller on POSIX.
         archive = Path(shutil.make_archive(str(out / slug), "zip" if os.name == "nt" else "gztar",
                                            root_dir=app.parent, base_dir=app.name))
+    smoke_archive(archive)
     smoke_source_launcher()
     with archive.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
