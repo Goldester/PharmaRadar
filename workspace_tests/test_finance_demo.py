@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 from radar.commercial.cashflow_engine import calculate
 from radar.commercial.demo_finance import build_demo_package
 from radar.commercial.dossier import candidate_approval_digest, build_dossier, build_route_comparison
-from radar.commercial.xlsx_export import render
+from radar.commercial.xlsx_export import ROUTE_NAMES, render
 from pharmaradar.analysis import task
 from pharmaradar.packages import Problem
 
@@ -128,7 +128,7 @@ class FinanceDemoTest(unittest.TestCase):
         first_row = next(row for row in decision_rows[1:] if row[2] is True)
         first_route = result["decision"]["first_route_to_study"]
         first_threshold = result["decision"]["break_even"][first_route]
-        self.assertEqual(first_row[0], first_route)
+        self.assertEqual(first_row[0], ROUTE_NAMES[first_route])
         self.assertEqual(first_row[3], first_threshold["expected_npv"])
         self.assertEqual(first_row[6], first_threshold["break_even_net_price_per_unit"])
         self.assertEqual([matrix[cell].value for cell in ("C6", "E6", "G6")], [0, 0, 0])
