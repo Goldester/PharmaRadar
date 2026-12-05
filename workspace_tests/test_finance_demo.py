@@ -108,6 +108,15 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertTrue(any(row[0] == "Демо-предупреждение" and "условные" in row[1] for row in summary))
 
 
+
+    def test_server_parses_original_json_text_and_reports_line_column(self):
+        raw = '{\n  "schema_version": 1,\n  "candidate": }\n'
+        request = SimpleNamespace(
+            kind="finance", query="", operation="", demo_profile=False, payload=raw,
+        )
+        with self.assertRaisesRegex(Problem, "строка 3, столбец"):
+            task(SimpleNamespace(home=None), request, SimpleNamespace())
+
     def test_api_demo_package_requires_isolated_home_marker(self):
         request = SimpleNamespace(
             kind="finance", query="", operation="demo-package", demo_profile=True, payload=None,
