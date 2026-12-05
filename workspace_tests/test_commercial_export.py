@@ -442,7 +442,7 @@ class CommercialExportTest(unittest.TestCase):
                         self.assertFalse(value.lstrip().startswith("["))
         funnel = workbook["Воронка"]
         self.assertEqual(funnel["C2"].value, "пациентов (Россия)")
-        self.assertEqual(funnel["D2"].value, "Оценка")
+        self.assertEqual(funnel["D2"].value, "Подтверждено источником")
         self.assertEqual(funnel["B2"].number_format, COUNT_FORMAT)
 
     def test_formula_text_is_exported_as_text(self):
