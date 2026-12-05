@@ -66,9 +66,9 @@ def cohort(indication, inn, *, eligible=1000, protocol_status="verified", nct="N
         "protocol_applicability": {"status": protocol_status, "match_status": protocol_status,
             "source": source(locator="protocol"), "method": "Synthetic protocol matching fixture."},
         "first_missing": None if eligible is not None else "No eligible cohort fixture.",
-        "disease_denominators": [{"value": 5168374, "unit": "persons", "period": "2023",
+        "disease_denominators": ([{"value": 5168374, "unit": "persons", "period": "2023",
             "territory": "RU", "source": source(locator="official denominator"),
-            "method": "Registered disease total, not eligible cohort."}],
+            "method": "Registered disease total, not eligible cohort."}] if indication == "type2 diabetes" else []),
         "clinical_filter_assessment": {"applied_filters": [], "joint_prevalence": {
             "value": None, "low": None, "high": None, "status": "not_estimable"}},
         "matched_icd_codes": ["E11"] if indication == "type2 diabetes" else [],
@@ -182,7 +182,6 @@ class B1MarketDataTests(unittest.TestCase):
         self.assertEqual(dapa["benchmarks"]["russian_disease_denominators"][0]["value"], 5168374)
         self.assertFalse(dapa["usable_in_financial_model"])
 
-        ad_anchor = price_anchors(price_item(inn="дупилумаб", presentation="раствор для подкожного введения, 150 мг/мл, 2 мл — шприц (2) — пачка картонная"), "target")
         # No verified Russian price/pack for this second example: the source path stays partial.
         ad = build_revenue_contract(
             cohort("atopic dermatitis", "дупилумаб", eligible=None, protocol_status="missing"),
@@ -193,7 +192,7 @@ class B1MarketDataTests(unittest.TestCase):
         self.assertIsNone(ad["actual_estimate"]["annual_manufacturer_revenue"]["value"])
         self.assertIsNone(ad["benchmarks"]["registered_ceiling"]["value"])
         self.assertEqual(ad["first_missing_link"]["field"], "eligible_patients")
-        self.assertEqual(ad["benchmarks"]["russian_disease_denominators"][0]["value"], 5168374)
+        self.assertEqual(ad["benchmarks"]["russian_disease_denominators"], [])
         self.assertFalse(ad["usable_in_financial_model"])
 
     def test_unavailable_source_and_ambiguous_molecule_do_not_create_values(self):
