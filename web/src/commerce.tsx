@@ -338,7 +338,12 @@ function Draft({
                   </p>
                   {(() => {
                     const preliminary = object(row.preliminary_potential)
-                    const revenueContract = preliminary.revenue_contract || object(preliminary.funnel).revenue_contract
+                    const commercial = object(row.commercial_contract)
+                    const commercialFunnel = object(commercial.funnel)
+                    const revenueContract = preliminary.revenue_contract
+                      || object(preliminary.funnel).revenue_contract
+                      || commercial.revenue_contract
+                      || commercialFunnel.revenue_contract
                     return <RevenueContractSummary value={revenueContract} />
                   })()}
                   <Tree value={row.preliminary_potential} />
