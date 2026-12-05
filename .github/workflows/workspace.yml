@@ -133,8 +133,9 @@ jobs:
           export PHARMARADAR_HOME="$RUNNER_TEMP/empty-profile"
           python -m pharmaradar --port 8643 --no-browser &
           service=$!
+          normal_service=
           demo_service=
-          trap 'kill "$service" 2>/dev/null || true; if test -n "$demo_service"; then kill "$demo_service" 2>/dev/null || true; fi' EXIT
+          trap 'kill "$service" 2>/dev/null || true; if test -n "$normal_service"; then kill "$normal_service" 2>/dev/null || true; fi; if test -n "$demo_service"; then kill "$demo_service" 2>/dev/null || true; fi' EXIT
           cd "$GITHUB_WORKSPACE/web"
           npx playwright install --with-deps chromium
           PHARMARADAR_RELEASE_ROOT="$GITHUB_WORKSPACE/../candidate" npm run e2e
@@ -147,6 +148,24 @@ jobs:
           tar -xzf "$archive" -C extracted
           binary="$PWD/extracted/PharmaRadar/PharmaRadar"
           test -x "$binary"
+          # Exercise the installed standalone distribution in a fresh ordinary profile.
+          PHARMARADAR_HOME="$RUNNER_TEMP/installed-normal-home" \
+            "$binary" --port 8645 --no-browser &
+          normal_service=$!
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8645/api/v1/status >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8645/api/v1/status >/dev/null
+          cd "$GITHUB_WORKSPACE/web"
+          PHARMARADAR_RELEASE_ROOT="$GITHUB_WORKSPACE/../candidate" \
+          PHARMARADAR_ZIP_URL=http://127.0.0.1:8645 \
+            npx playwright test tests/b-card-e2e.spec.ts --grep "README launch from clean unpacked ZIP|ordinary README process"
+          kill "$normal_service" 2>/dev/null || true
+          wait "$normal_service" 2>/dev/null || true
+          normal_service=
+          cd "$GITHUB_WORKSPACE/../desktop"
+          # The demo runs in its own marked profile, separate from the ordinary one.
           PHARMARADAR_HOME="$RUNNER_TEMP/installed-demo-ordinary" \
           PHARMARADAR_DEMO_HOME="$RUNNER_TEMP/installed-demo-home" \
             "$binary" --demo --port 8644 --no-browser &
