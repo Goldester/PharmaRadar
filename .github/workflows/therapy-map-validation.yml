@@ -49,6 +49,7 @@ jobs:
           python -m unittest discover -s tests -p 'test_cn_guideline_facts.py'
           python -m unittest discover -s tests -p 'test_jp_guideline_facts.py'
           python -m unittest discover -s tests -p 'test_us_guideline_facts.py'
+          python -m unittest discover -s tests -p 'test_ru_guideline_facts.py'
           python -m unittest discover -s workspace_tests -p 'test_therapy_source_status.py'
           python -m unittest discover -s workspace_tests -p 'test_russian_catalog_receipt_status.py'
       - name: Run cross-area therapy map and INN source acceptance
