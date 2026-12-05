@@ -55,6 +55,32 @@ def check(source, wheel):
 
     spec = modelpack.manifest(source / "pharmaradar/v2", verify=True)
     release = {"pharmaradar/v2/" + k for k in ["manifest.json", *spec["files"]]}
+    demo_root = source / "pharmaradar/demo"
+    demo_manifest_path = demo_root / "manifest.json"
+    demo_manifest = json.loads(demo_manifest_path.read_bytes())
+    if (
+        demo_manifest.get("schema") != "pharmaradar.demo-distribution.v1"
+        or demo_manifest.get("demo_only") is not True
+    ):
+        raise ValueError("Invalid synthetic demo distribution manifest")
+    demo_files = {"pharmaradar/demo/manifest.json"}
+    for relative, expected_file in demo_manifest.get("files", {}).items():
+        item = (demo_root / relative).resolve()
+        if (
+            not item.is_relative_to(demo_root.resolve())
+            or not item.is_file()
+            or item.stat().st_size != expected_file.get("bytes")
+            or sha256(item.read_bytes()).hexdigest() != expected_file.get("sha256")
+        ):
+            raise ValueError("Synthetic demo asset hash mismatch: " + relative)
+        demo_files.add("pharmaradar/demo/" + relative)
+    actual_demo_files = {
+        item.relative_to(source).as_posix()
+        for item in demo_root.rglob("*")
+        if item.is_file()
+    }
+    if actual_demo_files != demo_files:
+        raise ValueError("Synthetic demo directory contains unmanifested or missing files")
     expected = set()
     files = 0
     for file in source.rglob("*"):
@@ -66,16 +92,26 @@ def check(source, wheel):
             file.is_symlink()
             or FORBIDDEN.intersection(rel.parts)
             or (name.startswith("pharmaradar/v2/") and name not in release)
-            or (file.suffix in SUFFIXES and name not in release)
-            or (file.suffix == ".json" and name not in JSON and name not in release)
+            or (file.suffix in SUFFIXES and name not in release and name not in demo_files)
+            or (file.suffix == ".json" and name not in JSON and name not in release and name not in demo_files)
             or (file.suffix == ".html" and name not in {"web/index.html", "pharmaradar/static/index.html"})
         ):
             raise ValueError("Unexpected data or file in source")
         if rel.parts[0] in BACKEND:
             expected.add(name)
         files += 1
-    if json.loads((source / "pharmaradar/packages.json").read_bytes()) != []:
-        raise ValueError("No bundled data allowed")
+    pins = json.loads((source / "pharmaradar/packages.json").read_bytes())
+    package = demo_manifest.get("package", {})
+    if (
+        len(pins) != 1
+        or pins[0].get("distribution") != "synthetic_demo"
+        or pins[0].get("demo_only") is not True
+        or pins[0].get("version") != package.get("version")
+        or pins[0].get("sha256") != package.get("sha256")
+        or pins[0].get("bytes") != package.get("bytes")
+        or package.get("model_id") not in pins[0].get("models", [])
+    ):
+        raise ValueError("Only the checksum-pinned synthetic demo package may be distributed")
     with ZipFile(wheel) as z:
         actual = set()
         if len(set(z.namelist())) != len(z.namelist()):

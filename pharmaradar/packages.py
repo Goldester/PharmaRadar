@@ -45,6 +45,21 @@ class Store:
         self.pointer = self.home / "active"
         self.pins = {p["version"]: p for p in json.loads((ROOT / "packages.json").read_bytes())}
 
+    @property
+    def demo_enabled(self):
+        marker = self.home / ".pharmaradar-demo-profile"
+        try:
+            value = json.loads(marker.read_text(encoding="utf-8"))
+        except (OSError, ValueError, UnicodeDecodeError):
+            return False
+        return (
+            isinstance(value, dict)
+            and value.get("schema") == "pharmaradar.demo_profile.v1"
+            and value.get("demo_only") is True
+            and isinstance(value.get("created_at"), str)
+            and bool(value["created_at"].strip())
+        )
+
     def path(self, version):
         if not NAME.fullmatch(version):
             raise Problem("Неизвестная версия пакета.")
@@ -52,7 +67,11 @@ class Store:
 
     def active(self):
         if self.pointer.exists():
-            return self.path(self.pointer.read_text("ascii"))
+            version = self.pointer.read_text("ascii")
+            meta = self.installed().get(version) or self.pins.get(version)
+            if meta and meta.get("distribution") == "synthetic_demo" and not self.demo_enabled:
+                raise Problem("Обычный профиль не может открыть демонстрационный пакет.")
+            return self.path(version)
         return None
 
     def installed(self):
@@ -71,12 +90,16 @@ class Store:
                 available=v in self.pins and (self.bundle / (v + ".zip")).is_file(),
             )
             for v, meta in (installed | self.pins).items()
+            if self.demo_enabled or meta.get("distribution") != "synthetic_demo"
         ]
 
     def pin(self, version):
         if version not in self.pins:
             raise Problem("Нет доверенной квитанции для этого архива.")
-        return self.pins[version]
+        meta = self.pins[version]
+        if meta.get("distribution") == "synthetic_demo" and not self.demo_enabled:
+            raise Problem("Демонстрационный пакет доступен только при запуске отдельного демопрофиля.")
+        return meta
 
     def space(self, size):
         if shutil.disk_usage(self.home).free < size + 64 * 1024**2:
@@ -113,10 +136,14 @@ class Store:
     def activate(self, version, job):
         folder = self.path(version)
         meta = self.pins.get(version) or self.installed()[version]
+        if meta.get("distribution") == "synthetic_demo" and not self.demo_enabled:
+            raise Problem("Демонстрационный пакет доступен только в отдельном профиле.")
         self.validate(folder, meta, job.progress)
         return self.switch(meta, job)
 
     def switch(self, meta, job):
+        if meta.get("distribution") == "synthetic_demo" and not self.demo_enabled:
+            raise Problem("Демонстрационный пакет доступен только в отдельном профиле.")
         tmp = self.home / ("active-" + uuid4().hex)
         try:
             tmp.write_text(meta["version"], encoding="ascii")
