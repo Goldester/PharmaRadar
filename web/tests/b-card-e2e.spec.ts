@@ -368,7 +368,7 @@ print("Ordinary UI/XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals
   expect(parity).toContain("Ordinary UI/XLSX parity: revenue=7800,6600,0; NPV=12445.454545; approvals=identity/commercial")
   // A later edit cannot silently reuse the old signed financial inputs.
   await fill("Цена нетто за единицу терапии · значение","20")
-  await expect(page.getByRole("heading",{name:"Пациенты и выручка"})).toHaveCount(0)
+  await expect(page.getByRole("heading",{name:/Пациенты и сценарная выручка/})).toHaveCount(0)
   await expect(page.getByRole("link",{name:"Скачать XLSX",exact:true})).toHaveCount(0)
   await expect(page.getByText("Предыдущий расчёт относится к прежним предпосылкам.",{exact:false})).toBeVisible()
   await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
