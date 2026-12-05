@@ -618,5 +618,21 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertIsNone(result["benchmarks"]["protocol_unverified_cohort"])
 
 
+
+
+    def test_protocol_gate_wraps_legacy_eligible_estimate_as_benchmark(self):
+        co = _cohort()
+        co["protocol_applicability"] = {
+            "status": "missing", "match_status": "partial",
+            "missing_criteria": ["severity"], "reason": "Protocol criteria are only partially mapped.",
+        }
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
+        candidate = result["benchmarks"]["protocol_unverified_cohort"]
+        self.assertEqual(candidate["value"], 800)
+        self.assertEqual(candidate["status"], "benchmark")
+        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
+
+
 if __name__ == "__main__":
     unittest.main()
