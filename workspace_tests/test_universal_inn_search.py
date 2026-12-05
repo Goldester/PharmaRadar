@@ -39,11 +39,11 @@ class UniversalInnSearchTests(unittest.TestCase):
 
     def test_unknown_russian_name_without_grls_still_runs_search_only(self):
         result = self.resolve("ксенобромалин")
-        self.assertEqual(result["status"], "unresolved_search_only")
+        self.assertEqual(result["status"], "unresolved")
         self.assertTrue(result["clinical_search_terms"])
         self.assertEqual(result["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
-        self.assertEqual(result["russian_inn_candidate"], "ксенобромалин")
-        self.assertEqual(result["russian_inn_basis"], "original_query_search_only")
+        self.assertIsNone(result["russian_inn_candidate"])
+        self.assertIsNone(result["russian_inn_basis"])
 
     def test_search_only_identity_reaches_general_dossier_collector(self):
         identity = self.resolve("мацитентан", [{"inn": "мацитентан"}])
