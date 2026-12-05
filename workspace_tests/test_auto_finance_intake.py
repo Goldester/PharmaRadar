@@ -103,6 +103,18 @@ def _draft(*, cohort=True, scope_territory="RU", scenarios=True, price=True):
             _evidence(1000, "patients_RU") if cohort and scope_territory == "RU"
             else _missing("patients_RU", "No current source-defined eligible RU cohort matched to trial criteria.")
         ),
+        "population_reference_observations": [{
+            "metric": "registered_prevalence",
+            "value": 131.4,
+            "unit": "cases_per_100000",
+            "age": "adults_18_plus",
+            "period": "2023",
+            "territory": "RU",
+            "status": "reference_only",
+            "source": {"url": "https://example.org/l20-statistics", "locator": "figure-23"},
+            "source_date": "2024",
+            "method": "Published national rate per 100,000; not an eligible patient count.",
+        }],
     }
     actual = {
         "eligible_patients": _evidence(1000, "patients_RU") if cohort and scope_territory == "RU"
@@ -209,6 +221,8 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual(intake["scope"]["molecule"], "Dupilumab")
         self.assertEqual(intake["scope"]["indication"], INDICATION)
         self.assertEqual(intake["source_inputs"]["eligible_patients"]["value"], None)
+        self.assertEqual(intake["population_context"]["reference_observations"][0]["value"], 131.4)
+        self.assertEqual(intake["population_context"]["reference_observations"][0]["status"], "reference_only")
         self.assertEqual(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"], None)
         self.assertEqual(intake["price_context"]["manufacturer_net_price_range"]["low"], None)
         self.assertEqual(intake["price_context"]["russian_payer_reference_bands"][0]["status"], "reference_only")
