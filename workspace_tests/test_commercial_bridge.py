@@ -73,7 +73,9 @@ class IdentityTest(unittest.TestCase):
         result = ids.resolve_molecule(FakeChEMBL("unrelated"), "неизвестное",
                                       grls_loader=no_grls, crosswalk_path=None)
         self.assertEqual(result["status"], "unresolved")
-        self.assertFalse(result["clinical_search_terms"])
+        self.assertTrue(result["clinical_search_terms"])
+        self.assertEqual(result["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
+        self.assertFalse(result["clinical_search_terms_verified"])
         result = ids.resolve_molecule(FakeChEMBL("unrelated"), "NEW-CODE-123",
                                       grls_loader=no_grls, crosswalk_path=None)
         self.assertEqual(result["status"], "literal_registry_search_only")
