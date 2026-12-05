@@ -231,11 +231,10 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             if crosswalk_path is not None and Path(crosswalk_path).exists()
             else ([], crosswalk_receipt))
     except (OSError, ValueError, TypeError) as exc:
-        return {"schema": "pharmaradar.commercial.identity_resolution.v1", "query": query,
-                "status": "crosswalk_invalid", "review_status": "pending",
-                "clinical_search_terms": [], "russian_inn_candidate": None,
-                "russian_name_candidates": russian, "grls": grls,
-                "errors": [{"source": "local_russian_inn_crosswalk", "error": str(exc)}]}
+        # A corrupt optional local crosswalk must not stop independent source search.
+        crosswalk_records = []
+        crosswalk_receipt = {"status": "invalid"}
+        errors.append({"source": "local_russian_inn_crosswalk", "error": str(exc)})
     crosswalks = _crosswalk_matches(query, russian, crosswalk_records)
 
     # A Latin query can still retrieve its Russian registration snapshot through
@@ -269,7 +268,13 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             status = "crosswalk_candidate_source_unavailable"
             terms = [mapping["international_inn"]]
         else:
-            status, terms = "crosswalk_conflict", []
+            status = "crosswalk_conflict"
+            if CYRILLIC.search(query):
+                search_queries = transliteration_variants(query)
+                search_query = search_queries[0] if search_queries else query
+                terms = search_queries[:7]
+            else:
+                terms = []
             errors.append({"source": "ChEMBL", "query": mapping["chembl_id"],
                            "error": "ChEMBL ID did not confirm the crosswalk's international INN"})
         if not russian:
@@ -291,13 +296,16 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             matched = exact[0]["matched_names"]
             status, terms = "unique_source_candidate", _clinical_terms(exact, matched[0] if matched else search_query)
         elif len(exact) == 1:
-            status, terms = "truncated_search_requires_review", []
-        elif len(russian) == 1 and CYRILLIC.search(russian[0]["inn"]):
-            status, terms = "russian_name_candidate", []
-        elif not CYRILLIC.search(query) and not ID.fullmatch(query):
+            status, terms = "truncated_search_requires_review", search_queries[:7]
+        elif CYRILLIC.search(query):
+            status = "russian_name_candidate" if len(russian) == 1 else "unresolved"
+            terms = search_queries[:7]
+        elif not ID.fullmatch(query):
             status, terms = "literal_registry_search_only", [query]
         else:
-            status, terms = "unresolved", []
+            # Even a direct ChEMBL identifier remains searchable in the clinical
+            # registry when the ChEMBL detail endpoint is unavailable.
+            status, terms = "unresolved", [query]
 
     russian_inn = russian[0]["inn"] if len(russian) == 1 else None
     russian_inn_basis = "grls_or_local_crosswalk" if russian_inn else None
@@ -317,7 +325,21 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
                             "crosswalk_version": CROSSWALK_SCHEMA}
     return {"schema": "pharmaradar.commercial.identity_resolution.v1",
             "query": query, "status": status, "review_status": "pending",
-            "clinical_search_terms": terms, "russian_inn_candidate": russian_inn,
+            "clinical_search_terms": terms,
+            "clinical_search_terms_basis": (
+                "unverified_transliteration_search_hints"
+                if (CYRILLIC.search(query) and terms and
+                    status in {"russian_name_candidate", "unresolved", "truncated_search_requires_review",
+                               "crosswalk_conflict"})
+                else "unverified_search_hints"
+                if status in {"truncated_search_requires_review", "literal_registry_search_only",
+                              "crosswalk_candidate_source_unavailable"}
+                or (ID.fullmatch(query) and terms and status == "unresolved")
+                else "chembl_exact_name_candidate" if status == "unique_source_candidate"
+                else "none"
+            ),
+            "clinical_search_terms_verified": False,
+            "russian_inn_candidate": russian_inn,
             "international_inn_candidate": international,
             "russian_name_candidates": russian, "identity_mapping": identity_mapping,
             "russian_inn_basis": russian_inn_basis,

@@ -104,6 +104,78 @@ def smoke_demo(binary):
         sentinel.write_text("ordinary-profile-sentinel", encoding="utf-8")
         demo_home = root / "PharmaRadar-Demo"
 
+        warm_env = dict(os.environ)
+        for key in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"):
+            warm_env.pop(key, None)
+        warm_env["PHARMARADAR_HOME"] = str(ordinary)
+        warm_env["PHARMARADAR_DEMO_HOME"] = str(demo_home)
+        warm_env.pop("PHARMARADAR_PACKAGES", None)
+        warm_env.pop("OPENFDA_API_KEY", None)
+        warm_env.pop("PYTHONPATH", None)
+        warm_client = build_opener(ProxyHandler({}))
+
+        def warm_port():
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                return sock.getsockname()[1]
+
+        def warm_json(base_url, path):
+            with warm_client.open(base_url + path, timeout=15) as response:
+                return json.loads(response.read())
+
+        def warm_submit(base_url, payload):
+            request = Request(
+                base_url + "/api/v1/jobs",
+                data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+                headers={"X-PharmaRadar": "1", "Content-Type": "application/json"},
+            )
+            with warm_client.open(request, timeout=20) as response:
+                return json.loads(response.read())
+
+        warm_listen = warm_port()
+        warm_base = f"http://127.0.0.1:{warm_listen}"
+        warm_proc = subprocess.Popen(
+            [str(binary), "--demo", "--port", str(warm_listen), "--no-browser"],
+            cwd=root,
+            env=warm_env,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        try:
+            for _ in range(150):
+                if warm_proc.poll() is not None:
+                    raise RuntimeError("Packaged demo exited during network warm-up")
+                try:
+                    warm_json(warm_base, "/api/v1/status")
+                    break
+                except Exception:
+                    time.sleep(0.4)
+            else:
+                raise RuntimeError("Packaged demo did not start for network warm-up")
+
+            for molecule, indication in (
+                ("ретатрутид", "ожирение"),
+                ("семаглутид", "болезнь Альцгеймера"),
+            ):
+                started = warm_submit(warm_base, {
+                    "kind": "commercial", "operation": "auto-dossier",
+                    "query": molecule, "indication": indication, "live": False,
+                })
+                for _ in range(360):
+                    state = warm_json(warm_base, "/api/v1/jobs/" + started["id"])
+                    if state.get("status") in {"done", "failed"}:
+                        break
+                    time.sleep(0.25)
+                if state.get("status") != "done":
+                    raise RuntimeError("Could not warm source cache for " + molecule + ": " + str(state.get("error")))
+        finally:
+            if warm_proc.poll() is None:
+                warm_proc.terminate()
+                try:
+                    warm_proc.wait(timeout=15)
+                except subprocess.TimeoutExpired:
+                    warm_proc.kill()
+                    warm_proc.wait()
+
         with _CountingProxy(("127.0.0.1", 0)) as proxy:
             proxy_thread = threading.Thread(target=proxy.serve_forever, daemon=True)
             proxy_thread.start()

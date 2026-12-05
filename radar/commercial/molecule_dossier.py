@@ -365,11 +365,30 @@ def auto_collect_molecule(client, query, *, resolver=resolve_molecule, progress=
                 "russian_registration_evidence": identity.get("russian_registration_evidence") or identity.get("grls"),
                 "russian_market_evidence": {"status": "not_searched_identity_unresolved"}}
     # The proposed Russian INN is a search term only; no automatic approval.
-    if identity.get("russian_inn_candidate") and not kwargs.get("ru_inn"):
-        kwargs["ru_inn"] = identity["russian_inn_candidate"]
+    if not kwargs.get("ru_inn"):
+        if identity.get("russian_inn_candidate"):
+            kwargs["ru_inn"] = identity["russian_inn_candidate"]
+        elif isinstance(query, str) and re.search(r"[А-Яа-яЁё]", query):
+            kwargs["ru_inn"] = query.strip()
     result = collect_molecule(client, terms[0], aliases=terms[1:], progress=progress, **kwargs)
     result["identity_resolution"] = identity
     result["russian_registration_evidence"] = identity.get("russian_registration_evidence") or identity.get("grls")
+    search_only = str(identity.get("clinical_search_terms_basis") or "").startswith("unverified_")
+    result["identity_search_only"] = search_only
+    result["identity_resolution_status"] = identity.get("status")
+    if search_only:
+        if identity.get("clinical_search_terms_basis") == "unverified_transliteration_search_hints":
+            result["identity_warning"] = (
+                "Клинический поиск выполнен по ограниченным вариантам транслитерации исходного МНН. "
+                "Это поисковые подсказки, а не подтверждение международной идентичности; "
+                "найденные протоколы и показания остаются предварительными до экспертной проверки."
+            )
+        else:
+            result["identity_warning"] = (
+                "Клинический поиск выполнен по исходному названию или неполному результату внешней идентификации. "
+                "Совпадение не подтверждает международную идентичность; найденные протоколы и показания "
+                "остаются предварительными до экспертной проверки."
+            )
     return result
 
 
