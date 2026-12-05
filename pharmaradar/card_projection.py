@@ -270,7 +270,7 @@ def project(dossier, ranking_context=None):
                     {'scope': cohort.get('scope'),
                      'protocol_applicability': cohort.get('protocol_applicability'),
                      'candidate': protocol_candidate})
-                for j, step in enumerate(arr(protocol_candidate.get('steps'))):
+                for j, step in enumerate(arr(protocol_candidate.get('source'))):
                     step = obj(step)
                     unit = step.get('unit')
                     value = step.get('value')
@@ -280,7 +280,7 @@ def project(dossier, ranking_context=None):
                              else 'Условная клиническая доля (benchmark) '+str(j))
                     fact = {'value': value, 'unit': unit, 'status': 'benchmark',
                             'reason': 'Протокольная применимость не подтверждена; не использовать как eligible или финансовый вход.'}
-                    path = cp+'/protocol_unverified_candidate/steps/'+str(j)
+                    path = cp+'/protocol_unverified_candidate/source/'+str(j)
                     add('Расчёт когорты · источники', field, fact, path, step)
                     if step.get('low') != step.get('high'):
                         range_rows('Расчёт когорты · источники', field,
