@@ -558,7 +558,8 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
         if official_denominators:
             latest = max(official_denominators, key=lambda x: int(x["period"]))
             missing += (f" Official Russian registered disease total: {latest['value']} persons, "
-                        f"{latest['period']} ({', '.join(latest['icd_codes'])}); this is not the eligible cohort.")
+                        f"{latest['period']} ({', '.join(latest['icd_codes'])}; coverage: {latest.get('population_scope')}); "
+                        "this is not the eligible cohort.")
     if ad and not definition:
         missing += " Adult moderate/severe AD suitable for dupilumab, not historical systemic-treatment proxy."
     pack = funnel["actual"]["inputs"]["packs_per_treated_patient_year"]
