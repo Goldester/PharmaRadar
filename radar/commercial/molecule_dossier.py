@@ -193,7 +193,10 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
               "total": min(len(chosen), max_indications), "condition": group["condition"]})
         options = [t for t in group["trials"] if not nct or t["nct"] == nct]
         anchor = max(options, key=_priority)
+        trial_count_evidence = _trial_count_evidence(group)
         row = {"indication": group["condition"], "anchor_nct": anchor["nct"],
+               "trial_count": trial_count_evidence["value"],
+               "trial_count_evidence": trial_count_evidence,
                "indication_concept": concept(group["condition"]),
                "synonym_contexts": [{"condition": g["condition"], "ncts": sorted({t["nct"] for t in g["trials"]})}
                                     for g in deferred if g.get("representative") == group["condition"]],
