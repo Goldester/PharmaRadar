@@ -221,6 +221,18 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(result["edition_date"], "2024")
         self.assertEqual(result["first_documented_inclusion_date"], "2021-08")
         self.assertEqual(result["first_documented_inclusion_precision"], "month")
+        self.assertEqual(result["first_documented_inclusion_status"], "verified")
+        self.assertEqual(result["first_documented_inclusion_unit"], "calendar_date")
+        self.assertEqual(result["first_documented_inclusion_country"], "RU")
+        self.assertTrue(result["first_documented_inclusion_method"])
+        year_only = therapy_timing(
+            {"doc_id": doc["id"], "polarity": "positive"}, {doc["id"]: doc},
+            [{"doc_id": doc["id"], "polarity": "positive"}],
+        )
+        self.assertEqual(year_only["edition_date"], "2024")
+        self.assertEqual(year_only["edition_precision"], "year")
+        self.assertIsNone(year_only["first_documented_inclusion_date"])
+        self.assertEqual(year_only["first_documented_inclusion_status"], "missing")
         index = {"diseases": [
             {"id": "ad", "name_en": "Atopic dermatitis", "name_ru": "Атопический дерматит", "codes": ["L20"], "aliases": []},
             {"id": "epilepsy", "name_en": "Epilepsy", "name_ru": "Эпилепсия", "codes": ["G40"], "aliases": []},
