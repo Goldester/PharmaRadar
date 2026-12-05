@@ -78,6 +78,29 @@ def _partition_indication_groups(groups):
     return candidates, contexts
 
 
+
+
+def _indication_role(group, candidate_groups):
+    if _title_supported_condition(group):
+        return "therapeutic_indication_candidate", True
+    if group in candidate_groups:
+        return "provisional_registry_condition", False
+    return "research_context", False
+
+
+def _indication_selection_basis(group, candidate_groups, explicit_indication):
+    if _title_supported_condition(group):
+        return ("Exact drug/biological intervention; condition appears in the study title. "
+                "Population and approval still require independent review.")
+    if explicit_indication:
+        return ("Explicit user-selected registry condition; the study title does not independently "
+                "support it. Treat as research context until source validation.")
+    if group in candidate_groups:
+        return ("No condition is title-supported; retained as a provisional registry-condition "
+                "candidate, not a confirmed indication.")
+    return ("Condition appears in the registry record but not the study title; retained as research context.")
+
+
 def collect_molecule(client, molecule, *, aliases=(), indication=None,
                      indication_aliases=(), nct=None, ru_inn=None, comparator_inns=(),
                      cache=None, offline=False, page_size=20, max_indications=3,
@@ -144,9 +167,7 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                "synonym_contexts": [{"condition": g["condition"], "ncts": sorted({t["nct"] for t in g["trials"]})}
                                     for g in deferred if g.get("representative") == group["condition"]],
                "selection_status": "provisional_not_approved",
-               "selection_basis": ("Exact drug/biological name; condition is supported by the study title; highest listed phase, completed status, update date and NCT tie-break. Role and population still require review."
-                    if group in groups else
-                    "Explicit user-selected registry condition; the condition list alone does not establish an indication. Role and population require review."),
+               "selection_basis": _indication_selection_basis(group, groups, bool(indication)),
                "alternative_ncts": sorted({t["nct"] for t in group["trials"] if t["nct"] != anchor["nct"]}),
                "discovery": None, "cointervention_candidates": [], "therapeutic_alternatives": None, "error": None}
         try:
@@ -255,8 +276,9 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 "exact_ncts": len(exact)},
             "indication_inventory": [
                 {"condition": g["condition"], "concept": concept(g["condition"]),
-                 "role": "therapeutic_indication_candidate" if g in groups else "research_context",
-                 "commercial_eligible": g in groups,
+                 "role": _indication_role(g, groups)[0],
+                 "commercial_eligible": _indication_role(g, groups)[1],
+                 "title_supported": _title_supported_condition(g),
                  "ncts": sorted({t["nct"] for t in g["trials"]})}
                 for g in [*groups, *research_contexts]],
             "research_contexts": [{"condition": g["condition"], "commercial_eligible": False,
