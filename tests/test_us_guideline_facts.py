@@ -14,6 +14,7 @@ def test_aan_parkinson_recommendations_keep_early_stage_and_strength():
     assert by_section["Recommendation 1c"]["timing"]["first_documented_inclusion_date"] == "2002-01-08"
     assert by_section["Recommendation 1c"]["timing"]["precision"] == "day"
     assert by_section["Recommendation 1d"]["polarity"] == "negative"
+    assert by_section["Recommendation 1d"]["timing"]["first_documented_inclusion_date"] == "2002-01-08"
     assert by_section["Recommendation 2a"]["form"] == "immediate-release"
     assert by_section["Recommendation 2a"]["timing"]["first_documented_inclusion_date"] is None
     assert by_section["Recommendation 6b"]["strength"] == "Level C"

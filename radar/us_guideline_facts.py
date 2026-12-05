@@ -54,7 +54,7 @@ AAN_HISTORY_DOC = _doc(
 
 def _timing(*, first_date=None, precision=None, first_edition=None,
             status="edition_only_first_inclusion_unknown", basis=None, scope=None):
-    evidence_ids = [AAN_HISTORY_DOC_ID, AAN_DOC_ID] if first_edition or scope else [AAN_DOC_ID]
+    evidence_ids = [AAN_HISTORY_DOC_ID, AAN_DOC_ID]
     return dict(
         status=status, edition="2021",
         first_documented_inclusion_date=first_date,
