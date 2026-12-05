@@ -336,17 +336,6 @@ def _cell(value):
     return value if len(value) <= 32000 else value[:31980] + " [обрезано: лимит ячейки Excel]"
 
 
-def _sheet(book, title, headers, rows):
-    ws = book.create_sheet(title)
-    ws.append(headers)
-    for row in rows[:MAX_ROWS]:
-        ws.append([_cell(v) for v in row])
-    ws.freeze_panes = "A2"
-    ws.auto_filter.ref = ws.dimensions
-    for cell in ws[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="24445C")
-        cell.alignment = Alignment(wrap_text=True, vertical="top")
 def _fit_columns(ws, min_col=1, max_col=None, min_row=1, max_row=None):
     """Fit a bounded worksheet slice, including tables appended after sheet creation."""
     max_col = ws.max_column if max_col is None else max_col
@@ -360,6 +349,17 @@ def _fit_columns(ws, min_col=1, max_col=None, min_row=1, max_row=None):
         ws.column_dimensions[get_column_letter(column)].width = width
 
 
+def _sheet(book, title, headers, rows):
+    ws = book.create_sheet(title)
+    ws.append(headers)
+    for row in rows[:MAX_ROWS]:
+        ws.append([_cell(v) for v in row])
+    ws.freeze_panes = "A2"
+    ws.auto_filter.ref = ws.dimensions
+    for cell in ws[1]:
+        cell.font = Font(bold=True, color="FFFFFF")
+        cell.fill = PatternFill("solid", fgColor="24445C")
+        cell.alignment = Alignment(wrap_text=True, vertical="top")
     _fit_columns(ws)
     for row in ws.iter_rows(min_row=2):
         for cell in row:
