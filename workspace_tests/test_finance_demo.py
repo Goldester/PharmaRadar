@@ -1,4 +1,5 @@
 """Four-route demo acceptance and strict financial-engine null/zero semantics."""
+import json
 import unittest
 from copy import deepcopy
 from io import BytesIO
@@ -14,7 +15,6 @@ from radar.commercial.dossier import candidate_approval_digest, build_dossier, b
 from radar.commercial.xlsx_export import render
 from pharmaradar.analysis import task
 from pharmaradar.packages import Problem
-from radar.commercial.cohort_evidence import import_demo_profile
 
 
 class FinanceDemoTest(unittest.TestCase):
@@ -121,7 +121,12 @@ class FinanceDemoTest(unittest.TestCase):
                 task(SimpleNamespace(home=invalid_home), request, SimpleNamespace())
 
             demo_home = root / "pharmaradar-demo"
-            import_demo_profile(demo_home, live_home=root / "pharmaradar-live")
+            demo_home.mkdir()
+            (demo_home / ".pharmaradar-demo-profile").write_text(json.dumps({
+                "schema": "pharmaradar.demo_profile.v1",
+                "demo_only": True,
+                "created_at": "2026-12-05T00:00:00+00:00",
+            }), encoding="utf-8")
             package = task(SimpleNamespace(home=demo_home), request, SimpleNamespace())
             self.assertTrue(package["demo_profile"])
             self.assertEqual(len(package["routes"]), 4)
