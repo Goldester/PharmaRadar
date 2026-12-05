@@ -4,11 +4,14 @@ The financial demonstration is deliberately isolated from working approvals.
 
 ## Open the demo
 
-1. Start PharmaRadar normally.
-2. Open **Коммерческий анализ → Проверка и расчёт**.
-3. Switch to **Демопрофиль**. The page address uses `#commercial?tab=1&profile=demo`.
-4. Press **Загрузить пример**. The server returns a complete JSON route-comparison package with 12 independently digested cases (three scenarios × four routes).
-5. Press **Проверить и рассчитать**. The ordinary `build_route_comparison`, `build_scenarios`, `build_dossier` and `cashflow_engine.calculate` pipeline performs the calculations.
+Use the isolated demo profile marker from the data/demo-profile importer (PR #5). Do not enable the demo with a URL query parameter or in the working profile.
+
+1. In a fresh directory, import the synthetic demo evidence: `python tools/import_demo_evidence.py --home ./.pharmaradar-demo`.
+2. Start a separate application process against that home: `PHARMARADAR_HOME=./.pharmaradar-demo python -m pharmaradar`.
+3. Confirm `GET /api/v1/status` returns `demo_profile: true`. The server checks the same `.pharmaradar-demo-profile` marker; a request flag alone cannot enable test approvals.
+4. Open **Коммерческий анализ → Проверка и расчёт**. The **Загрузить пример** button appears only in this isolated profile.
+5. Press **Загрузить пример**. The server returns a complete JSON route-comparison package with 12 independently digested cases (three scenarios × four routes).
+6. Press **Проверить и рассчитать**. The ordinary `build_route_comparison`, `build_scenarios`, `build_dossier` and `cashflow_engine.calculate` pipeline performs the calculations.
 
 All values, reviewers, source locators, cohort definitions, route feasibility statements and approval records are synthetic. Demo approval records are marked `demo_profile: true`, labelled **DEMO ONLY**, and rejected by the normal calculation path. They must never be copied into a working dossier.
 
