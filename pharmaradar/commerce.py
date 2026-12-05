@@ -49,7 +49,7 @@ def identity(store, client, query, grls):
         and not links.internal(query)
         and not ids.CYRILLIC.search(query)
         and not ids.ID.fullmatch(query)
-        and normalizer.state(store)["ready"]
+        and normalizer.state(store).get("ready")
     ):
         from .full_identity import inspect
 
@@ -58,7 +58,8 @@ def identity(store, client, query, grls):
         initial["normalization"] = resolved
         if resolved.get("id"):
             hits = links.find(folder, resolved["id"])
-        if "conflict" in resolved["method"] or "ambiguous" in resolved["method"]:
+        method = str(resolved.get("method") or "")
+        if "conflict" in method or "ambiguous" in method:
             return dict(initial, status="ambiguous")
     if not hits:
         if links.internal(query):
@@ -69,7 +70,7 @@ def identity(store, client, query, grls):
             client, query, grls_loader=grls,
             crosswalk_path=store.home / "russian_inn_crosswalk.json",
         )
-        if not external["clinical_search_terms"] or external["status"] != "unique_source_candidate":
+        if not external.get("clinical_search_terms") or external.get("status") != "unique_source_candidate":
             return external
         exact = (external.get("chembl") or {}).get("exact") or []
         for term in [*(x["chembl_id"] for x in exact), *external["clinical_search_terms"]]:
@@ -147,11 +148,16 @@ def identity(store, client, query, grls):
     if not russian_hint and ids.CYRILLIC.search(query):
         russian_hint = query
     registered = grls(russian_hint or terms[0], identity_lookup=True)
-    russian = {links.key(p["inn"]): p["inn"] for p in registered["products"] if p["inn"]}
+    russian = {
+        links.key(p["inn"]): p["inn"]
+        for p in (registered or {}).get("products", [])
+        if isinstance(p, dict) and isinstance(p.get("inn"), str) and p["inn"].strip()
+    }
     if not russian:
         for row in links.records(store, "prices", "price"):
-            inn = row["details"]["inn"]
-            if links.key(terms[0]) in links.ru_keys(inn):
+            details = row.get("details") or {}
+            inn = details.get("inn") if isinstance(details, dict) else None
+            if isinstance(inn, str) and inn.strip() and links.key(terms[0]) in links.ru_keys(inn):
                 russian[links.key(inn)] = inn
     candidate = list(russian.values())[0] if len(russian) == 1 else None
     ru_basis = "library" if candidate else None
