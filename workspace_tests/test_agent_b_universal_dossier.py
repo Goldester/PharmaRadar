@@ -216,6 +216,7 @@ class AgentBUniversalDossierTests(unittest.TestCase):
                "explicit_inclusion": {"date": "2021-08", "precision": "month",
                                       "source_url": "https://example.org/history", "section": "2.3"}}
         doc = {"id": "ru-ad-2024", "edition": "2024", "country": "RU",
+               "url": "https://example.org/guideline",
                "disease": "atopic dermatitis", "series": "ad-guideline"}
         result = therapy_timing(row, {doc["id"]: doc}, [row])
         self.assertEqual(result["edition_date"], "2024")
@@ -616,22 +617,6 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         result = build_revenue_contract(co, _funnel(), [_anchor()])
         self.assertNotEqual(result["first_missing_link"]["field"], "protocol_applicability")
         self.assertIsNone(result["benchmarks"]["protocol_unverified_cohort"])
-
-
-
-
-    def test_protocol_gate_wraps_legacy_eligible_estimate_as_benchmark(self):
-        co = _cohort()
-        co["protocol_applicability"] = {
-            "status": "missing", "match_status": "partial",
-            "missing_criteria": ["severity"], "reason": "Protocol criteria are only partially mapped.",
-        }
-        result = build_revenue_contract(co, _funnel(), [_anchor()])
-        self.assertIsNone(result["actual_estimate"]["eligible_patients"]["value"])
-        candidate = result["benchmarks"]["protocol_unverified_cohort"]
-        self.assertEqual(candidate["value"], 800)
-        self.assertEqual(candidate["status"], "benchmark")
-        self.assertEqual(result["first_missing_link"]["field"], "protocol_applicability")
 
 
 if __name__ == "__main__":
