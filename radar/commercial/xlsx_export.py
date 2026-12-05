@@ -637,6 +637,9 @@ def _summary_rows(result, cases):
     if result.get("demo_profile") is True:
         rows.append(("Демо-предупреждение", result.get("demo_disclaimer")))
     if result.get("schema") == ROUTE_SCHEMA:
+        if result.get("conditional_policy"):
+            rows.extend([("Условная модель · ограничение", result.get("conditional_notice")),
+                         ("Условный экономический приоритет", (result.get("decision") or {}).get("conditional_scenario_priority"))])
         rows.extend([
             ("Решение по маршрутам", (result.get("decision") or {}).get("action")),
             ("Маршрут для первого изучения", (result.get("decision") or {}).get("first_route_to_study")),
