@@ -117,6 +117,10 @@ class B1MarketDataTests(unittest.TestCase):
         self.assertEqual(len(result["official_statistics"]), 4)
         self.assertIsNone(result["eligible_patients"]["value"])
         self.assertEqual(result["clinical_filter_assessment"]["applied_filters"], [])
+        label_filters = result["clinical_filter_assessment"]["label_filters"]
+        self.assertEqual(len(label_filters), 4)
+        self.assertTrue(all(x["status"] == "reference_only_not_quantified" for x in label_filters))
+        self.assertTrue(all(x["source"]["url"] == EMA for x in label_filters))
         self.assertIsNone(result["clinical_filter_assessment"]["joint_prevalence"]["value"])
         self.assertFalse(latest["usable_as_eligible_population"])
 
