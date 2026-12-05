@@ -70,7 +70,7 @@ UNIT_LABELS = {
     "packs": "упаковок", "pack": "упаковка", "rights_status": "статус прав",
 }
 FIELD_LABELS = {
-    "identity": "Идентичность", "commercial": "Коммерческие предпосылки",
+    "identity": "Идентичность", "commercial": "Коммерческие предпосылки",\n    "result": "Результат", "indication_dossiers": "Досье по показаниям",\n    "label_indication_dossiers": "Досье по инструкции", "preliminary_potential": "Предварительная оценка",\n    "commercial_contract": "Коммерческие предпосылки", "funnel": "Воронка", "inputs": "Входные данные",\n    "candidate": "Кандидат", "patient_forecast": "Прогноз пациентов", "annual_schedule": "Годовой прогноз",\n    "field": "Поле", "stage": "Этап", "population": "Популяция", "evidence_candidates": "Кандидаты доказательств",\n    "discovery": "Поиск доказательств", "cashflow": "Денежный поток", "cases": "Сценарии",
     "status": "Статус", "value": "Значение", "unit": "Единица измерения",
     "source": "Источник", "source_snapshot": "Снимок источника", "source_date": "Дата источника",
     "observed_on": "Дата наблюдения", "retrieved_at": "Дата получения",
@@ -294,6 +294,8 @@ def _cell(value):
     if value.lstrip(" \t\r\n")[:1] in {"=", "+", "-", "@"}:
         value = "'" + value
     return value if len(value) <= 32000 else value[:31980] + " [обрезано: лимит ячейки Excel]"
+
+
 def _sheet(book, title, headers, rows):
     ws = book.create_sheet(title)
     ws.append(headers)
