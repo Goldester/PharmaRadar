@@ -36,7 +36,7 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await page.goto("/#radar")
   const radarText = await page.locator("body").innerText()
   console.log("Installed demo radar content:", radarText.slice(0, 1800))
-  await expect(page.getByText(/05\.12\.2026/)).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByText("05.12.2026", { exact: true })).toBeVisible({ timeout: 30_000 })
   await expect(page.locator("tbody tr").first()).toContainText("Retatrutide")
 
   await page.goto("/#therapy?q=L20")
