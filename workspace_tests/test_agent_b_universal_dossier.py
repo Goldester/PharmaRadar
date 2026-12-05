@@ -404,5 +404,40 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertIn("age", result["missing_criteria"])
 
 
+
+
+    def test_inn_specific_registration_evidence_does_not_bleed_between_options(self):
+        page = {"country": "RU", "documents": []}
+        snapshot = {
+            "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
+            "receipt": "receipt-dupilumab", "sha256": "abc", "as_of": "2026-01-01",
+            "products": [{"registration": "LP-001", "product": "Dupilumab", "inn": "dupilumab", "status": "Active"}],
+            "status_products": [],
+        }
+        def lookup(name):
+            return snapshot if name == "dupilumab" else {
+                "status": "snapshot_parsed", "source_url": "https://grls.rosminzdrav.ru/",
+                "receipt": "receipt-other", "sha256": "def", "as_of": "2026-01-01",
+                "products": [], "status_products": [],
+            }
+        dup = _registration_fact(None, "RU", "dupilumab", page, grls_lookup=lookup)
+        mav = _registration_fact(None, "RU", "mavacamten", page, grls_lookup=lookup)
+        self.assertEqual(dup["status"], "verified")
+        self.assertEqual(dup["value"], "registered_active")
+        self.assertEqual(mav["status"], "missing")
+        self.assertIsNone(mav["value"])
+
+    def test_indication_cohorts_remain_separate(self):
+        from radar.commercial.market_reference import select_distinct
+        groups = [
+            {"condition": "Atopic dermatitis", "trials": [{"nct": "NCT01859988"}]},
+            {"condition": "Obstructive hypertrophic cardiomyopathy", "trials": [{"nct": "NCT04349072"}]},
+        ]
+        chosen, deferred = select_distinct(groups, 10)
+        self.assertEqual(len(chosen), 2)
+        self.assertEqual([x["trials"][0]["nct"] for x in chosen], ["NCT01859988", "NCT04349072"])
+        self.assertEqual(deferred, [])
+
+
 if __name__ == "__main__":
     unittest.main()

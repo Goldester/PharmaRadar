@@ -250,6 +250,25 @@ def _protocol_age(value):
     return parsed[0] if parsed[0] is not None else parsed[1]
 
 
+
+
+def _source_date_fields(source):
+    source = source if isinstance(source, dict) else {}
+    raw = source.get("source_date") or source.get("retrieved_at") or source.get("as_of")
+    if not isinstance(raw, str) or not raw.strip():
+        return None, None
+    value = raw.strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}T.*", value):
+        return value[:10], "day"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
+        return value, "day"
+    if re.fullmatch(r"\d{4}-\d{2}", value):
+        return value, "month"
+    if re.fullmatch(r"\d{4}", value):
+        return value, "year"
+    return value, None
+
+
 def assess_protocol_applicability(trial, definition, indication):
     """Match only source-required criteria; explicit N/A fields are not blockers.
 
@@ -458,9 +477,9 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
                       "reason": "Source-defined clinical scope" if definition else "Conflicting target definitions"})
     if not definition:
         applicability = assess_protocol_applicability(trial, None, indication)
+        protocol_date, protocol_date_precision = _source_date_fields(trial.get("source"))
         applicability.update({"unit": "protocol_criteria_match", "country": target.get("territory"),
-                               "date": ((trial.get("source") or {}).get("source_date") or
-                                        (trial.get("source") or {}).get("retrieved_at"))})
+                               "date": protocol_date, "date_precision": protocol_date_precision})
         protocol["applicability"] = applicability
         protocol["status"] = "protocol_criteria_partial"
         target["protocol_applicability"] = applicability
