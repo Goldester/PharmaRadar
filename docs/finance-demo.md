@@ -16,14 +16,14 @@ All values, reviewers, source locators, cohort definitions, route feasibility st
 
 All amounts are RUB. The demo uses an explicit 0% discount-rate assumption to make the arithmetic transparent; this is not a recommended company hurdle rate.
 
-| Route | Izvarino expected NPV | Contract manufacturer expected NPV |
-|---|---:|---:|
-| Development | 2,370,000 | Not modelled |
-| Licensing | 2,050,000 | Not modelled |
-| Localization | **2,370,000** | 45,000 |
-| Rights acquisition | **400,000** | Not modelled |
+| Route | Pessimistic NPV · Izvarino | Base NPV · Izvarino | Optimistic NPV · Izvarino | Partner NPV (pessimistic / base / optimistic) |
+|---|---:|---:|---:|---:|
+| Development | 1,870,000 | 2,370,000 | 2,870,000 | Not modelled |
+| Licensing | 1,550,000 | 2,050,000 | 2,550,000 | Not modelled |
+| Localization | 1,880,000 | **2,370,000** | 2,860,000 | 37,000 / **45,000** / 53,000 |
+| Rights acquisition | -100,000 | **400,000** | 900,000 | Not modelled |
 
-Localization includes a 30,000 technology-transfer payment, contract-manufacturing fees, partner CAPEX of 25,000, production cost of 10,000 and two paired internal transfers. Rights acquisition includes a 1,700,000 upfront payment and a 400,000 milestone payment. The three scenario revenue inputs are 2,000,000 / 2,500,000 / 3,000,000 RUB before route costs.
+Localization includes a 30,000 technology-transfer payment, contract-manufacturing fees of 40,000 / 50,000 / 60,000, partner CAPEX of 25,000, production cost of 8,000 / 10,000 / 12,000 and two paired internal transfers. Rights acquisition includes a 1,700,000 upfront payment and a 400,000 milestone payment. The three scenario revenue inputs are 2,000,000 / 2,500,000 / 3,000,000 RUB before route costs.
 
 ## Checks for the build agent
 
