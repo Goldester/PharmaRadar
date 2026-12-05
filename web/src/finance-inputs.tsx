@@ -133,7 +133,7 @@ function AutoFinanceIntake({packet}:{packet:Obj}){
     <details open><summary>Фактические входы и пробелы</summary>{table(facts)}</details>
     {([["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]] as Option[]).map(([key,label])=>{
       const scenario=record(scenarios[key])
-      return <details key={key}><summary>{label} сценарий (52 недели)</summary>{table({...record(scenario.inputs),manufacturer_revenue:scenario.manufacturer_revenue})}<p>Не заменяет многолетний прогноз и NPV.</p></details>
+      return <details key={key}><summary>{label} сценарий (52 недели)</summary>{table({...record(scenario.inputs),manufacturer_revenue:scenario.manufacturer_revenue})}<h3>Предложения для финансового редактора</h3>{table(record(record(scenario.forecast_prefill).inputs))}<p>Не заменяет многолетний прогноз и NPV.</p></details>
     })}
     <p>{renderValue(record(intake.decision).action_text)}</p>
   </section>
@@ -166,6 +166,7 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
   const selectedScenario=string(intake.selected_forecast_scenario)||"base"
   const scenarioOptions:Option[]=[["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]]
   const switchScenario=(name:string)=>{
+    if(!scenarioOptions.some(([key])=>key===name))return
     const target=record(record(scenarioRows[name]).forecast_prefill)
     const previous=record(record(record(scenarioRows[selectedScenario]).forecast_prefill).inputs)
     const proposed=record(target.inputs)
