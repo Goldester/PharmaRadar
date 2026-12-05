@@ -214,6 +214,11 @@ def parse_diaregistry(raw, *, retrieved_at=None, sha256=None, network_status="un
     """Parse only the labelled national T2D row; never infer subtype or eligible patients."""
     from lxml import html
 
+    if isinstance(raw, (bytes, bytearray)):
+        try:
+            raw = bytes(raw).decode("utf-8")
+        except UnicodeDecodeError:
+            pass
     root = html.fromstring(raw)
     heading = None
     heading_text = ""
