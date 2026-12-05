@@ -25,6 +25,22 @@ def _catalogue_doc(*, ident, organization, title, edition, url, scope,
 
 
 CATALOGUE_DOCS = {
+    'K50': [
+        _catalogue_doc(
+            ident='JP:JSGE:IBD:CROHN:2020',
+            organization='Japanese Society of Gastroenterology',
+            title='Evidence-based Clinical Practice Guidelines for Inflammatory Bowel Disease 2020 (2nd Edition)',
+            edition='2020',
+            publication_date='2020-11-15',
+            source_date='2021-04-22',
+            url='https://www.jsge.or.jp/committees/guideline/guideline/ibd.html',
+            rights_status='permission_required_no_derivative_extraction',
+            scope=('Official JSGE guideline catalogue covers both ulcerative colitis and Crohn disease; '
+                   'the second edition was issued 2020-11-15. An English journal version appeared online '
+                   '2021-04-22 (DOI 10.1007/s00535-021-01784-1). The official PDF states that reprinting '
+                   'or copying requires prior permission; only metadata is retained, no recommendation text extracted.'),
+        ),
+    ],
     'G20': [
         _catalogue_doc(
             ident='JP:JSN:PD:2018', organization='Japanese Society of Neurology',
