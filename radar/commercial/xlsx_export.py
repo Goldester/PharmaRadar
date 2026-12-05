@@ -113,7 +113,10 @@ def _revenue_contracts(result):
 def _scenario_revenue_rows(result):
     rows = []
     new_contracts = list(_revenue_contracts(result))
-    new_indications = {indication for indication, _nct, _contract in new_contracts}
+    new_indications = {
+        indication for indication, _nct, contract in new_contracts
+        if contract.get("revenue_scenarios")
+    }
     for indication, nct, revenue_contract in new_contracts:
         scope = revenue_contract.get("scope") or {}
         group_label = scope.get("population_id") or scope.get("indication") or "RU cohort"
