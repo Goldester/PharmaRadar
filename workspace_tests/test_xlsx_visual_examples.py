@@ -9,6 +9,7 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
 from pharmaradar.api import create_app
 from pharmaradar.jobs import Job
 
@@ -71,13 +72,31 @@ def main():
     end_row = after_summary.max_row
     expected_filter = f"A{header_row}:K{end_row}"
 
-    # Recreate the exact pre-fix layout: columns C:K were created only when the
-    # revenue table was appended, so Excel left them at its 13-character default.
-    for letter in "CDEFGHIJK":
-        before_summary.column_dimensions[letter].width = 13.0
-    before_summary.auto_filter.ref = before_summary.dimensions
+    # Recreate the accepted pre-request layout: the chart was anchored at L2
+    # and body rows had no zebra fill. Keep the prior column-fit and AutoFilter
+    # fix identical in both workbooks.
+    before_summary._charts[0].anchor._from.col = 11
+    before_summary._charts[0].anchor._from.row = 1
+    for sheet in before.worksheets:
+        header_rows = {1}
+        if sheet.title == "Итог":
+            header_rows.add(header_row)
+        for row in sheet.iter_rows(min_row=2):
+            if row[0].row in header_rows:
+                continue
+            for cell in row:
+                if cell.fill.fill_type == "solid" and cell.fill.fgColor.rgb[-6:] == "F2F8FC":
+                    cell.fill = PatternFill()
 
     assert after_summary.auto_filter.ref == expected_filter
+    assert before_summary.auto_filter.ref == expected_filter
+    assert before_summary._charts[0].anchor._from.col == 11
+    assert after_summary._charts[0].anchor._from.col == 2
+    assert after_summary._charts[0].anchor._from.row == 1
+    assert after_summary["A2"].fill.fgColor.rgb[-6:] == "F2F8FC"
+    assert after_summary["A3"].fill.fill_type is None
+    assert after["Воронка"]["A2"].fill.fgColor.rgb[-6:] == "F2F8FC"
+    assert after["Воронка"]["A3"].fill.fill_type is None
     assert _values(before) == _values(after), "Before/after examples must preserve every cell value"
     revenue_rows = list(after_summary.iter_rows(
         min_row=header_row + 1, max_row=end_row, min_col=1, max_col=11, values_only=True
@@ -91,12 +110,11 @@ def main():
     assert any(row[2] == "Коммерческие предпосылки" and row[3] == "Подтверждено"
                and row[4] == "reviewer B" and row[6] == "c" * 64 for row in approvals)
 
-    before_path = output / "before-layout-fix.xlsx"
-    after_path = output / "after-layout-fix.xlsx"
+    before_path = output / "before-display-update.xlsx"
+    after_path = output / "after-display-update.xlsx"
     before.save(before_path)
     after.save(after_path)
 
-    widths_before = ", ".join(f"{letter}=13.0" for letter in "CDEFGHIJK")
     widths_after = ", ".join(
         f"{letter}={after_summary.column_dimensions[letter].width:g}" for letter in "CDEFGHIJK"
     )
@@ -107,10 +125,12 @@ def main():
         f"- Sheet: Итог\n"
         f"- Affected range: Итог!C{header_row}:K{end_row}\n"
         f"- Revenue table: Итог!A{header_row}:K{end_row}\n"
-        f"- Before widths: {widths_before}\n"
-        f"- After widths: {widths_after}\n"
-        f"- Before AutoFilter: {before_summary.auto_filter.ref}\n"
-        f"- After AutoFilter: {after_summary.auto_filter.ref}\n"
+        f"- Column widths (both workbooks): {widths_after}\n"
+        f"- AutoFilter (both workbooks): {after_summary.auto_filter.ref}\n"
+        "- Chart anchor before: Итог!L2\n"
+        "- Chart anchor after: Итог!C2\n"
+        "- Alternating data-row fill after: very light blue #F2F8FC; table headers remain dark blue\n"
+        "- Before workbook retains the accepted column-fit and AutoFilter fixes; it differs only in chart position and zebra striping.\n"
         "- Scenario revenue values (column E) remain 100000 / 200000 / 300000; "
         "statuses (column G) remain Сценарное допущение.\n"
         "- Подтверждения retains reviewer A / identity and reviewer B / commercial "
