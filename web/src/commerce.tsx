@@ -164,6 +164,7 @@ function Draft({
         </>
       )}
       <Evidence label="Идентификация и синонимы" value={r.identity_resolution} open={choice} />
+      {r.identity_search_only && <div className="notice my-3"><strong>Клинический поиск выполнен по поисковым вариантам МНН</strong><p className="caption">{str(r.identity_warning, "Транслитерация — поисковая подсказка, а не подтверждение идентичности. Протоколы и показания предварительные; требуется проверка вещества.")}</p></div>}
       {!!identity.molecule_id && <p className="caption">Каталог · {str(identity.catalog)} · {str(identity.molecule_id)} · протоколов {array(identity.local_studies).length}</p>}
       {identity.russian_inn_basis==="transliteration_search_only" && <p className="caption">Русское написание для поиска предположительное. Совпадение с российским МНН не подтверждено.</p>}
       {typeof identity.reason==="string" && <p>{identity.reason}</p>}
