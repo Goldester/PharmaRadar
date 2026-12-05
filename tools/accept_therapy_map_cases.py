@@ -1,9 +1,6 @@
 """Run a bounded live source matrix for ICD therapy maps and linked INNs.
 
-The new cases are Parkinson disease (G20) and Crohn disease (K50); E11,
-C34 and I27.0 are controls. All runs use a fresh profile and metadata-only
-source access. The workflow can select only therapy-map checks; the default
-script invocation also runs the linked INN commercial probes.
+The held-out cases are Parkinson disease (G20), Crohn disease (K50), CKD (N18) and epilepsy (G40); E11, C34 and I27.0 are controls. N18 additionally requests licensed full-text retrieval. The workflow can select only therapy-map checks; the default invocation also runs linked INN commercial probes.
 """
 import argparse
 from importlib.util import module_from_spec, spec_from_file_location
@@ -14,6 +11,9 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from pharmaradar.api import create_app
+from pharmaradar import network
+
+DEFAULT_NETWORK_RETRY = network.retry
 
 _HELPERS_SPEC = spec_from_file_location(
     "pharmaradar_accept_sources_live",
@@ -162,10 +162,17 @@ def main():
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
             with patch("pharmaradar.network.retry", one_attempt):
                 for code, role in THERAPY_CASES:
-                    result = run(
-                        client, kind="therapy", query=code, live=True,
-                        icd_consent=True, full_text=code in FULL_TEXT_CASES, timeout=150,
-                    )
+                    if code in FULL_TEXT_CASES:
+                        with patch("pharmaradar.network.retry", DEFAULT_NETWORK_RETRY):
+                            result = run(
+                                client, kind="therapy", query=code, live=True,
+                                icd_consent=True, full_text=True, timeout=150,
+                            )
+                    else:
+                        result = run(
+                            client, kind="therapy", query=code, live=True,
+                            icd_consent=True, timeout=150,
+                        )
                     summary = therapy_detail(result)
                     report(f"{code} · {role}", summary)
                     if summary["job"] != "done" or summary["error"]:
