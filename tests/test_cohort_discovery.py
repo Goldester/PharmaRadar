@@ -99,4 +99,28 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual(r['full_text_attempts'],0)
 
 
+    def test_russian_query_terms_and_count_remain_unverified_candidates(self):
+        q = queries('Синтетическое заболевание')
+        self.assertIn('России', q['epidemiology'])
+        self.assertIn('охват лечением', q['treatment_access'])
+        russian = b'''<article xmlns:xlink="http://www.w3.org/1999/xlink"><front><article-meta>
+        <article-id pub-id-type="pmid">123</article-id><permissions><license xlink:href="https://creativecommons.org/licenses/by/4.0/"/></permissions>
+        <abstract><p>Синтетическое заболевание: число пациентов составило 1 234.</p></abstract>
+        </article-meta></front></article>'''
+        root, _ = checked_article(russian, "123")
+        rows = extract(root, {"url": "https://example.invalid/russian"}, ["Синтетическое заболевание"])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]['metric_hint'], 'reported_count')
+        self.assertEqual(rows[0]['raw_value'], '1 234')
+        self.assertEqual(rows[0]['unit_hint'], 'persons_or_cases_unverified')
+        self.assertFalse(rows[0]['usable_in_financial_model'])
+        self.assertIsNone(rows[0]['territory'])
+
+    def test_search_coverage_exposes_truncated_metadata_pages(self):
+        result = discover(Client(total=9), 'Synthetic disease')
+        self.assertEqual(result['coverage_summary']['metadata_documents'], 1)
+        self.assertEqual(result['coverage_summary']['truncated_queries'], 3)
+        self.assertEqual(result['coverage_summary']['numeric_candidates'], 0)
+
+
 if __name__ == '__main__': unittest.main()
