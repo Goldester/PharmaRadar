@@ -361,5 +361,48 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(report["exact_matches"][0]["matched_interventions"], ["Mavacamten"])
 
 
+
+
+    def test_protocol_age_ranges_support_months_and_years(self):
+        criteria = {
+            "age": "Children aged 6 months to 12 years",
+            "subtype": "Epilepsy",
+            "severity": None,
+            "treatment_line": None,
+            "contraindications": None,
+        }
+        definition = {
+            "criteria": criteria,
+            "criteria_applicability": {
+                "age": "required", "subtype": "required", "severity": "not_applicable",
+                "treatment_line": "not_applicable", "contraindications": "not_applicable",
+            },
+        }
+        result = assess_protocol_applicability(
+            {"age_min": "6 Months", "age_max": "12 Years",
+             "conditions": ["Epilepsy"], "eligibility": "Children with epilepsy."},
+            definition, "epilepsy",
+        )
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["matched_criteria"], ["age", "subtype"])
+
+    def test_invalid_criterion_applicability_state_remains_unknown(self):
+        criteria = {
+            "age": "Adults aged 18 years and older", "subtype": "Atopic dermatitis",
+            "severity": "Moderate-to-severe disease",
+            "treatment_line": "Inadequate response to topical therapy",
+            "contraindications": "No relevant contraindication to the illustrative regimen",
+        }
+        definition = {"criteria": criteria, "criteria_applicability": {
+            "age": "maybe", "subtype": "required", "severity": "required",
+            "treatment_line": "required", "contraindications": "required",
+        }}
+        result = assess_protocol_applicability(
+            {"cohort_criteria": criteria}, definition, "atopic dermatitis"
+        )
+        self.assertEqual(result["status"], "partial")
+        self.assertIn("age", result["missing_criteria"])
+
+
 if __name__ == "__main__":
     unittest.main()
