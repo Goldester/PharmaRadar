@@ -459,5 +459,68 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertIsNone(result["value"])
 
 
+
+
+    def test_retatrutide_triumph1_protocol_filters_match_and_subsets_stay_contextual(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Obesity or overweight without type 2 diabetes",
+            "severity": "BMI at least 30 kg/m2 or 27 kg/m2 with comorbidity",
+            "treatment_line": "At least one unsuccessful dietary effort",
+            "contraindications": "No type 2 diabetes",
+        }
+        trial = {
+            "age_min": "18 Years", "age_max": None,
+            "conditions": ["Obesity", "Overweight", "Osteoarthritis, Knee", "Obstructive Sleep Apnea"],
+            "eligibility": (
+                "Participants without type 2 diabetes who have obesity or overweight with "
+                "BMI at least 30 kg/m2 or at least 27 kg/m2 with one comorbidity. "
+                "Participants must have made at least one unsuccessful dietary effort. "
+                "Exclusion Criteria: history of type 2 diabetes."
+            ),
+            "enrollment": 2335,
+            "source": {"url": "https://clinicaltrials.gov/study/NCT05929066", "source_date": "2026-06-03"},
+        }
+        result = assess_protocol_applicability(trial, {"criteria": criteria}, "obesity")
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["match_status"], "verified")
+        self.assertEqual(result["matched_criteria"], [
+            "age", "subtype", "severity", "treatment_line", "contraindications"
+        ])
+        self.assertNotIn("enrollment", result)
+
+    def test_trial_enrollment_is_not_the_russian_eligible_denominator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            demo_home, live_home = root / "pharmaradar-demo", root / "pharmaradar-live"
+            import_demo_profile(demo_home, live_home=live_home)
+            visible = _load_cache_bundle(demo_home / "cache", allow_demo_records=True)
+            criteria = {
+                "age": "Adults aged 18 years and older",
+                "subtype": "Atopic dermatitis",
+                "severity": "Moderate-to-severe disease",
+                "treatment_line": "Inadequate response to topical therapy",
+                "contraindications": "No relevant contraindication to the illustrative regimen",
+            }
+            row = {
+                "indication": "atopic dermatitis", "anchor_nct": "NCT01859988",
+                "discovery": {"cohort": {
+                    "age_min": "18 Years", "age_max": None, "conditions": ["Atopic dermatitis"],
+                    "eligibility": "Adults with moderate-to-severe atopic dermatitis and inadequate response to topical treatment. Exclusion Criteria: no relevant contraindication to the illustrative regimen.",
+                    "cohort_criteria": criteria, "enrollment": 2335,
+                    "source": {"url": "https://clinicaltrials.gov/study/NCT01859988", "source_date": "2026-06-03"},
+                }},
+            }
+            result = build_cohort_estimate(
+                {"indication": "atopic dermatitis", "territory": "RU", "period": "2026"},
+                ["dupilumab"], [], [], {"published_scenarios": []},
+                {"actual": {"inputs": {"packs_per_treated_patient_year": {}}}},
+                row=row, bundle={"records": visible["records"]}, as_of=date(2026, 12, 5),
+            )
+            self.assertEqual(result["protocol_applicability"]["status"], "verified")
+            self.assertEqual(result["eligible_estimate"]["value"], 800)
+            self.assertNotEqual(result["eligible_estimate"]["value"], row["discovery"]["cohort"]["enrollment"])
+
+
 if __name__ == "__main__":
     unittest.main()
