@@ -1,0 +1,550 @@
+"""Traceable three-scenario ranges for Russian commercial assumptions.
+
+This module selects evidence in strict order: exact target evidence, a
+scope-compatible analogue, then a sourced broad benchmark. A separate
+stress-only tier is allowed for sensitivity testing but is never described as
+an industry benchmark or promoted to an observed fact.
+
+It does not calculate revenue/NPV, approve evidence, or assert route feasibility.
+"""
+from copy import deepcopy
+from datetime import date
+import math
+
+
+SCHEMA = "pharmaradar.commercial.scenario_ranges.v1"
+POLICY_VERSION = "2026-12-06"
+SCENARIOS = ("pessimistic", "base", "optimistic")
+ROUTES = ("development", "licensing", "localization", "rights_acquisition")
+
+FIELD_UNITS = {
+    "eligible_patients": "patients_RU",
+    "access_fraction": "fraction_of_eligible",
+    "share_fraction": "fraction_of_accessible",
+    "duration_months": "months_per_patient_course",
+    "packs_per_treated_patient_year": "pack_equivalents_per_patient_52_weeks",
+    "manufacturer_net_rub_per_pack": "RUB_per_pack_manufacturer_net",
+    "variable_cost_per_unit": "RUB_per_treatment_unit",
+    "royalty_fraction": "fraction_of_net_sales",
+    "fixed_annual_cost": "RUB_per_year",
+    "development.clinical_development": "RUB_total",
+    "development.regulatory": "RUB_total",
+    "development.product_cogs": "RUB_per_treatment_unit",
+    "development.commercialization": "RUB_per_year",
+    "development.working_capital": "RUB_total",
+    "licensing.license_upfront": "RUB_total",
+    "licensing.license_advance": "RUB_total",
+    "licensing.license_milestone": "RUB_per_milestone",
+    "licensing.royalty": "fraction_of_net_sales",
+    "localization.technology_transfer_fee": "RUB_total",
+    "localization.transfer_advance": "RUB_total",
+    "localization.transfer_milestone": "RUB_per_milestone",
+    "localization.manufacturing_service": "RUB_per_treatment_unit",
+    "localization.capex": "RUB_total",
+    "localization.production_cogs": "RUB_per_treatment_unit",
+    "rights_acquisition.rights_acquisition": "RUB_total",
+    "rights_acquisition.acquisition_advance": "RUB_total",
+    "rights_acquisition.acquisition_milestone": "RUB_per_milestone",
+    "rights_acquisition.royalty": "fraction_of_net_sales",
+    "rights_acquisition.product_cogs": "RUB_per_treatment_unit",
+    "rights_acquisition.commercialization": "RUB_per_year",
+}
+
+FRACTION_FIELDS = {
+    "access_fraction", "share_fraction", "royalty_fraction",
+    "licensing.royalty", "rights_acquisition.royalty",
+}
+INTEGER_FIELDS = {"eligible_patients", "duration_months"}
+COHORT_FIELDS = {"eligible_patients"}
+NO_GENERIC_BENCHMARK = {
+    "eligible_patients", "duration_months", "manufacturer_net_rub_per_pack",
+    "packs_per_treated_patient_year",
+}
+BROAD_BENCHMARK_FIELDS = {
+    "access_fraction", "share_fraction", "variable_cost_per_unit",
+    "royalty_fraction", "fixed_annual_cost",
+    "development.clinical_development", "development.regulatory",
+    "development.product_cogs", "development.commercialization",
+    "development.working_capital", "licensing.license_upfront",
+    "licensing.license_advance", "licensing.license_milestone",
+    "licensing.royalty", "localization.technology_transfer_fee",
+    "localization.transfer_advance", "localization.transfer_milestone",
+    "localization.manufacturing_service", "localization.capex",
+    "localization.production_cogs", "rights_acquisition.rights_acquisition",
+    "rights_acquisition.acquisition_advance",
+    "rights_acquisition.acquisition_milestone", "rights_acquisition.royalty",
+    "rights_acquisition.product_cogs", "rights_acquisition.commercialization",
+}
+ROUTE_COST_FIELDS = tuple(
+    field for field in FIELD_UNITS if "." in field
+)
+
+ROUTE_REQUIREMENTS = {
+    "development": (
+        "territorial freedom to operate and development rights",
+        "clinical and regulatory development capability",
+        "approved development budget and accountable owner",
+    ),
+    "licensing": (
+        "verified licensor title and territorial rights",
+        "signed or independently reviewed license terms",
+        "upfront, advance, milestones, royalty base and payment triggers",
+    ),
+    "localization": (
+        "manufacturing and technology-transfer rights",
+        "qualified site, GMP status, capacity and product-specific validation",
+        "transfer scope, capex, COGS, service fee and quality agreement",
+    ),
+    "rights_acquisition": (
+        "verified seller title and chain of rights",
+        "territorial scope, encumbrances and freedom to operate",
+        "acquisition price, earn-outs, milestones and assumed liabilities",
+    ),
+}
+
+_ALLOWED_FACT_STATUSES = {
+    "verified", "estimate", "derived_estimate", "benchmark",
+    "reference_only", "observed_not_net", "scenario",
+}
+_CONFIDENCE_ORDER = {"high": 4, "medium": 3, "low": 2, "very_low": 1}
+
+
+def _mapping(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return result if math.isfinite(result) else None
+
+
+def _text(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _has_source(value):
+    return value not in (None, "", [], {})
+
+
+def _key(value):
+    return " ".join(str(value or "").casefold().replace("ё", "е").split())
+
+
+def _effective_scope(scope):
+    result = deepcopy(_mapping(scope.get("cohort_scope")))
+    result.update({k: deepcopy(v) for k, v in scope.items() if k != "cohort_scope"})
+    return result
+
+
+def _protocol_verified(scope):
+    protocol = _mapping(scope.get("protocol_applicability"))
+    if not protocol:
+        protocol = _mapping(_mapping(scope.get("cohort_scope")).get("protocol_applicability"))
+    return (
+        protocol.get("status") == "verified"
+        and not protocol.get("missing_criteria")
+        and not protocol.get("mismatches")
+    )
+
+
+def _exact_scope_match(record, target):
+    candidate = _mapping(record.get("scope"))
+    territory = candidate.get("territory") or candidate.get("country") or record.get("territory")
+    indication = candidate.get("indication") or record.get("indication")
+    molecule = candidate.get("molecule") or candidate.get("inn") or record.get("molecule") or record.get("inn")
+    if _key(territory) not in {"ru", "russia", "россия"}:
+        return False
+    if _key(indication) != _key(target.get("indication")):
+        return False
+    if target.get("molecule") and molecule and _key(molecule) != _key(target.get("molecule")):
+        return False
+    if target.get("nct") and candidate.get("nct") and candidate.get("nct") != target.get("nct"):
+        return False
+    target_population = target.get("population_id")
+    candidate_population = candidate.get("population_id")
+    if target_population and candidate_population and target_population != candidate_population:
+        return False
+    return True
+
+
+def _compatible(record, target, tier, field):
+    marker = record.get("scope_match")
+    if tier == "direct":
+        if marker in (True, "exact", "exact_target"):
+            return True
+        return _exact_scope_match(record, target)
+
+    if tier == "analog":
+        if marker not in ("same_indication", "same_class", "comparable", "same_population"):
+            return False
+        candidate_scope = _mapping(record.get("scope"))
+        indication = candidate_scope.get("indication") or record.get("indication")
+        if indication and _key(indication) != _key(target.get("indication")):
+            return False
+        territory = candidate_scope.get("territory") or candidate_scope.get("country") or record.get("territory")
+        if territory and _key(territory) not in {"ru", "russia", "россия"}:
+            if not record.get("normalized_to_target_territory"):
+                return False
+        if field == "manufacturer_net_rub_per_pack" and not record.get("same_presentation"):
+            return False
+        if field == "share_fraction" and marker not in ("same_class", "same_population", "comparable"):
+            return False
+        return True
+
+    if tier == "benchmark":
+        return marker in ("broad", "industry", "wide_industry") and field in BROAD_BENCHMARK_FIELDS
+    if tier == "stress":
+        return True
+    return False
+
+
+def _valid_candidate(record, field, unit, target, tier):
+    if not isinstance(record, dict):
+        return False
+    if record.get("unit") != unit:
+        return False
+    status = record.get("status")
+    if tier == "direct" and status not in _ALLOWED_FACT_STATUSES:
+        return False
+    if tier == "analog" and status not in _ALLOWED_FACT_STATUSES:
+        return False
+    if tier == "benchmark" and status not in {"benchmark", "reference_only"}:
+        return False
+    if tier == "stress" and status not in {"scenario", "scenario_range"}:
+        return False
+    if tier != "stress" and (not _has_source(record.get("source")) or not _text(record.get("method"))):
+        return False
+    if tier == "stress" and (not _text(record.get("method")) or not _text(record.get("assumption"))):
+        return False
+    if not _compatible(record, target, tier, field):
+        return False
+    if field == "manufacturer_net_rub_per_pack":
+        if record.get("price_basis") != "manufacturer_net":
+            return False
+        if tier != "direct" and not record.get("same_presentation"):
+            return False
+    if field == "duration_months":
+        if record.get("metric") not in {"treatment_duration", "patient_duration"} and tier != "stress":
+            return False
+    return True
+
+
+def _bounds(record, field, tier):
+    low = _number(record.get("low"))
+    high = _number(record.get("high"))
+    value = _number(record.get("value"))
+    if low is not None or high is not None:
+        if low is None or high is None or low > high:
+            return None
+        base = value if value is not None else (low + high) / 2
+        if not low <= base <= high:
+            return None
+    elif value is not None:
+        if tier == "direct":
+            spread = 0.0 if record.get("status") == "verified" else 0.20
+        elif tier == "analog":
+            spread = 0.35
+        elif tier == "benchmark":
+            spread = 0.50
+        else:
+            return None
+        low, base, high = value * (1 - spread), value, value * (1 + spread)
+    else:
+        return None
+
+    if field in FRACTION_FIELDS:
+        if low < 0 or high > 1:
+            low, base, high = max(0.0, low), min(1.0, base), min(1.0, high)
+            if low > base or base > high:
+                return None
+    elif low < 0:
+        return None
+
+    if field in INTEGER_FIELDS:
+        low = math.floor(low)
+        base = int(round(base))
+        high = math.ceil(high)
+        if field == "duration_months" and low < 1:
+            low = 1
+        if low > base or base > high:
+            return None
+    return low, base, high
+
+
+def _confidence(record, tier):
+    explicit = record.get("confidence")
+    if explicit not in _CONFIDENCE_ORDER:
+        explicit = None
+    if tier == "direct":
+        default = {
+            "verified": "high",
+            "estimate": "medium",
+            "derived_estimate": "low",
+            "benchmark": "low",
+            "reference_only": "low",
+            "observed_not_net": "low",
+            "scenario": "low",
+        }.get(record.get("status"), "low")
+        return explicit or default
+    if tier in {"analog", "benchmark"}:
+        if explicit in {"very_low", "low"}:
+            return explicit
+        return "low"
+    return "very_low"
+
+
+def _median(values):
+    values = sorted(values)
+    count = len(values)
+    middle = count // 2
+    if count % 2:
+        return values[middle]
+    return (values[middle - 1] + values[middle]) / 2
+
+
+def _sources(records):
+    values = [deepcopy(record.get("source")) for record in records if _has_source(record.get("source"))]
+    return values[0] if len(values) == 1 else values
+
+
+def _source_dates(records):
+    values = [deepcopy(record.get("source_date") or record.get("date")) for record in records
+              if record.get("source_date") or record.get("date")]
+    return values[0] if len(values) == 1 else values or None
+
+
+def _missing(field, reason):
+    return {
+        "low": None, "base": None, "high": None,
+        "unit": FIELD_UNITS[field], "status": "missing",
+        "provenance_tier": "missing", "source": None, "source_date": None,
+        "method": None, "assumption": None, "confidence": None,
+        "original_status": None, "missing_reason": reason,
+        "usable_in_financial_model": False,
+    }
+
+
+def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stress_inputs):
+    unit = FIELD_UNITS[field]
+    if field in COHORT_FIELDS and not _protocol_verified(target):
+        return _missing(field, "Do not create eligible Russian patients until the selected trial criteria and target cohort are verified.")
+
+    tiers = (
+        ("direct", direct_inputs.get(field)),
+        ("analog", analog_inputs.get(field)),
+        ("benchmark", benchmark_inputs.get(field)),
+        ("stress", stress_inputs.get(field)),
+    )
+    for tier, raw in tiers:
+        if tier == "benchmark" and field in NO_GENERIC_BENCHMARK:
+            continue
+        if tier == "stress" and field in {"eligible_patients", "manufacturer_net_rub_per_pack"}:
+            continue
+        records = raw if isinstance(raw, list) else [raw]
+        valid = []
+        for record in records:
+            if not _valid_candidate(record, field, unit, target, tier):
+                continue
+            bounds = _bounds(record, field, tier)
+            if bounds is not None:
+                valid.append((record, bounds))
+        if not valid:
+            continue
+
+        if tier == "direct":
+            record, bounds = valid[0]
+            low, base, high = bounds
+            source_records = [record]
+            method = record["method"]
+            assumption = record.get("assumption") or "Direct source input; scenario copy only, original fact remains unchanged."
+            original_status = record.get("status")
+            confidence = _confidence(record, tier)
+        elif tier == "analog":
+            lows = [item[1][0] for item in valid]
+            bases = [item[1][1] for item in valid]
+            highs = [item[1][2] for item in valid]
+            low, base, high = min(lows), _median(bases), max(highs)
+            source_records = [item[0] for item in valid]
+            method = "Comparable analogue range; source observations remain reference-only and are not promoted to target facts."
+            assumption = "Transfer only as a low-confidence scenario for the explicitly marked comparable scope."
+            original_status = "reference_only"
+            confidence = "low"
+        elif tier == "benchmark":
+            lows = [item[1][0] for item in valid]
+            bases = [item[1][1] for item in valid]
+            highs = [item[1][2] for item in valid]
+            low, base, high = min(lows), _median(bases), max(highs)
+            source_records = [item[0] for item in valid]
+            method = "Wide sourced industry/reference interval; not a target-specific observation."
+            assumption = "Broad benchmark transferred only as a low-confidence scenario pending expert review."
+            original_status = "benchmark"
+            confidence = "low"
+        else:
+            record, bounds = valid[0]
+            low, base, high = bounds
+            source_records = [record]
+            method = record["method"]
+            assumption = record["assumption"]
+            original_status = record.get("status")
+            confidence = "very_low"
+
+        return {
+            "low": low, "base": base, "high": high, "unit": unit,
+            "status": "scenario_range", "provenance_tier": tier,
+            "source": _sources(source_records),
+            "source_date": _source_dates(source_records),
+            "method": method, "assumption": assumption,
+            "confidence": confidence, "original_status": original_status,
+            "missing_reason": None, "usable_in_financial_model": False,
+        }
+    return _missing(field, "No compatible direct source, comparable analogue, sourced broad benchmark or explicit stress-only range.")
+
+
+def _scenario_input(range_record, field, scenario):
+    result = deepcopy(range_record)
+    result.pop("low", None)
+    result.pop("base", None)
+    result.pop("high", None)
+    value = range_record.get(scenario)
+    result.update(
+        value=value,
+        unit=FIELD_UNITS[field],
+        status="scenario" if value is not None else "missing",
+        scenario_id=scenario,
+        range={name: range_record.get(name) for name in ("low", "base", "high")},
+        method=range_record.get("method"),
+        assumption=(
+            range_record.get("assumption")
+            if value is None else
+            str(range_record.get("assumption") or "") + " Scenario coordinate: " + scenario + "."
+        ),
+        usable_in_financial_model=False,
+    )
+    return result
+
+
+def _condition(record, name):
+    record = _mapping(record)
+    status = record.get("status")
+    verified = (
+        status == "verified"
+        and _has_source(record.get("source"))
+        and _text(record.get("method"))
+        and _text(record.get("reviewer"))
+        and _text(record.get("reviewed_at"))
+    )
+    return {
+        "status": "verified" if verified else "unverified",
+        "source": deepcopy(record.get("source")),
+        "source_date": deepcopy(record.get("source_date") or record.get("date")),
+        "method": record.get("method"),
+        "assumption": record.get("assumption"),
+        "missing_reason": None if verified else (
+            record.get("missing_reason") or "Independent rights/capability evidence and dated review are required."
+        ),
+    }
+
+
+def build_scenario_ranges(
+    scope,
+    direct_inputs,
+    *,
+    analog_inputs=None,
+    benchmark_inputs=None,
+    stress_inputs=None,
+    route_conditions=None,
+    as_of=None,
+):
+    """Return three traceable scenario sets without changing factual source inputs.
+
+    Candidate facts must carry the exact expected unit. Direct inputs must be
+    marked scope_match='exact' (or provide a complete exact RU scope); analogues
+    must explicitly mark same_indication/same_class/comparable; broad references
+    must explicitly mark broad/industry. Stress inputs are a separate final
+    fallback and are never labelled as empirical industry benchmarks.
+    """
+    target = _effective_scope(_mapping(scope))
+    direct_inputs = _mapping(direct_inputs)
+    analog_inputs = _mapping(analog_inputs)
+    benchmark_inputs = _mapping(benchmark_inputs)
+    stress_inputs = _mapping(stress_inputs)
+    route_conditions = _mapping(route_conditions)
+
+    fields = tuple(FIELD_UNITS)
+    ranges = {
+        field: _resolve(
+            field, target, direct_inputs, analog_inputs, benchmark_inputs, stress_inputs
+        )
+        for field in fields
+    }
+    scenarios = {}
+    for scenario in SCENARIOS:
+        scenarios[scenario] = {
+            "scenario_id": scenario,
+            "inputs": {
+                field: _scenario_input(ranges[field], field, scenario)
+                for field in fields
+            },
+            "missing_inputs": [
+                field for field in fields
+                if ranges[field].get(scenario) is None
+            ],
+            "usable_in_financial_model": False,
+        }
+
+    route_output = {}
+    for route in ROUTES:
+        supplied = _mapping(route_conditions.get(route))
+        route_output[route] = {
+            "feasibility": {
+                "status": "conditional" if (
+                    _condition(supplied.get("rights"), "rights")["status"] == "verified"
+                    and (route != "localization" or
+                         _condition(supplied.get("production_capability"), "production_capability")["status"] == "verified")
+                ) else "unverified",
+                "rights": _condition(supplied.get("rights"), "rights"),
+                "production_capability": _condition(supplied.get("production_capability"), "production_capability"),
+                "required_conditions": list(ROUTE_REQUIREMENTS[route]),
+                "automatic_selection": False,
+            },
+            "costs": {
+                field.split(".", 1)[1]: ranges[field]
+                for field in ROUTE_COST_FIELDS if field.startswith(route + ".")
+            },
+        }
+
+    missing = [field for field, item in ranges.items() if item.get("status") == "missing"]
+    confidences = [
+        item["confidence"] for item in ranges.values()
+        if item.get("confidence") in _CONFIDENCE_ORDER
+    ]
+    confidence = min(confidences, key=lambda value: _CONFIDENCE_ORDER[value]) if confidences else None
+    return {
+        "schema": SCHEMA,
+        "policy_version": POLICY_VERSION,
+        "generated_at": as_of or date.today().isoformat(),
+        "scope": deepcopy(target),
+        "input_ranges": ranges,
+        "scenarios": scenarios,
+        "route_conditions": route_output,
+        "readiness": {
+            "status": "partial" if missing else "scenario_ready_for_review",
+            "scenario_count": len(SCENARIOS),
+            "missing_inputs": missing,
+            "confidence_floor": confidence,
+            "can_calculate_npv": False,
+            "reason": "Range generation does not approve evidence or replace the reviewed forecast and route cash-flow engines.",
+        },
+        "limitations": [
+            "Original factual source inputs are never modified or promoted.",
+            "A clinical-trial enrollment or follow-up duration is not a Russian eligible cohort or patient treatment duration.",
+            "A payer ceiling, foreign comparator or observed non-net price is not manufacturer net.",
+            "Rights, site qualification and production capability remain separate route conditions.",
+            "Stress-only coordinates are not empirical industry benchmarks.",
+        ],
+    }
