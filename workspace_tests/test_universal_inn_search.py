@@ -66,7 +66,7 @@ class UniversalInnSearchTests(unittest.TestCase):
         self.assertEqual(result["status"], "literal_registry_search_only")
         self.assertEqual(result["clinical_search_terms"], ["NEW-INN-42"])
         self.assertEqual(result["clinical_search_terms_basis"], "unverified_search_hints")
-        self.assertFalse(result["clinical_search_terms_verified")
+        self.assertFalse(result["clinical_search_terms_verified"])
 
     def test_multiple_russian_registration_candidates_remain_ambiguous(self):
         result = self.resolve("неоднозначное мно", [
