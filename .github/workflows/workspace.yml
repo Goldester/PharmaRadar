@@ -101,6 +101,13 @@ jobs:
               path.unlink(missing_ok=True)
           PY
           python -m pip wheel . --no-deps -w ../wheel
+          python - <<'PY'
+          from pathlib import Path
+          import shutil
+          for path in [Path("build"), *Path(".").glob("*.egg-info")]:
+              if path.is_dir():
+                  shutil.rmtree(path, ignore_errors=True)
+          PY
           wheel="$(find ../wheel -maxdepth 1 -name '*.whl' -print -quit)"
           test -n "$wheel"
           python tools/check_distribution.py . "$wheel"
