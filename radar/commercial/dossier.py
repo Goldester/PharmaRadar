@@ -296,8 +296,10 @@ def _validate_cashflow_coverage(coverage, model):
             )
 
 
-def build_dossier(payload):
+def build_dossier(payload, *, allow_demo=False):
     """Run the deterministic, evidence-gated pipeline for one approved candidate."""
+    if isinstance(payload, dict) and payload.get("demo_profile") is True and not allow_demo:
+        raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema_version") != 1:
         raise ValueError("Dossier input must be an object with schema_version=1")
     candidate = _validate_candidate(payload.get("candidate"), payload)
@@ -729,12 +731,14 @@ SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
 SCENARIO_SCHEMA = "pharmaradar.commercial.scenarios.v1"
 
 
-def build_scenarios(payload):
+def build_scenarios(payload, *, allow_demo=False):
     """Run three separately approved cases through the existing full gate pipeline.
 
     This is a sensitivity envelope for the same route and valuation basis;
     no scenario weighting, auto-approval, or route selection is performed.
     """
+    if isinstance(payload, dict) and payload.get("demo_profile") is True and not allow_demo:
+        raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema") != SCENARIO_SCHEMA:
         raise ValueError("Expected scenario envelope")
     cases = payload.get("cases")
@@ -753,7 +757,7 @@ def build_scenarios(payload):
                 identity.get("approved_evidence_sha256") != evidence_sha or
                 review.get("status") != "approved" or
                 review.get("approved_input_sha256") != candidate_approval_digest(case)):
-            raise ValueError("Both current approvals required for every scenario")
+            raise ValueError(f"{name}: both current approvals required for this scenario")
         model = case.get("cashflow_model") or {}
         integration = case.get("integration") or {}
         current = (evidence_sha, (candidate.get("review_decisions") or {}).get("kind"),
@@ -773,7 +777,12 @@ def build_scenarios(payload):
         signature = current
     # build_dossier repeats and enforces all original validations, not merely
     # the digest/status preflight above. Failure returns no scenario envelope.
-    results = {name: build_dossier(cases[name]) for name in SCENARIO_NAMES}
+    results = {}
+    for name in SCENARIO_NAMES:
+        try:
+            results[name] = build_dossier(cases[name], allow_demo=allow_demo)
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"{name}: {exc}") from None
     metadata = [(r["patient_forecast"]["kind"],
                  r["patient_forecast"]["metadata"]) for r in results.values()]
     if any(m != metadata[0] for m in metadata[1:]):
@@ -862,7 +871,7 @@ def _route_metrics(result, owner):
                    for k in _COMPARISON_METRICS})
 
 
-def build_route_comparison(payload):
+def build_route_comparison(payload, *, allow_demo=False):
     """Compare mutually exclusive routes for one substance and indication.
 
     Missing routes and unmodelled partner economics are unknown, not zero.
@@ -870,6 +879,8 @@ def build_route_comparison(payload):
     inputs. No commercial recommendation is produced from unreviewed rights
     or incomparable discount assumptions.
     """
+    if isinstance(payload, dict) and payload.get("demo_profile") is True and not allow_demo:
+        raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema") != ROUTE_COMPARISON_SCHEMA:
         raise ValueError("Expected route comparison envelope")
     options = payload.get("routes")
@@ -894,7 +905,10 @@ def build_route_comparison(payload):
         if not isinstance(cases, dict) or set(cases) != set(SCENARIO_NAMES):
             raise ValueError("Each modelled route requires all three scenarios")
         # Existing pipeline verifies BOTH digests and all evidence, not merely the envelope.
-        result = build_scenarios(dict(schema=SCENARIO_SCHEMA, cases=cases))
+        try:
+            result = build_scenarios(dict(schema=SCENARIO_SCHEMA, cases=cases), allow_demo=allow_demo)
+        except (KeyError, ValueError) as exc:
+            raise ValueError(f"Маршрут {route}: {exc}") from None
         summary = {}
         for name in SCENARIO_NAMES:
             case, calculated = cases[name], result["cases"][name]
