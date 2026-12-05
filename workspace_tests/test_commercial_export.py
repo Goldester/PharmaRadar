@@ -162,7 +162,7 @@ class CommercialExportTest(unittest.TestCase):
         summary = list(workbook["Итог"].values)
         self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
                             for row in summary))
-        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Фактическая выручка досье") and row[1] == 500000
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Оценка выручки досье") and row[1] == 500000
                             for row in summary))
         self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("pessimistic · не NPV") and row[1] == 100000
                             for row in summary))
