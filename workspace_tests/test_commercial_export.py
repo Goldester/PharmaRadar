@@ -12,6 +12,38 @@ from pharmaradar.jobs import Job
 from radar.commercial.xlsx_export import render
 
 
+def preliminary_with_revenue_contract():
+    result = preliminary()
+    result["indication_dossiers"][0]["preliminary_potential"] = {
+        "revenue_contract": {
+            "schema": "pharmaradar.commercial.revenue_contract.v1",
+            "usable_in_financial_model": False,
+            "scope": {"indication": "synthetic condition", "population_id": "synthetic-cohort",
+                      "territory": "RU", "period": "52-week equivalent"},
+            "actual_estimate": {
+                "eligible_patients": {"value": 120, "unit": "patients_RU", "status": "observed",
+                    "date": "2026-01-02", "source": [{"url": "https://example.org/cohort", "locator": "table 1"}]},
+                "annual_manufacturer_revenue": {"value": 500000, "unit": "RUB/year", "status": "derived",
+                    "date": "2026-01-02", "source": [{"url": "https://example.org/revenue", "locator": "calc 1"}]},
+            },
+            "benchmarks": {
+                "registered_ceiling": {"value": 1500, "unit": "RUB/pack", "status": "benchmark",
+                    "source": [{"url": "https://example.org/benchmark", "locator": "row 2"}]},
+            },
+            "revenue_scenarios": [
+                {"scenario_id": "pessimistic", "manufacturer_revenue": {"value": 100000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
+                {"scenario_id": "base", "manufacturer_revenue": {"value": 200000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
+                {"scenario_id": "optimistic", "manufacturer_revenue": {"value": 300000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
+            ],
+            "first_missing_link": {
+                "field": "manufacturer_net_rub_per_pack", "stage": "manufacturer_price",
+                "required_evidence": "Confirmed net manufacturer price", "next_action": "Request signed price source",
+            },
+        },
+    }
+    return result
+
+
 def preliminary():
     contract = {
         "schema": "pharmaradar.commercial.interface.v1",
@@ -122,6 +154,29 @@ class CommercialExportTest(unittest.TestCase):
         revenue_header = next(i for i, row in enumerate(summary, 1)
                               if len(row) > 4 and row[4] == "Выручка")
         self.assertEqual(book["Итог"].cell(revenue_header + 1, 5).data_type, "n")
+
+
+    def test_xlsx_reads_universal_revenue_contract_not_only_legacy_reference_groups(self):
+        result = preliminary_with_revenue_contract()
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
+                            for row in summary))
+        self.assertTrue(any(row[0].startswith("Фактическая выручка досье") and row[1] == 500000
+                            for row in summary))
+        self.assertTrue(any(row[0].endswith("pessimistic · не NPV") and row[1] == 100000
+                            for row in summary))
+        self.assertTrue(any(row[0].endswith("base · не NPV") and row[1] == 200000
+                            for row in summary))
+        self.assertTrue(any(row[0].endswith("optimistic · не NPV") and row[1] == 300000
+                            for row in summary))
+        self.assertEqual(len(workbook["Итог"]._charts), 1)
+        funnel = list(workbook["Воронка"].values)
+        self.assertTrue(any(row[0].endswith("revenue_contract.actual_estimate.eligible_patients") and row[1] == 120
+                            for row in funnel))
+        self.assertTrue(any("manufacturer_net_rub_per_pack" in str(row[1]) for row in summary))
+        sources = list(workbook["Источники"].values)
+        self.assertTrue(any(row[0] == "https://example.org/cohort" for row in sources))
 
     def test_route_matrix_keeps_owner_npvs_numeric_and_separate(self):
         routes = {}
