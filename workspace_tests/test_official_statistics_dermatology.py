@@ -29,7 +29,7 @@ class DermatologyStatisticsWorkspaceTest(unittest.TestCase):
         self.assertIsNone(result["eligible_patients"]["value"])
         self.assertIsNone(result["annual_new_starts"]["value"])
         self.assertFalse(result["usable_in_financial_model"])
-        self.assertGreaterEqual(result["source_coverage"]["official_statistics_index"]["built_in_facts"], 14)
+        self.assertGreaterEqual(result["source_coverage"]["official_statistics_index"]["built_in_facts"], 16)
 
 
 if __name__ == "__main__":

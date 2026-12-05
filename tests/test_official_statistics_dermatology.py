@@ -9,7 +9,7 @@ class DermatologyStatisticsTest(unittest.TestCase):
         rows = records()
         self.assertEqual(len(rows), 8)
         matched = matching(rows, "atopic dermatitis", str.casefold)
-        self.assertEqual(len(matched), 6)
+        self.assertEqual(len(matched), 8)
         self.assertTrue(all(row["match_scope"] == "exact_asserted_scope" for row in matched))
         self.assertEqual(matching(rows, "L20.9", str.casefold), [])
         child_017 = [x for x in rows if x["population"] == "Дети 0–17 лет"]
