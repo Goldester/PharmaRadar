@@ -99,7 +99,9 @@ class IdentityTest(unittest.TestCase):
             out = ids.resolve_molecule(FakeChEMBL("different"), "пример",
                                        grls_loader=no_grls, crosswalk_path=path)
             self.assertEqual(out["status"], "crosswalk_conflict")
-            self.assertFalse(out["clinical_search_terms"])
+            self.assertTrue(out["clinical_search_terms"])
+            self.assertEqual(out["clinical_search_terms_basis"], "unverified_transliteration_search_hints")
+            self.assertFalse(out["clinical_search_terms_verified"])
             path.write_text("{}", encoding="utf8")
             out = ids.resolve_molecule(FakeChEMBL("example"), "пример",
                                        grls_loader=no_grls, crosswalk_path=path)
