@@ -25,6 +25,11 @@ def number(inputs, key, fraction=False, positive=False):
         return None
     if not isinstance(raw, dict):
         raise ValueError(f"{key}: expected value, status and source/assumption")
+    value = raw.get("value")
+    # Explicitly missing / unavailable inputs are a normal partial-model state.
+    # Validate provenance only when a numeric value could enter the calculation.
+    if value is None:
+        return None
     status = raw.get("status")
     if status not in {"verified", "estimate", "scenario"}:
         raise ValueError(f"{key}: candidate or unverified inputs cannot be used")
@@ -33,7 +38,6 @@ def number(inputs, key, fraction=False, positive=False):
             raise ValueError(f"{key}: source and method required")
     elif not raw.get("assumption"):
         raise ValueError(f"{key}: explicit scenario rationale required")
-    value = raw.get("value")
     if (isinstance(value, bool) or not isinstance(value, (int, float))
             or not isfinite(value) or value < 0
             or (fraction and value > 1) or (positive and value <= 0)):
@@ -53,7 +57,7 @@ def calculate(kind, inputs):
     missing = [key for key in REQUIRED[kind] + COMMON if v[key] is None]
     unit = {"acute": "episodes", "prevention": "courses", "chronic": "patients",
             "staged": "patients", "one_time": "patients"}[kind]
-    result = {"kind": kind, "missing": missing, "monthly": [],
+    result = {"kind": kind, "missing": missing, "missing_optional": [key for key in COSTS if v[key] is None], "monthly": [],
               "eligible_annual": None, "eligible_annual_unit": unit,
               "starts_annual": None, "starts_annual_unit": unit,
               "units_annual": None, "units_annual_unit": "treatment_units",
