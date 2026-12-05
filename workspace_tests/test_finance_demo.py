@@ -158,6 +158,14 @@ class FinanceDemoTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "approval|approved_input_sha256|both current approvals"):
             build_dossier(case, allow_demo=True)
 
+
+    def test_changed_identity_evidence_invalidates_identity_approval_digest(self):
+        package = build_demo_package()
+        case = package["routes"]["localization"]["cases"]["base"]
+        case["candidate"]["registry_match"]["matched_interventions"].append("different intervention")
+        with self.assertRaisesRegex(ValueError, "identity evidence changed after review"):
+            build_dossier(case, allow_demo=True)
+
     def test_missing_inputs_remain_null_and_block_npv(self):
         missing = {"value": None, "status": "missing", "missing_reason": "not supplied"}
         model = {
