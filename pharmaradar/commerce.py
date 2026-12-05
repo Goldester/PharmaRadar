@@ -481,9 +481,11 @@ def run(store, op, job):
                 raise ValueError("Explicit molecule and indication required")
             hit = resolve(client, op.query.strip())
             terms = hit["clinical_search_terms"]
-            target = hit.get("russian_inn_candidate")
+            target = hit.get("russian_inn_candidate") or (
+                op.query.strip() if ids.CYRILLIC.search(op.query) else (terms[0] if terms else None)
+            )
             if not terms or not target:
-                raise ValueError("Molecule and Russian INN must be resolved")
+                raise ValueError("Molecule search terms and a source-search target are required")
             job.progress("Повторная сверка инструкции и упаковки из локальной библиотеки")
             label_evidence = labels.molecule_label_context(store, terms, net, search_remote=True)
             schedules = [s for r in label_evidence["records"] for s in r.get("regimen_candidates", [])]
@@ -506,7 +508,9 @@ def run(store, op, job):
             terms = hit["clinical_search_terms"]
             if not terms:
                 raise ValueError("Molecule identity unresolved")
-            target = hit.get("russian_inn_candidate") or terms[0]
+            target = hit.get("russian_inn_candidate") or (
+                op.query.strip() if ids.CYRILLIC.search(op.query) else terms[0]
+            )
             names = list(dict.fromkeys([*terms, *([target] if ids.CYRILLIC.search(target) else [])]))
             job.progress("Повторная сверка численного доказательства из локального кеша")
             research = market_research(client, op.indication, names)
@@ -641,7 +645,9 @@ def run(store, op, job):
                     documents=len(found["documents"]), candidates=len(found["candidates"]), searches=found["searches"]))
         return found
 
-    target = hit.get("russian_inn_candidate") or terms[0]
+    target = hit.get("russian_inn_candidate") or (
+        op.query.strip() if ids.CYRILLIC.search(op.query) else terms[0]
+    )
     # Independent tasks. The existing engine receives the exact same checksummed
     # page on replay. A failed source never substitutes a comparator's price.
     with ThreadPoolExecutor(max_workers=3) as pool:
