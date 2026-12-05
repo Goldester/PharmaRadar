@@ -522,5 +522,33 @@ class AgentBUniversalDossierTests(unittest.TestCase):
             self.assertNotEqual(result["eligible_estimate"]["value"], row["discovery"]["cohort"]["enrollment"])
 
 
+
+
+    def test_mavacamten_without_prepared_card_resolves_through_chembl(self):
+        class ChEMBL:
+            def get(self, url):
+                return SimpleNamespace(
+                    payload={
+                        "molecules": [{
+                            "molecule_chembl_id": "CHEMBL4297517",
+                            "pref_name": "MAVACAMTEN",
+                            "molecule_synonyms": [{"molecule_synonym": "MYK-461", "syn_type": "TRADE_NAME"}],
+                        }],
+                        "page_meta": {"total_count": 1, "next": None},
+                    },
+                    reference=lambda: {"url": "https://www.ebi.ac.uk/chembl/explore/compound/CHEMBL4297517",
+                                       "source_date": "2026-12-05"},
+                )
+        result = resolve_molecule(
+            ChEMBL(), "mavacamten",
+            grls_loader=lambda query, identity_lookup=False: {"products": []},
+            crosswalk_path=None,
+        )
+        self.assertEqual(result["status"], "unique_source_candidate")
+        self.assertEqual(result["international_inn_candidate"], "MAVACAMTEN")
+        self.assertIn("MAVACAMTEN", result["clinical_search_terms"])
+        self.assertEqual(result["chembl"]["exact"][0]["chembl_id"], "CHEMBL4297517")
+
+
 if __name__ == "__main__":
     unittest.main()
