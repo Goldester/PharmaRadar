@@ -17,6 +17,8 @@ from radar.commercial.cohort_evidence import (
 from radar.commercial.cohort_estimate import build_cohort_estimate
 from radar.commercial.identity_resolution import resolve_molecule, resolve_trial_identifier
 from radar.commercial.preliminary_potential import build_revenue_contract
+from radar.commercial.molecule_dossier import _partition_indication_groups
+from radar.commercial.sources import Snapshot
 from radar.therapy_map import resolve as resolve_disease, timing as therapy_timing
 
 
@@ -255,10 +257,6 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(signals[0]["value"], 12000)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
     def test_explicit_not_applicable_criteria_do_not_block_universal_cohort(self):
         criteria = {
             "age": "Adults aged 18 years and older",
@@ -307,3 +305,59 @@ if __name__ == "__main__":
         )
         self.assertEqual(narrower["status"], "mismatch")
         self.assertTrue(any(x["field"] == "age" for x in narrower["mismatches"]))
+
+
+    def test_trial_conditions_not_supported_by_title_remain_research_context(self):
+        title = "A study of retatrutide in participants with obesity or overweight"
+        groups = [
+            {"condition": "Obesity", "trials": [{"title": title}]},
+            {"condition": "Overweight", "trials": [{"title": title}]},
+            {"condition": "Osteoarthritis, Knee", "trials": [{"title": title}]},
+            {"condition": "Obstructive Sleep Apnea", "trials": [{"title": title}]},
+        ]
+        candidates, contexts = _partition_indication_groups(groups)
+        self.assertEqual([x["condition"] for x in candidates], ["Obesity", "Overweight"])
+        self.assertEqual([x["condition"] for x in contexts], ["Osteoarthritis, Knee", "Obstructive Sleep Apnea"])
+
+    def test_nct_input_reaches_exact_registry_fallback_when_name_search_misses(self):
+        nct = "NCT04349072"
+        protocol = {
+            "identificationModule": {"nctId": nct, "briefTitle": "Mavacamten in obstructive HCM"},
+            "statusModule": {"overallStatus": "COMPLETED", "lastUpdatePostDateStruct": {"date": "2024-01-01"}},
+            "designModule": {"studyType": "INTERVENTIONAL", "phases": ["PHASE3"]},
+            "armsInterventionsModule": {"interventions": [
+                {"type": "DRUG", "name": "Mavacamten"}, {"type": "DRUG", "name": "Placebo"}]},
+            "conditionsModule": {"conditions": ["Obstructive hypertrophic cardiomyopathy"]},
+            "eligibilityModule": {"eligibilityCriteria": "Adults with symptomatic obstructive HCM.",
+                                  "minimumAge": "18 Years", "maximumAge": None, "sex": "ALL"},
+        }
+        snapshot = Snapshot(
+            "https://clinicaltrials.gov/api/v2/studies/" + nct,
+            "2026-06-03T00:00:00Z", "a" * 64, {"protocolSection": protocol},
+        )
+
+        class Client:
+            def trial(self, requested):
+                if requested != nct:
+                    raise ValueError("unexpected NCT")
+                return snapshot
+
+            def intervention_search(self, term, page_size):
+                raise OSError("name search unavailable")
+
+        client = Client()
+        with tempfile.TemporaryDirectory() as tmp:
+            identity = commerce.identity(Store(Path(tmp)), client, nct, lambda *args, **kwargs: {"products": []})
+        self.assertEqual(identity["status"], "unique_source_candidate")
+        self.assertEqual(identity["clinical_search_terms"], ["Mavacamten"])
+        report = commerce.registry(
+            client, {"label": "Mavacamten", "search_terms": ["Mavacamten"]},
+            20, identity, nct,
+        )
+        self.assertEqual(report["direct_nct_checks"][0]["status"], "exact_drug_match")
+        self.assertEqual(report["exact_matches"][0]["nct"], nct)
+        self.assertEqual(report["exact_matches"][0]["matched_interventions"], ["Mavacamten"])
+
+
+if __name__ == "__main__":
+    unittest.main()
