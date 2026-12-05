@@ -43,7 +43,7 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   await page.getByRole("button", { name: "Открыть карту" }).click()
   await expect(page.getByRole("heading", { name: "Популяционные данные" })).toBeVisible({ timeout: 60_000 })
   await page.getByRole("button", { name: "США", exact: true }).click()
-  await expect(page.getByText("L20")).toBeVisible()
+  await expect(page.getByRole("heading", { name: "L20 · Atopic dermatitis — DEMO ONLY", exact: true })).toBeVisible()
   await expect(page.getByText(/DEMO ONLY/)).toBeVisible()
 
   await page.goto("/#molecules")
