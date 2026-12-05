@@ -1,0 +1,27 @@
+from radar import us_guideline_facts
+
+
+def test_aan_parkinson_recommendations_keep_early_stage_and_strength():
+    docs, rows = us_guideline_facts.checked_facts({"code": "G20"})
+    assert len(docs) == 1
+    assert len(rows) == 5
+    by_section = {row["section"]: row for row in rows}
+    assert by_section["Recommendation 1b"]["inns"] == ["levodopa"]
+    assert by_section["Recommendation 1b"]["strength"] == "Level B"
+    assert by_section["Recommendation 1c"]["cohort"]["age_upper_exclusive"] == 60
+    assert by_section["Recommendation 1d"]["polarity"] == "negative"
+    assert by_section["Recommendation 2a"]["form"] == "immediate-release"
+    assert by_section["Recommendation 6b"]["strength"] == "Level C"
+    assert all(row["timing"]["first_documented_inclusion_date"] is None for row in rows)
+    assert all(row["review_status"] == "source_checked_needs_clinical_review" for row in rows)
+
+
+def test_us_control_guidelines_are_metadata_only_and_stratum_limited():
+    for code in ("E11", "C34", "I27.0"):
+        docs, rows = us_guideline_facts.checked_facts({"code": code})
+        assert len(docs) == 1
+        assert rows == []
+        assert docs[0]["status"] == "needs_manual_review"
+        assert docs[0]["source_status"] == "found_metadata_only"
+    assert "Stage IV" in us_guideline_facts.checked_facts({"code": "C34"})[0][0]["scope"]
+    assert "adult PAH" in us_guideline_facts.checked_facts({"code": "I27.0"})[0][0]["scope"]
