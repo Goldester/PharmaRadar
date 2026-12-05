@@ -228,8 +228,11 @@ def _text_match(expected, observed, threshold=0.75):
         return False, 0.0
     overlap = len(left & right) / len(left)
     required_numbers = {x for x in left if x.isdigit()}
-    required_negation = left & {"no", "not", "without", "не", "без", "исключая"}
-    if not required_numbers.issubset(right) or not required_negation.issubset(right):
+    negation_tokens = {"no", "not", "without", "exclude", "excluded", "excluding",
+                       "не", "без", "исключая", "исключен", "исключены"}
+    required_negation = left & negation_tokens
+    observed_negation = right & negation_tokens
+    if not required_numbers.issubset(right) or (required_negation and not observed_negation):
         return False, overlap
     return overlap >= threshold, overlap
 
@@ -381,6 +384,9 @@ def assess_protocol_applicability(trial, definition, indication):
 
         if "contraindications" in required:
             exclusions = _exclusion_text(eligibility)
+            # The section heading itself gives exclusion semantics; normalize
+            # that context so equivalent "no"/"excluded" wording can match.
+            exclusions = "excluded " + exclusions if exclusions else ""
             ok, overlap = _text_match(criteria.get("contraindications"), exclusions, threshold=0.6)
             if ok:
                 matched.append("contraindications")
