@@ -187,3 +187,5 @@ A source-defined target definition may mark each criterion as \`required\`, \`no
 - \`method\`: bounded-result count, explicitly not a total-trial-universe count or a patient/population denominator
 
 Finance must never use this count as Russian patients, eligible population, demand or treatment volume.
+
+The edition-date evidence also carries \`edition_status\`: \`verified\` when the edition value has a source URL, \`benchmark\` when a value exists without a source locator, and \`missing\` when no edition value is available. The edition's year/month precision does not populate the first-inclusion date.
