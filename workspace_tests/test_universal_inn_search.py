@@ -11,6 +11,11 @@ from radar.commercial.identity_resolution import resolve_molecule
 from radar.commercial.molecule_dossier import auto_collect_molecule
 
 
+class OfflineChEMBL:
+    def get(self, _url):
+        raise OSError("synthetic ChEMBL offline")
+
+
 class EmptyChEMBL:
     def get(self, url):
         return SimpleNamespace(
@@ -68,7 +73,11 @@ class UniversalInnSearchTests(unittest.TestCase):
         self.assertEqual(result["identity_resolution"], identity)
 
     def test_unavailable_chembl_identifier_remains_a_search_hint(self):
-        result = self.resolve("CHEMBL1234567")
+        result = resolve_molecule(
+            OfflineChEMBL(), "CHEMBL1234567",
+            grls_loader=lambda _query, identity_lookup=False: {"products": []},
+            crosswalk_path=None,
+        )
         self.assertEqual(result["status"], "unresolved")
         self.assertEqual(result["clinical_search_terms"], ["CHEMBL1234567"])
         self.assertEqual(result["clinical_search_terms_basis"], "unverified_search_hints")
