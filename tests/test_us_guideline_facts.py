@@ -27,6 +27,19 @@ class TestUSGuidelineFacts(unittest.TestCase):
         assert all(row["review_status"] == "source_checked_needs_clinical_review" for row in rows)
     
     
+    def test_us_crohn_guidelines_keep_adult_and_moderate_severe_scope_distinct(self):
+        docs, rows = us_guideline_facts.checked_facts({"code": "K50"})
+        assert rows == []
+        assert [doc["id"] for doc in docs] == ["US:ACG:CD:2025", "US:AGA:CD:2025"]
+        by_id = {doc["id"]: doc for doc in docs}
+        assert "suspected, newly diagnosed or established" in by_id["US:ACG:CD:2025"]["scope"]
+        assert "fistulizing and stricturing" in by_id["US:ACG:CD:2025"]["scope"]
+        assert "moderate-to-severely active" in by_id["US:AGA:CD:2025"]["scope"]
+        assert by_id["US:AGA:CD:2025"]["publication_date"] == "2025-11-20"
+        assert by_id["US:AGA:CD:2025"]["source_date"] == "2026-03"
+        assert all(doc["source_status"] == "found_metadata_only" for doc in docs)
+        assert all(doc["status"] == "needs_manual_review" for doc in docs)
+
     def test_us_control_guidelines_are_metadata_only_and_stratum_limited(self):
         for code in ("E11", "C34", "I27.0"):
             docs, rows = us_guideline_facts.checked_facts({"code": code})

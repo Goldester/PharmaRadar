@@ -182,6 +182,28 @@ US_CATALOGUE_DOCS = {
                    "subtype; verify group 1 PAH and hemodynamic classification. Metadata only in this fallback."),
         ),
     ],
+    "K50": [
+        _doc(
+            ident="US:ACG:CD:2025", organization="American College of Gastroenterology",
+            title="ACG Clinical Guideline: Management of Crohn's Disease in Adults",
+            edition="2025", source_date="2025-06",
+            url="https://gi.org/wp-content/uploads/2018/04/ACG_CrohnsHighight2025.pdf",
+            scope=("Adult patients with suspected, newly diagnosed or established Crohn's disease, "
+                   "including luminal, fistulizing and stricturing phenotypes. The 2025 ACG highlight "
+                   "is catalogued as metadata only here; no treatment statements were extracted."),
+        ),
+        _doc(
+            ident="US:AGA:CD:2025", organization="American Gastroenterological Association",
+            title="Pharmacological Management of Moderate-to-Severe Crohn's Disease",
+            edition="2025; living guideline reviewed 2026-03",
+            publication_date="2025-11-20", source_date="2026-03",
+            url="https://gastro.org/clinical-guidance/pharmacological-management-of-moderate-to-severe-crohns-disease/",
+            scope=("Adult outpatients with moderate-to-severely active Crohn's disease; pharmacological "
+                   "management only. The AGA living-guideline panel reviewed evidence in March 2026 "
+                   "and issued no new or amended recommendations. Not applicable by default to "
+                   "pediatric or mild disease. Metadata only here; no recommendations extracted."),
+        ),
+    ],
 }
 
 
