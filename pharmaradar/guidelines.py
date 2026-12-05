@@ -212,6 +212,7 @@ def russian(store, selected, net, *, name_index=None):
                 d["status"] = "source_unavailable"
     info = dict(
         source="Рекомендации РФ",
+        status="found" if docs else "not_found_in_checked_search",
         sha256=loaded[0][2],
         catalog=len(rows),
         matched=len(docs),
