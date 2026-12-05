@@ -335,6 +335,7 @@ def regional(country, selected, net, store, full=False):
                 doc.update(
                     full_text_source=meta,
                     full_text_url=full_text_url,
+                    checked_on=meta.get("retrieved_at") or doc.get("checked_on"),
                     full_text_sha256=meta.get("sha256"),
                     full_text_license=license_url,
                     full_text_status="found",
