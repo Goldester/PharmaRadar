@@ -111,13 +111,6 @@ jobs:
           wheel="$(find ../wheel -maxdepth 1 -name '*.whl' -print -quit)"
           test -n "$wheel"
           python tools/check_distribution.py . "$wheel"
-      - name: Check live source coverage
-        if: runner.os == 'Linux' && github.event_name == 'workflow_dispatch' && inputs.live_sources
-        timeout-minutes: 15
-        run: |
-          cd ../candidate
-          source ../freeze/bin/activate
-          python tools/accept_sources_live.py
       - name: Build and launch standalone executable
         run: |
           cd ../candidate
@@ -168,3 +161,18 @@ jobs:
           cd "$GITHUB_WORKSPACE/web"
           PHARMARADAR_INSTALLED_DEMO=1 PHARMARADAR_URL=http://127.0.0.1:8644 \
             npx playwright test tests/installed-demo.spec.ts
+      - name: Check held-out live source coverage after offline acceptance
+        if: >-
+          runner.os == 'Linux' &&
+          ((github.event_name == 'workflow_dispatch' && inputs.live_sources) ||
+           (github.event_name == 'pull_request' &&
+            github.event.pull_request.head.ref == 'codex/b-release-candidate'))
+        timeout-minutes: 15
+        run: |
+          cd ../candidate
+          source ../freeze/bin/activate
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" ]]; then
+            python tools/accept_sources_live.py --held-out
+          else
+            python tools/accept_sources_live.py
+          fi

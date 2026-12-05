@@ -105,11 +105,19 @@ def one_attempt(fetch, emit, label):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--guidelines-only", action="store_true", help="Run N18/G40 once each, without network retries.")
+    parser.add_argument("--held-out", action="store_true", help="After offline acceptance, check arbitrary C34 and osimertinib live sources once each in a fresh profile.")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pharmaradar-sources-") as profile:
         assert all(not (Path(profile) / (name + ".json")).exists()
                    for name in ("therapy_map_index", "ru_access_index", "cohort_publications"))
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
+            if args.held_out:
+                with patch("pharmaradar.network.retry", one_attempt):
+                    report("C34 · held-out (not demo)", therapy_summary(run(
+                        client, kind="therapy", query="C34", live=True, icd_consent=True, timeout=240)))
+                    report("осимертиниб · held-out (not demo)", commerce_summary(run(
+                        client, kind="commercial", query="osimertinib", live=True, timeout=240)))
+                return
             if args.guidelines_only:
                 with patch("pharmaradar.network.retry", one_attempt):
                     for code in ("N18", "G40"):

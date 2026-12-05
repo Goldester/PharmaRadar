@@ -73,3 +73,13 @@ Workflow собирает и запускает standalone smoke на Linux, Win
 
 Сброс демо выполняется удалением только каталога `PharmaRadar-Demo`. Каталог с данными, но без штатного маркера, не перезаписывается автоматически.
 
+### Held-out live-source acceptance
+
+On PR `codex/b-release-candidate`, the Linux job runs the installed-demo/offline
+acceptance first, then checks the held-out pair `C34` and `osimertinib` once
+each against live providers in a fresh temporary profile. The output preserves
+resolution candidates, country/source coverage, official-statistics match
+scope and dates, cohort criteria and denominator provenance, registration,
+access-program status, and separate price-reference/net-price status. A manual
+`workflow_dispatch` with `live_sources=true` continues to run the broader
+N18/G40 and macitentan/canakinumab/ralinepag suite.
