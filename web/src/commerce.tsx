@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -56,7 +56,6 @@ function Prices({data}:{data:Obj}) {
 function CommercialContract({ value }: { value: Obj }) {
   if (value.schema !== "pharmaradar.commercial.interface.v1") return null
   const funnel = object(value.funnel)
-  const scenarios = object(value.scenarios)
   const conclusion = object(value.commercial_conclusion)
   const gates = object(value.review_gates)
   const reconsider = array(value.reconsider_if).map((x) => str(x)).join(" · ")
@@ -85,14 +84,14 @@ function CommercialContract({ value }: { value: Obj }) {
           published_cohort_funnels: funnel.published_cohort_funnels,
         }} />
       </Fold>
-      <h4 className="mt-3">Финансовые сценарии</h4>
-      {Object.entries(scenarios).map(([name, raw]) => {
+      <h4 className="mt-3">Статус подготовки финансовых сценариев</h4>
+      {Object.entries(object(value.scenarios)).map(([name, raw]) => {
         const scenario = object(raw)
         return (
           <div className="line" key={name}>
             <strong>{name === "pessimistic" ? "Пессимистичный" : name === "base" ? "Базовый" : "Оптимистичный"}</strong>
             <span className="badge warn ml-2">{str(scenario.status, "Не подготовлен")}</span>
-            <p className="caption">Финансовый прогноз появится после отдельного заполнения и двух подтверждений предпосылок.</p>
+            <p className="caption">Финансовый прогноз появится после отдельного заполнения и двух подтверждений предпосылок. Сценарная выручка досье выше не является NPV.</p>
           </div>
         )
       })}
@@ -261,6 +260,69 @@ function Draft({
 function formatted(v: unknown) {
   return typeof v === "number" ? number(v) : str(v)
 }
+function money(v: unknown, currency: string) {
+  if (typeof v !== "number" || !Number.isFinite(v)) return "н/д"
+  try {
+    return new Intl.NumberFormat("ru-RU", { style: "currency", currency, maximumFractionDigits: 0 }).format(v)
+  } catch {
+    return number(v) + " " + currency
+  }
+}
+function missingWhy(path: string) {
+  const key = path.toLowerCase()
+  if (key.includes("discount_rate")) return "Без ставки дисконтирования нельзя привести денежные потоки к единой дате."
+  if (key.includes("conditional_probability")) return "Вероятность события определяет ожидаемые потоки и риск-распределение NPV."
+  if (key.includes("eligible") || key.includes("access") || key.includes("share") || key.includes("duration") || key.includes("units_per_month"))
+    return "Параметр меняет размер когорты, начала терапии, объём и сроки выручки."
+  if (key.includes("net_price") || key.includes("revenue")) return "Параметр меняет денежные поступления и сравнительную привлекательность маршрутов."
+  if (key.includes("capex") || key.includes("transfer") || key.includes("production") || key.includes("manufacturing") || key.includes("rights") || key.includes("license") || key.includes("milestone") || key.includes("cost") || key.includes("royalty"))
+    return "Параметр меняет инвестиции, затраты владельца, маржу и потребность в финансировании."
+  return "Параметр нужен для полноты расчёта; без него соответствующая часть модели остаётся неизвестной."
+}
+function missingSource(path: string, item: Obj) {
+  if (typeof item.source === "string" && item.source) return item.source
+  if (typeof item.locator === "string" && item.locator) return item.locator
+  const key = path.toLowerCase()
+  if (key.includes("discount_rate")) return "Финансовая служба: утверждённая ставка/WACC для валюты, риска и денежной базы."
+  if (key.includes("conditional_probability")) return "История переходов клинических и регуляторных программ; проверенная портфельная статистика."
+  if (key.includes("capex") || key.includes("transfer") || key.includes("production") || key.includes("manufacturing"))
+    return "Технический трансфер, бюджет площадки, CAPEX, BOM и коммерческое предложение CMO."
+  if (key.includes("rights") || key.includes("license") || key.includes("milestone"))
+    return "Term sheet, проект договора, юридическая проверка прав и календарь выплат."
+  if (key.includes("eligible") || key.includes("access") || key.includes("share"))
+    return "Национальные данные когорты, payer/access, эпидемиология и данные о назначениях."
+  if (key.includes("price")) return "Подтверждённая цена нетто из договора/тендера; предельная цена не заменяет net price."
+  return "Укажи первичный источник, дату наблюдения, метод и локатор."
+}
+function missingParameters(r: Obj) {
+  const rows: { path: string; reason: string; source: string; impact: string }[] = []
+  const seen = new Set<string>()
+  const add = (path: string, item: Obj) => {
+    if (seen.has(path)) return
+    seen.add(path)
+    rows.push({
+      path,
+      reason: str(item.missing_reason, missingWhy(path)),
+      source: missingSource(path, item),
+      impact: missingWhy(path) + " Это может изменить NPV, окупаемость или допустимость маршрута.",
+    })
+  }
+  const visit = (value: unknown, path: string) => {
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => visit(item, path + "[" + index + "]"))
+      return
+    }
+    if (!value || typeof value !== "object") return
+    const item = object(value)
+    if (item.status === "missing" && item.value === null) add(path, item)
+    Object.entries(item).forEach(([key, child]) => visit(child, path + "." + key))
+  }
+  visit(r.patient_forecast && object(r.patient_forecast).input_evidence, "patient_forecast.input_evidence")
+  visit(object(r.cashflow_model).discount_rate, "cashflow_model.discount_rate")
+  visit(object(r.cashflow_model).events, "cashflow_model.events")
+  visit(object(r.cashflow_model).cash_flows, "cashflow_model.cash_flows")
+  return rows
+}
 function FinanceCase({ r }: { r: Obj }) {
   const currency = str(object(r.integration).currency, "RUB")
   const views = object(object(r.cashflow).perspectives)
@@ -325,9 +387,9 @@ function FinanceCase({ r }: { r: Obj }) {
         </>
       ) : (
         <>
-          <h2 className="mt-4">Пациенты и выручка</h2>
+          <h2 className="mt-4">Пациенты и сценарная выручка · не NPV</h2>
           <p className="caption my-2">
-            Прогноз при заданных предпосылках. Денежные показатели в {currency}. Дробная численность означает ожидаемое количество.
+            Выручка по годам из модели спроса при заданных предпосылках. Денежные показатели в {currency}; это не NPV и не решение по маршруту. Дробная численность означает ожидаемое количество.
           </p>
           <div className="scrollTable">
             <table>
@@ -364,6 +426,20 @@ function FinanceCase({ r }: { r: Obj }) {
           </div>
         )
       })}
+      {missingParameters(r).length > 0 && (
+        <section className="line mt-4">
+          <h3>Неизвестные параметры · почему важны и где получить</h3>
+          <p className="caption">Неизвестное не заменяется нулём. Пока обязательные значения отсутствуют, NPV соответствующего владельца остаётся недоступным.</p>
+          <div className="scrollTable">
+            <table>
+              <thead><tr><th>Параметр</th><th>Почему влияет</th><th>Откуда получить</th><th>Какое решение может изменить</th></tr></thead>
+              <tbody>{missingParameters(r).map((item) => (
+                <tr key={item.path}><td>{item.path}</td><td>{item.reason}</td><td>{item.source}</td><td>{item.impact}</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </section>
+      )}
       <Evidence label="Полный результат, финансовая модель и ограничения" value={r} />
     </>
   )
@@ -386,28 +462,70 @@ function FinanceReport({ r }: { r: Obj }) {
     )
   }
   if (schema === "pharmaradar.commercial.route_comparison.v1") {
+    const currency = str(object(r.basis).currency, "RUB")
+    const routeNames: Record<string, string> = {
+      development: "Разработка",
+      licensing: "Лицензирование",
+      localization: "Локализация",
+      rights_acquisition: "Покупка прав",
+    }
+    const scenarioNames = ["pessimistic", "base", "optimistic"]
+    const scenarioLabels: Record<string, string> = {
+      pessimistic: "Пессимистичный",
+      base: "Базовый",
+      optimistic: "Оптимистичный",
+    }
+    const routes = object(r.routes)
+    const refusal = object(r.refusal)
+    const refusalValue = refusal.status === "scenario_assumption" ? refusal.expected_npv : null
+    const routeChecks = Object.fromEntries(Object.entries(routes).map(([route, raw]) => {
+      const item = object(raw)
+      return [route, Object.fromEntries(Object.entries(object(item.scenarios)).map(([scenario, value]) => [
+        scenario, object(value).feasibility,
+      ]))]
+    }))
     return (
       <section>
-        <h2>Сравнение коммерческих маршрутов</h2>
-        <p className="notice">Сравнение не выбирает инвестиционный маршрут автоматически. Отказ от проекта учитывается только при явном baseline.</p>
+        <h2>NPV финансовых маршрутов · {currency}</h2>
+        <p className="caption">Единая валюта и горизонт сравнения. NPV Изварино и контрактного производителя показаны раздельно; неизвестные значения — «н/д», не ноль.</p>
         <div className="scrollTable"><table>
-          <thead><tr><th>Маршрут</th><th>Статус</th><th>Базовый сценарий</th><th>Пессимистичный</th><th>Оптимистичный</th></tr></thead>
-          <tbody>{Object.entries(object(r.routes)).map(([route, raw]) => {
-            const item = object(raw), scenarios = object(item.scenarios)
-            return <tr key={route}><td>{route}</td><td>{str(item.status)}</td>
-              {["base", "pessimistic", "optimistic"].map((name) => {
-                const scenario = object(scenarios[name])
-                const metrics = object(object(scenario.perspectives).izvarino)
-                return <td key={name}>{str(metrics.expected_npv)}</td>
-              })}
+          <thead><tr>
+            <th>Маршрут</th><th>Реализуемость</th>
+            {scenarioNames.flatMap((name) => [
+              <th key={name + "-iz"}>{scenarioLabels[name]} · NPV Изварино</th>,
+              <th key={name + "-partner"}>{scenarioLabels[name]} · NPV производителя</th>,
+            ])}
+          </tr></thead>
+          <tbody>
+            {["development", "licensing", "localization", "rights_acquisition"].map((route) => {
+              const item = object(routes[route])
+              const scenarios = object(item.scenarios)
+              return <tr key={route}>
+                <td>{routeNames[route]}</td><td>{str(item.status)}</td>
+                {scenarioNames.flatMap((name) => {
+                  const perspectives = object(object(scenarios[name]).perspectives)
+                  return [
+                    <td className="num" key={route + name + "iz"}>{money(object(perspectives.izvarino).expected_npv, currency)}</td>,
+                    <td className="num" key={route + name + "partner"}>{money(object(perspectives.manufacturing_partner).expected_npv, currency)}</td>,
+                  ]
+                })}
+              </tr>
+            })}
+            <tr>
+              <td>Отказ от проекта · no-project baseline</td><td>{str(refusal.status)}</td>
+              {scenarioNames.flatMap((name) => [
+                <td className="num" key={"refusal-" + name}>{money(refusalValue, currency)}</td>,
+                <td key={"refusal-partner-" + name}>н/д</td>,
+              ])}
             </tr>
-          })}</tbody>
+          </tbody>
         </table></div>
-        <Evidence label="Сопоставимость и ранжирование по владельцам" value={r.rankings} />
-        <Evidence label="Отказ / no-project" value={r.refusal} />
+        <p className="caption mt-2">Отказ показывается как отдельная база, только если явно подтверждено отсутствие дополнительных обязательств. Нулевая база не предполагается автоматически.</p>
+        <Evidence label="Проверка прав и реализуемости по каждому маршруту и сценарию" value={routeChecks} />
+        <Evidence label="Сопоставимость и ранжирование отдельно по владельцам" value={r.rankings} />
         <Evidence label="Следующее действие и условие пересмотра" value={r.decision} />
         {Object.entries(object(r.calculations)).map(([route, raw]) => (
-          <Fold key={route} label={"Подробный расчёт · " + route}><FinanceReport r={object(raw)} /></Fold>
+          <Fold key={route} label={"Подробный расчёт · " + (routeNames[route] || route)}><FinanceReport r={object(raw)} /></Fold>
         ))}
         <Evidence label="Ограничения" value={r.limitations} />
       </section>
@@ -415,32 +533,35 @@ function FinanceReport({ r }: { r: Obj }) {
   }
   return <FinanceCase r={r} />
 }
-function readPayload(text: string): { payload: Obj; operation: string; label: string } {
+function readPayload(text: string): { payload: string; operation: string; label: string } {
   let parsed: unknown
   try {
     parsed = JSON.parse(text)
   } catch {
-    throw new Error("Проверь синтаксис JSON. Сервер ещё не получил данные.")
+    // Preserve malformed input too: the server owns final JSON/schema validation
+    // and can return a line/column diagnostic against the exact uploaded bytes.
+    return { payload: text, operation: "", label: "JSON-документ" }
   }
   const payload = object(parsed)
   const schema = str(payload.schema, "")
   if (schema === "pharmaradar.commercial.scenarios.v1")
-    return { payload, operation: "scenarios", label: "Три финансовых сценария" }
+    return { payload: text, operation: "scenarios", label: "Три финансовых сценария" }
   if (schema === "pharmaradar.commercial.route_comparison.v1")
-    return { payload, operation: "route-comparison", label: "Сравнение маршрутов" }
-  if (!payload.candidate) throw new Error("В документе нет candidate или поддерживаемой схемы сценариев. Загрузи полный пакет.")
+    return { payload: text, operation: "route-comparison", label: "Сравнение маршрутов" }
   const candidate = object(payload.candidate)
-  return { payload, operation: "", label: str(candidate.label) + " · " + str(candidate.indication) }
+  return { payload: text, operation: "", label: candidate.label ? str(candidate.label) + " · " + str(candidate.indication) : "JSON-документ" }
 }
 
 export function Commerce({ text, setText }: { text: string; setText: (s: string) => void }) {
   const tab = Number(params().tab) || 0
   const draft = useJob("draft"),
     review = useJob("review"),
-    finance = useJob("finance")
+    finance = useJob("finance"),
+    demo = useJob("finance-demo")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [hashes, setHashes] = useState<Obj>()
+  const demoProfile = params().profile === "demo"
   const edit = (s: string) => {
     setText(s)
     setHashes(undefined)
@@ -488,11 +609,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         setHashes(await response.json())
         return
       }
-      finance.submit("Расчёт · " + request.label, {
+        finance.submit("Расчёт · " + request.label, {
         kind: "finance",
         query: "",
         operation: request.operation,
         payload: request.payload,
+        demo_profile: params().profile === "demo",
       })
     })
   function download() {
@@ -598,6 +720,23 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
       )}
       {tab === 1 && (
         <>
+          <div className="between mt-4">
+            <h2>Финансовая модель и маршруты</h2>
+            <button className="btn" type="button" onClick={() => update({ profile: demoProfile ? "" : "demo" })}>
+              {demoProfile ? "Выйти из демопрофиля" : "Открыть демопрофиль"}
+            </button>
+          </div>
+          {demoProfile && (
+            <div className="notice my-3">
+              <strong>Демопрофиль · условные данные</strong>
+              <p className="caption">Все суммы, когорты, источники и отметки проверки искусственные. Демо-подтверждения нельзя использовать в рабочем профиле.</p>
+              <button className="btn primary mt-2" type="button" disabled={demo.busy || busy} onClick={() => demo.submit("Загрузка финансового примера", {
+                kind: "finance", query: "", operation: "demo-package", demo_profile: true,
+              })}>Загрузить пример</button>
+            </div>
+          )}
+          <Progress state={demo}>{(r) => <DemoPackageLoader r={r} onLoad={edit} />}</Progress>
+          <RouteGuide />
           <h2>Две независимые проверки</h2>
           <ol className="list-decimal pl-5 mt-3 space-y-2">
             <li>
