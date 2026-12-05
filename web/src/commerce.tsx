@@ -203,7 +203,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
           })}</tbody>
         </table>
       </div>
-      {missing.field && (
+      {Boolean(missing.field) && (
         <div className="notice mt-3">
           <strong>Первый недостающий элемент: {str(missing.field)} · {str(missing.stage)}</strong>
           <p className="caption my-1">Требуемое доказательство: {str(missing.required_evidence)}</p>
