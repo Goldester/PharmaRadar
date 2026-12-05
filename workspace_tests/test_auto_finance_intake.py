@@ -319,6 +319,29 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual([intake["scenarios"][name]["forecast_prefill"]["inputs"]["net_price_per_unit"]["value"]
                           for name in ("pessimistic", "base", "optimistic")], [500, 700, 900])
 
+    def test_prefill_is_accepted_by_existing_multiyear_forecast(self):
+        from radar.commercial.patient_forecast import calculate_forecast
+        packet = _packet()
+        packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
+        packet["patient_forecast"] = {"inputs": {}}
+        result = attach_auto_finance_intake(packet, _draft(), INDICATION, NCT, as_of="2026-12-05")
+        inputs = result["patient_forecast"]["inputs"]
+        # Test-only supplemental assumptions; not an automatic industry policy.
+        values = dict(base_year=2027, horizon_years=2, new_eligible_annual=0,
+                      duration_months=12, monthly_discontinuation_fraction=0,
+                      variable_cost_per_unit=100, royalty_fraction=0.1, fixed_annual_cost=5000)
+        for key, value in values.items():
+            inputs[key] = dict(value=value, status="scenario", assumption="Synthetic test-only assumption")
+        forecast = calculate_forecast(result["candidate"]["review_decisions"]["kind"], inputs)
+        self.assertEqual(forecast["status"], "complete")
+        self.assertEqual([r["calendar_year"] for r in forecast["annual_schedule"]], [2027, 2028, 2029])
+        first = forecast["annual_schedule"][0]
+        self.assertAlmostEqual(first["treatment_starts"], 100)
+        self.assertAlmostEqual(first["treatment_units"], 650)
+        self.assertAlmostEqual(first["gross_net_price_revenue"], 455000)
+        self.assertAlmostEqual(first["operating_contribution"], 339500)
+        self.assertEqual(forecast["input_evidence"]["net_price_per_unit"]["status"], "scenario")
+
     def test_missing_or_incompatible_population_does_not_prefill_pack_or_cohort(self):
         for draft in (_draft(cohort=False, scenarios=False, price=False), _draft(scope_territory="DE")):
             packet = _packet()
