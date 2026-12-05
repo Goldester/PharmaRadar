@@ -4,6 +4,7 @@ No extraction of numbers from snippets and no changes to approved inputs.
 A reference regimen may supply a scoped coefficient, never population fit.
 """
 from decimal import Decimal
+from urllib.parse import urlsplit
 from .market_reference import REGIMENS, concept, key, normalize_pack, dec
 
 PACK_KEY = "packs_per_treated_patient_year"
@@ -30,9 +31,14 @@ def assess(scope, anchors, references, source_market, course, context, bases, sn
         candidate = {"inn": a.get("inn"), "role": a.get("role"), "presentation": a.get("presentation"),
                      "registry_id": a.get("registry_id"), "price_source_date": a.get("source_date"),
                      "normalized_pack": pack}
+        regimen_url = next((r[6] for r in valid), None)
+        regimen_host = urlsplit(regimen_url).hostname if regimen_url else None
+        regimen_territory = ("EU" if regimen_host and regimen_host.endswith("ema.europa.eu")
+                             else "RU" if regimen_host and regimen_host.endswith("garant.ru")
+                             else "unknown")
         checks = {"indication": "indexed_exact_concept" if matching else "no_matching_indexed_regimen",
                   "cohort": "reference_population_only_not_NCT",
-                  "territory": "RU_registry_and_RU_guideline_index",
+                  "territory": "RU_registry_and_" + regimen_territory + "_regimen_reference",
                   "period": "dated_registry_receipt_and_52_week_reference" if a.get("source_date") and source.get("retrieved_at") else "missing_date",
                   "unit": "dosage_units_per_pack" if pack else "unresolved_pack",
                   "form_strength_regimen": "matched" if valid else "not_matched",
@@ -53,13 +59,21 @@ def assess(scope, anchors, references, source_market, course, context, bases, sn
                         and r.get("exposure_weeks") == 52 and r.get("dosage_units") == doses
                         and (r.get("source") or {}).get("url") == url
                         and (r.get("source") or {}).get("edition") == edition), None)
-            provenance = {"regimen": {"url": url, "edition": edition},
+            regimen_host = urlsplit(url).hostname or ""
+            regimen_territory = ("EU" if regimen_host.endswith("ema.europa.eu")
+                                 else "RU" if regimen_host.endswith("garant.ru")
+                                 else "unknown")
+            provenance = {"regimen": {"url": url, "edition": edition,
+                                      "territory": regimen_territory},
                           "presentation": source, "presentation_effective_date": a["source_date"],
                           "price_registry_id": a["registry_id"], "registration": a["registration"]}
             value = float(Decimal(doses) / Decimal(pack["units_per_pack"]))
             population = ("Adult reference regimen" if regimen.startswith("adult_")
                           else "Fixed-dose reference only; individualized titration not established")
+            if regimen_territory == "EU":
+                population += "; EU product-information reference, not a Russian guideline"
             reference_scope = {"inn": a["inn"], "indication": scope["indication"], "territory": "RU",
+                               "regimen_source_territory": regimen_territory,
                                "population": population, "anchor_nct": None,
                                "related_dossier_anchor_nct": scope["anchor_nct"],
                                "period": {"exposure_weeks": 52, "guideline_edition": edition,
