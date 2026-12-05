@@ -27,6 +27,53 @@ import { Pager, path, useDelayed } from "./shared"
 import type { Page } from "./types"
 
 const countries: Record<string, string> = { RU: "Россия", US: "США", JP: "Япония", CN: "Китай" }
+const sourceStatusLabels: Record<string, string> = {
+  found: "Найдены сведения",
+  found_metadata_only: "Найдены только метаданные",
+  not_found_in_checked_search: "В проверенном поиске совпадений нет",
+  needs_manual_review: "Требуется проверка",
+  source_unavailable: "Источник недоступен",
+  partial: "Частичный охват",
+}
+const sourceStatusLabel = (value: unknown) => {
+  const key = str(value, "unknown")
+  return sourceStatusLabels[key] || term(key)
+}
+function SourceStatusSummary({ page }: { page: Obj }) {
+  const counts = object(page.source_status_counts)
+  const statuses = Object.entries(counts).filter(([, count]) => Number(count) > 0)
+  const receipts = array(object(page.discovery).sources)
+    .map(object)
+    .filter((receipt) => str(receipt.status, "") !== "not_requested")
+  if (!statuses.length && !receipts.length) return null
+  return (
+    <div className="my-3">
+      <h3>Статусы источников</h3>
+      {!!statuses.length && <div className="actions">
+        {statuses.map(([status, count]) => (
+          <span className="badge" key={status}>{sourceStatusLabel(status)} · {str(count, "0")}</span>
+        ))}
+      </div>}
+      {!!receipts.length && <details className="line">
+        <summary>Проверки источников · {receipts.length}</summary>
+        {receipts.map((receipt, i) => {
+          const details = [
+            typeof receipt.checked === "number" ? `Проверено: ${receipt.checked}` : null,
+            typeof receipt.matched === "number" ? `Совпадений: ${receipt.matched}` : null,
+            str(receipt.reason, "") || null,
+          ].filter(Boolean).join(" · ")
+          return <div className="line" key={`${str(receipt.source, "source")}-${i}`}>
+            <div className="actions">
+              <strong>{str(receipt.source)}</strong>
+              <span className="badge">{sourceStatusLabel(receipt.status)}</span>
+            </div>
+            {!!details && <p className="caption">{details}</p>}
+          </div>
+        })}
+      </details>}
+    </div>
+  )
+}
 function Group({ title, rows }: { title: string; rows: Obj[] }) {
   const [limit,setLimit]=useState(12)
   if (!rows.length) return null
@@ -114,6 +161,7 @@ function TherapyReport({ r, select }: { r: Obj; select: (id: string) => void }) 
               <p className="caption mt-2">{number(array(page.documents).length)} документов · {str(r.updated,"").slice(0,10)} {r.mode==="personal_cache" && "· сохранённая карта"}</p>
               {typeof page.scope==="string" && <p className="caption">{page.scope}</p>}
               {typeof page.gap_reason==="string" && <p className="caption">{page.gap_reason}</p>}
+              <SourceStatusSummary page={page} />
               {typeof page.guideline_gap_reason==="string" && page.guideline_gap_reason !== page.gap_reason && <p className="caption">{page.guideline_gap_reason}</p>}
               {array(object(page.discovery).sources).map(object).some(x=>x.grls===false) &&
                 <p className="notice warn">Для распознавания российских МНН в тексте загрузи выгрузку ГРЛС в разделе «Источники».</p>}
