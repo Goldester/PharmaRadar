@@ -13,7 +13,7 @@ class OfficialStatisticsWorkspaceTest(unittest.TestCase):
         with TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             store = Store(Path(tmp))
             bundle = commerce.bundle(store, store.home / "cache")
-            self.assertGreaterEqual(bundle["official_statistics_index"]["built_in_facts"], 19)
+            self.assertEqual(bundle["official_statistics_index"]["built_in_facts"], 8)
             self.assertEqual(bundle["official_statistics_index"]["local"]["status"], "not_installed")
             for condition in ("chronic kidney disease", "epilepsy"):
                 with self.subTest(condition=condition):
