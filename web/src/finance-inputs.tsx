@@ -137,8 +137,12 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
   const ev=(path:Path,label:string,max?:number,min=0,step="any")=><EvidenceField label={label} value={at(path)} change={v=>change(path,v)} max={max} min={min} step={step}/>
   const kind=string(at([...d,"kind"])), model=record(at(m)), inputs=record(at(p)), reviews=record(at([...d,"reviews"])), assumptions=record(at([...d,"assumptions"]))
   const events=list(model.events).map(record), flows=list(model.cash_flows).map(record)
-  // RC3 build_dossier currently requires every supplied input to be an evidence-object, not a profile array.
+  // The forecast engine accepts one evidence object per year for both annual profiles.
   const profiles=["access_fraction_by_year","share_fraction_by_year"]
+  const profileLabels:Record<string,string>={
+    access_fraction_by_year:"Доступ, доля 0–1",
+    share_fraction_by_year:"Доля назначений, 0–1",
+  }
   const candidates=list(get(draft,["candidate","discovery","evidence_candidates"])).map(record)
   const special:Option[]=kind==="acute"?[["eligible_episodes_annual","Подходящие эпизоды в год"]]:kind==="prevention"?[["eligible_due_annual","Подходящие курсы в год"]]:population
   const fields:Option[]=[["base_year","Первый полный год лечения"],["horizon_years","Горизонт прогноза, лет"],...special,...common,...(["chronic","staged"].includes(kind)?longitudinal:[])]
@@ -149,11 +153,21 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
       // Validate edited evidence records only. The authoritative finance engine
       // checks the complete contract including all source reviews and both gates.
       for(const [key,value] of Object.entries(inputs)){
-        if(profiles.includes(key))throw Error(key+": профиль пока не поддерживается входным контрактом RC3; удали его или используй исходный JSON после согласования бэкенда.")
-        validateEvidence(value,key)
-        const e=record(value);if(e.status!=="missing"){
-          const n=e.value as number
-          if(n<0||key.includes("fraction")&&n>1||key==="base_year"&&(!Number.isInteger(n)||n<1900||n>2200)||key==="horizon_years"&&(!Number.isInteger(n)||n<1||n>30)||key==="duration_months"&&(!Number.isInteger(n)||n<1)||key==="units_per_month"&&n<=0)throw Error(key+": значение вне допустимого диапазона.")
+        const annual=profiles.includes(key)
+        const entries=annual?list(value):[value]
+        if(annual&&(!Array.isArray(value)||entries.length<2||entries.length>31))throw Error(key+": требуется от 2 до 31 годовых значений.")
+        if(annual){
+          const horizon=record(inputs.horizon_years)
+          const years=horizon.status==="missing"||horizon.value==null?null:Number(horizon.value)
+          if(years!==null&&entries.length!==years+1)throw Error(key+": число значений должно быть равно горизонту прогноза + 1.")
+          if(key.replace("_by_year","") in inputs)throw Error(key+": используй либо скалярное значение, либо профиль по годам, не оба варианта.")
+        }
+        for(const [index,entry] of entries.entries()){
+          validateEvidence(entry,annual?key+"["+index+"]":key)
+          const e=record(entry);if(e.status!=="missing"){
+            const n=e.value as number
+            if(n<0||key.includes("fraction")&&n>1||key==="base_year"&&(!Number.isInteger(n)||n<1900||n>2200)||key==="horizon_years"&&(!Number.isInteger(n)||n<1||n>30)||key==="duration_months"&&(!Number.isInteger(n)||n<1)||key==="units_per_month"&&n<=0)throw Error(key+": значение вне допустимого диапазона.")
+          }
         }
         if(key in reviews||key in assumptions)throw Error(key+": значение дублирует решение по источнику или сценарий.")
       }
@@ -177,6 +191,7 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
         {choice([...d,"kind"],"Тип спроса",kinds)}
         {!kind&&<p className="caption">Выбери тип спроса для соответствующих единиц популяции.</p>}
         {fields.map(([key,label])=>{
+          if((key==="access_fraction"&&"access_fraction_by_year" in inputs)||(key==="share_fraction"&&"share_fraction_by_year" in inputs))return null
           const path=[...p,key]
           const fraction=key.includes("fraction")
           const max=fraction?1:key==="base_year"?2200:key==="horizon_years"?30:undefined
@@ -186,9 +201,24 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
           if(key in assumptions)return <div key={key}><EvidenceField label={label+" · допущение"} value={assumptions[key]} scenarioOnly max={max} min={min} step={step} change={v=>change([...d,"assumptions",key],v)}/><button type="button" className="btn" onClick={()=>change([...d,"assumptions",key],undefined)}>Удалить допущение {label}</button></div>
           return <div key={key}>{ev(path,label,max,min,step)}{!(key in inputs)&&literatureParameter[key]&&candidates.some(x=>x.parameter===literatureParameter[key]&&x.status==="candidate"&&x.usable_in_model===false)&&<button type="button" className="btn" onClick={()=>change([...d,"reviews",key],{})}>Проверить публикацию · {label}</button>}{key in inputs&&<button type="button" className="btn" onClick={()=>change(path,undefined)}>Убрать вход {label}</button>}</div>
         })}
+        {profiles.map(key=>{
+          const scalar=key.replace("_by_year","")
+          const rows=list(inputs[key]).map(record)
+          if(key in inputs)return <div className="line my-3" key={key}>
+            <strong>{profileLabels[key]} · профиль по годам</strong>
+            <p className="caption">Индекс 0 — базовый год; каждый следующий индекс — следующий год прогноза. Значения должны покрывать весь горизонт.</p>
+            {rows.map((entry,index)=><EvidenceField key={index} label={profileLabels[key]+" · год "+index} value={entry} max={1} change={v=>change([...p,key,index],v)}/>)}
+            <div className="actions">
+              <button type="button" className="btn" disabled={rows.length>=31} onClick={()=>change([...p,key],[...rows,{...pending}])}>Добавить год</button>
+              <button type="button" className="btn" disabled={rows.length<=2} onClick={()=>change([...p,key],rows.slice(0,-1))}>Удалить последний год</button>
+              <button type="button" className="btn" onClick={()=>change([...p,key],undefined)}>Убрать профиль</button>
+            </div>
+          </div>
+          if(!(scalar in inputs))return <button type="button" className="btn my-2" key={key} onClick={()=>change([...p,key],[{...pending},{...pending}])}>Добавить профиль по годам · {profileLabels[key]}</button>
+          return null
+        })}
         {Object.keys(inputs).filter(k=>!fields.some(([x])=>x===k)&&!profiles.includes(k)).map(k=><p key={k} className="notice warn">В пакете есть вход другого типа: {k}. <button type="button" className="btn" onClick={()=>change([...p,k],undefined)}>Удалить</button></p>)}
-        <p className="caption">Профили доступа и доли по годам пока не принимаются входным контрактом RC3. Используй скалярные доли.</p>
-        {profiles.filter(key=>key in inputs).map(key=><p className="notice warn" key={key}>В пакете есть неподдерживаемый профиль {key}. <button type="button" className="btn" onClick={()=>change([...p,key],undefined)}>Удалить профиль {key}</button></p>)}
+        <p className="caption">Годовые профили заменяют скалярные доли и должны содержать одно доказательство на каждый год (индексы 0–горизонт).</p>
       </details>
       <details><summary>Единицы, валюта и горизонт денежных потоков</summary>
         {txt([...i,"currency"],"Валюта прогноза (ISO, например RUB)")}

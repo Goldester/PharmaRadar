@@ -269,6 +269,60 @@ test("financial submission cannot bypass review", async ({ page }) => {
 })
 
 
+test("finance assumption editor preserves annual evidence profiles and invalidates the old approval", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  const packet = {
+    schema_version: 1,
+    candidate: {
+      label: "Synthetic only",
+      indication: "Synthetic condition",
+      nct: "NCT00000001",
+      review_decisions: { kind: "chronic", nct: "NCT00000001", reviews: {}, assumptions: {} },
+      review: { status: "approved", reviewer: "Synthetic", reviewed_at: "2026-01-01", rationale: "Synthetic", approved_input_sha256: "stale" },
+    },
+    patient_forecast: { inputs: {
+      base_year: { status: "verified", value: 2027, source: "Synthetic", method: "Synthetic" },
+      horizon_years: { status: "verified", value: 2, source: "Synthetic", method: "Synthetic" },
+      access_fraction_by_year: [
+        { status: "scenario", value: 0.2, assumption: "Synthetic year 0" },
+        { status: "scenario", value: 0.3, assumption: "Synthetic year 1" },
+        { status: "scenario", value: 0.4, assumption: "Synthetic year 2" },
+      ],
+      share_fraction_by_year: [
+        { status: "scenario", value: 0.5, assumption: "Synthetic share year 0" },
+        { status: "scenario", value: 0.5, assumption: "Synthetic share year 1" },
+        { status: "scenario", value: 0.5, assumption: "Synthetic share year 2" },
+      ],
+    } },
+    integration: { currency: "RUB", treatment_unit: "pack", price_basis: "per_treatment_unit", launch_event_id: "launch" },
+    cashflow_model: {
+      currency: "RUB", base_year: 2027, horizon_years: 2, money_basis: "nominal", discount_rate_basis: "nominal",
+      tax_treatment: { izvarino: "pre_tax", manufacturing_partner: "pre_tax" },
+      routes: { izvarino: "license_in", manufacturing_partner: null },
+      discount_rate: {
+        izvarino: { status: "missing", value: null, missing_reason: "Synthetic missing" },
+        manufacturing_partner: { status: "missing", value: null, missing_reason: "Synthetic missing" },
+      },
+      events: [{ id: "launch", parent_event_id: null, year: 0, conditional_probability: { status: "missing", value: null, missing_reason: "Synthetic missing" } }],
+      cash_flows: [],
+    },
+    cashflow_coverage: {
+      izvarino: { status: "incomplete", reviewer: "", reviewed_at: "", rationale: "Synthetic" },
+      manufacturing_partner: { status: "not_modelled", reviewer: "", reviewed_at: "", rationale: "Synthetic" },
+    },
+  }
+  const editor = page.getByRole("textbox", { name: "Пакет проверки" })
+  await editor.fill(JSON.stringify(packet, null, 2))
+  await expect(page.getByRole("region", { name: "Финансовые предпосылки" })).toBeVisible()
+  await page.getByLabel("Доступ, доля 0–1 · год 1 · значение").fill("0.45")
+  await page.getByRole("button", { name: "Применить финансовые предпосылки" }).click()
+  const applied = JSON.parse(await editor.inputValue())
+  expect(applied.patient_forecast.inputs.access_fraction_by_year.map((x: any) => x.value)).toEqual([0.2, 0.45, 0.4])
+  expect(applied.patient_forecast.inputs.share_fraction_by_year).toHaveLength(3)
+  expect(applied.candidate.review).toEqual({ status: "pending" })
+  await expect(editor).toBeEnabled()
+})
+
 test("financial JSON upload preserves the exact original text for server validation", async ({ page }) => {
   await page.goto("/#commercial?tab=1")
   let submitted: Record<string, unknown> | undefined
