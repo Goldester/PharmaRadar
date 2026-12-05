@@ -164,8 +164,8 @@ class CohortAssemblyTests(unittest.TestCase):
             book.close()
             book=load_workbook(BytesIO(render(dossier)))
             funnel_rows=list(book["Воронка"].iter_rows(values_only=True))
-            self.assertTrue(any("revenue_contract.benchmarks.protocol_unverified_cohort" in str(r[0])
-                                and r[1]==100 and r[3]=="benchmark" for r in funnel_rows))
+            self.assertTrue(any("Оценка выручки.Справочные ориентиры.Непроверенный кандидат когорты" in str(r[0])
+                                and r[1]==100 and r[3]=="Ориентир · не подтверждённый факт" for r in funnel_rows))
             book.close()
     def test_replayed_numeric_candidates_prepare_only_reviewed_steps(self):
         row,records=fixture()
