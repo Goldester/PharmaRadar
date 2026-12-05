@@ -13,7 +13,7 @@ Use the isolated demo profile marker from the data/demo-profile importer (PR #5)
 5. Press **Загрузить пример**. The server returns a complete JSON route-comparison package with 12 independently digested cases (three scenarios × four routes).
 6. Press **Проверить и рассчитать**. The ordinary `build_route_comparison`, `build_scenarios`, `build_dossier` and `cashflow_engine.calculate` pipeline performs the calculations.
 
-All values, reviewers, source locators, cohort definitions, route feasibility statements and approval records are synthetic. Demo approval records are marked `demo_profile: true`, labelled **DEMO ONLY**, and rejected by the normal calculation path. They must never be copied into a working dossier.
+All values, reviewers, source locators, cohort definitions, route feasibility statements and approval records are synthetic. The identity shown is **Retatrutide / obesity**, paired with placeholder `NCT99999999` in a synthetic-only ClinicalTrials API cache; no real trial record or protocol text is represented. The placeholder is not evidence that a corresponding registered trial exists. Demo approval records are marked `demo_profile: true`, labelled **DEMO ONLY**, and rejected by the normal calculation path. They must never be copied into a working dossier.
 
 ## Expected base-case checks
 
@@ -48,6 +48,6 @@ python -m unittest discover -s workspace_tests
 
 The clean export is the distribution candidate: `tools/export_workspace.py` copies `radar/commercial/demo_finance.py`, the tests, docs and freshly built `web/dist` into `pharmaradar/static`. Package and smoke-test only from that clean export; never build a desktop bundle from the private research checkout.
 
-Open `#commercial?tab=1&profile=demo`, load the sample and verify the four-route matrix, all 12 cases, separate owner NPVs, both visible demo review gates, the two base control values above, and the XLSX download. Then switch back to the working profile and verify the same demo package is rejected.
+Launch the app with `PHARMARADAR_HOME=./.pharmaradar-demo`, open **Коммерческий анализ → Проверка и расчёт**, load the sample and verify the Retatrutide / obesity placeholder identity, four-route matrix, all 12 cases, separate owner NPVs, both visible demo review gates, the two base control values above, and the XLSX download. Then launch the ordinary working profile and verify the same demo package is rejected.
 
 After the frontend build, sync the generated `pharmaradar/static` assets using the repository's normal packaging/build workflow. Do not copy any personal profile, cache, database, JSON input or exported workbook into the distribution archive.
