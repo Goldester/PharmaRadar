@@ -599,5 +599,24 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertIn("never a patient", evidence["method"])
 
 
+
+
+    def test_protocol_is_not_reported_as_first_missing_without_a_cohort_candidate(self):
+        co = _cohort()
+        co["eligible_estimate"] = None
+        co["eligible_patients"] = {
+            "value": None, "unit": "patients_RU", "status": "missing",
+            "source": [], "method": "No source-backed Russian cohort count.",
+        }
+        co["protocol_applicability"] = {
+            "status": "missing", "match_status": "partial",
+            "missing_criteria": ["age", "severity"],
+            "reason": "Protocol applicability cannot be assessed without a target cohort definition.",
+        }
+        result = build_revenue_contract(co, _funnel(), [_anchor()])
+        self.assertNotEqual(result["first_missing_link"]["field"], "protocol_applicability")
+        self.assertIsNone(result["benchmarks"]["protocol_unverified_cohort"])
+
+
 if __name__ == "__main__":
     unittest.main()
