@@ -663,5 +663,33 @@ class AgentBUniversalDossierTests(unittest.TestCase):
         self.assertEqual(result["benchmarks"]["protocol_unverified_cohort"]["status"], "benchmark")
 
 
+
+
+    def test_mavacamten_valor_hcm_protocol_filters_match_independent_cohort(self):
+        criteria = {
+            "age": "Adults aged 18 years and older",
+            "subtype": "Symptomatic obstructive hypertrophic cardiomyopathy",
+            "severity": "NYHA class II or III symptomatic disease",
+            "treatment_line": "Referred or under active consideration for septal reduction therapy",
+            "contraindications": "No prior invasive septal reduction",
+        }
+        trial = {
+            "age_min": "18 Years", "age_max": None,
+            "conditions": ["Obstructive hypertrophic cardiomyopathy"],
+            "eligibility": (
+                "Adults with symptomatic obstructive hypertrophic cardiomyopathy, "
+                "NYHA class II or III, LVEF at least 60%, referred or under active "
+                "consideration for septal reduction therapy. Exclusion Criteria: "
+                "prior invasive septal reduction."
+            ),
+            "enrollment": 112,
+            "source": {"url": "https://clinicaltrials.gov/study/NCT04349072", "source_date": "2025-05-23"},
+        }
+        result = assess_protocol_applicability(trial, {"criteria": criteria}, "obstructive HCM")
+        self.assertEqual(result["status"], "verified")
+        self.assertEqual(result["match_status"], "verified")
+        self.assertNotIn("enrollment", result)
+
+
 if __name__ == "__main__":
     unittest.main()

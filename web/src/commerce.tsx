@@ -285,7 +285,6 @@ function Draft({
   const row = rows[index]
   const choice = r.status === "identity_resolution_required"
   const identity = object(r.identity_resolution)
-  const identityChoices = array(identity.identity_choices).map(object)
   const alternative = object(row?.therapeutic_alternatives)
   const candidates = array(alternative.candidates).map(object)
   return (
@@ -317,8 +316,6 @@ function Draft({
         </>
       )}
       <Evidence label="Идентификация и синонимы" value={r.identity_resolution} open={choice} />
-      {r.identity_search_only && <div className="notice my-3"><strong>Клинический поиск выполнен по непроверенным поисковым подсказкам</strong><p className="caption">{str(r.identity_warning, "Транслитерация — поисковая подсказка, а не подтверждение идентичности. Протоколы и показания предварительные; требуется проверка вещества.")}</p></div>}
-      {r.identity_search_only && identityChoices.length > 0 && <div className="my-3"><p className="caption">Варианты внешней идентификации · выбери только если узнаёшь вещество; после выбора поиск будет повторён по его идентификатору.</p><div className="actions">{identityChoices.map((c,i)=><button className="btn" key={i} onClick={()=>{update({q:str(c.chembl_id || c.preferred_name)});document.getElementById("draft-query")?.focus()}}>{str(c.preferred_name || c.chembl_id)} {str(c.chembl_id,"")}</button>)}</div></div>}
       {!!identity.molecule_id && <p className="caption">Каталог · {str(identity.catalog)} · {str(identity.molecule_id)} · протоколов {array(identity.local_studies).length}</p>}
       {identity.russian_inn_basis==="transliteration_search_only" && <p className="caption">Русское написание для поиска предположительное. Совпадение с российским МНН не подтверждено.</p>}
       {typeof identity.reason==="string" && <p>{identity.reason}</p>}

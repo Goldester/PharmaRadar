@@ -3,6 +3,13 @@ import { expect, test } from "@playwright/test"
 test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue scenarios, four routes and XLSX", async ({ page }) => {
   test.skip(process.env.PHARMARADAR_INSTALLED_DEMO !== "1", "Requires the extracted installed demo application")
   test.setTimeout(240_000)
+  page.on("pageerror", (error) => console.log("Browser pageerror:", error.stack || error.message))
+  page.on("console", (message) => {
+    if (message.type() === "error") console.log("Browser console error:", message.text())
+  })
+  page.on("requestfailed", (request) =>
+    console.log("Browser request failed:", request.url(), request.failure()?.errorText)
+  )
 
   await page.goto("/")
   const origin = new URL(page.url()).origin
