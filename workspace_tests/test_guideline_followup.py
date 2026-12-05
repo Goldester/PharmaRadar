@@ -60,16 +60,18 @@ class GuidelineFollowup(unittest.TestCase):
             b'<p>The guideline panel recommends metformin for adults with chronic kidney disease.</p>'
             b'</sec></body>',
         )
-        payload = {"resultList": {"result": [{
+        curated_doc = {
+            "id": "JP:JSN:CKD:2023:2024-english-digest",
             "pmid": "123", "pmcid": "PMC123",
             "title": "Chronic kidney disease clinical practice guideline",
-            "authorString": "Japanese Society of Nephrology",
-            "pubYear": "2024", "firstPublicationDate": "2024-05-07",
-            "abstractText": "", "isOpenAccess": "Y",
-        }]}, "hitCount": 1}
+            "authors": "Japanese Society of Nephrology", "edition": "2023",
+            "publication_date": "2024-06", "source_date": "2024-05-07",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        }
         selected = {"code": "N18", "family_name_en": "Chronic kidney disease"}
         store = SimpleNamespace(active=lambda: None)
-        with patch("pharmaradar.therapy.us.source_call", return_value=(payload, {"status": "found", "sha256": "search"})), \
+        with patch("pharmaradar.therapy.us.source_call", return_value=(None, {"status": "source_unavailable", "reason": "simulated search outage"})), \
+             patch("pharmaradar.therapy.jp_guideline_facts.checked_facts", return_value=([curated_doc], [])), \
              patch("pharmaradar.therapy.links.records", return_value=[]), \
              patch("pharmaradar.therapy.links._search_terms", return_value={"metformin": "CHEMBL123"}):
             result = therapy.regional("JP", selected, Net(raw), store, full=True)
@@ -90,16 +92,19 @@ class GuidelineFollowup(unittest.TestCase):
         self.assertEqual(row["source_status"], "found")
 
     def test_regional_full_text_rejects_noncommercial_license_and_unexpected_redirect(self):
-        payload = {"resultList": {"result": [{
+        curated_doc = {
+            "id": "JP:JSN:CKD:2023:2024-english-digest",
             "pmid": "123", "pmcid": "PMC123",
             "title": "Chronic kidney disease clinical practice guideline",
-            "authorString": "Japanese Society of Nephrology",
-            "pubYear": "2024", "abstractText": "", "isOpenAccess": "Y",
-        }]}, "hitCount": 1}
+            "authors": "Japanese Society of Nephrology", "edition": "2023",
+            "publication_date": "2024-06", "source_date": "2024-05-07",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        }
         selected = {"code": "N18", "family_name_en": "Chronic kidney disease"}
         store = SimpleNamespace(active=lambda: None)
         bad_license = ARTICLE.replace(b"/by/4.0/", b"/by-nc/4.0/")
-        with patch("pharmaradar.therapy.us.source_call", return_value=(payload, {"status": "found"})), \
+        with patch("pharmaradar.therapy.us.source_call", return_value=(None, {"status": "source_unavailable"})), \
+             patch("pharmaradar.therapy.jp_guideline_facts.checked_facts", return_value=([curated_doc], [])), \
              patch("pharmaradar.therapy.links.records", return_value=[]), \
              patch("pharmaradar.therapy.links._search_terms", return_value={}):
             denied = therapy.regional("JP", selected, Net(bad_license), store, full=True)
