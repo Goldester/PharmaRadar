@@ -828,6 +828,16 @@ def run(store, op, job):
     label_dossiers = build_label_dossiers(result, requested_indication=op.indication,
         requested_nct=requested_nct, max_topics=getattr(op, "max_indications", 3))
     result["label_indication_dossiers"] = label_dossiers
+    for item in result.get("indication_inventory", []) or []:
+        if isinstance(item, dict):
+            item["indication_evidence"] = labels.indication_mentions(
+                result["label_evidence"], item.get("condition") or item.get("indication"))
+    for row in result.get("indication_dossiers", []):
+        row["indication_evidence"] = labels.indication_mentions(
+            result["label_evidence"], row.get("indication"))
+    for row in label_dossiers.get("dossiers", []):
+        row["indication_evidence"] = labels.indication_mentions(
+            result["label_evidence"], row.get("indication"))
     # Separate bounded research path, not an NCT or a finance packet.
     target_market = next((x for x in result.get("russian_market_evidence", []) if x.get("role") == "target"), None)
     def label_supplement(row):

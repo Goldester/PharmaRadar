@@ -86,6 +86,19 @@ class CohortAssemblyTests(unittest.TestCase):
         self.assertTrue(any("Path limit exceeded" in x.get("reason","") for x in audit))
     def test_import_separate_files_real_funnel_and_excel(self):
         row,records=fixture()
+        packet = dict(
+            schema=DEFINITION_REVIEW_SCHEMA, inn=records[0]["inn"], indication=row["indication"],
+            territory="RU", period=YEAR, population_id="eligible",
+            metric="eligible_prevalent_patients", unit="patients",
+            clinical_scope="drug_specific_market_eligibility", criteria=CRIT,
+            source={"url":"https://example.invalid/synthetic","locator":"Section 2, Table 1","sha256":"a"*64},
+            source_date=YEAR, method="Synthetic expert transcription",
+            reviewer="Synthetic reviewer", reviewed_at=TODAY.isoformat(),
+            rationale="Synthetic only; exact criteria checked against the cited source.",
+            checks={name:True for name in DEFINITION_CHECKS})
+        definition=prepare_definition_import(packet, resolved_names=[records[0]["inn"]],
+                                             indication=row["indication"], today=TODAY)["records"][0]
+        records=[definition, *records[1:]]
         with TemporaryDirectory() as tmp:
             store=Store(Path(tmp))
             for i,record in enumerate(records):
