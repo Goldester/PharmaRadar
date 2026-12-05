@@ -26,6 +26,24 @@ def public_record(item):
     return item
 
 
+def is_demo_profile(home):
+    """Trust only the marker written by the isolated demo-profile importer."""
+    if home is None:
+        return False
+    try:
+        marker = home / ".pharmaradar-demo-profile"
+        value = json.loads(marker.read_text(encoding="utf-8"))
+    except (AttributeError, OSError, TypeError, UnicodeDecodeError, json.JSONDecodeError):
+        return False
+    return (
+        isinstance(value, dict)
+        and value.get("schema") == "pharmaradar.demo_profile.v1"
+        and value.get("demo_only") is True
+        and isinstance(value.get("created_at"), str)
+        and bool(value["created_at"].strip())
+    )
+
+
 def shap_available():
     return all(find_spec(name) for name in ("catboost", "polars", "numpy", "pyarrow", "sklearn"))
 
@@ -116,9 +134,7 @@ def task(store, request, job):
         from radar.commercial.dossier import build_dossier, build_scenarios, build_route_comparison
 
         demo_home = getattr(store, "home", None)
-        active_demo_profile = bool(
-            demo_home is not None and (demo_home / ".pharmaradar-demo-profile").is_file()
-        )
+        active_demo_profile = is_demo_profile(demo_home)
         if request.demo_profile and not active_demo_profile:
             raise Problem("Демо-подтверждения доступны только в изолированном профиле с маркером .pharmaradar-demo-profile.")
         if request.operation == "demo-package":
