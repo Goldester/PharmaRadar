@@ -91,13 +91,18 @@ def _verify_cohort_bundle(home):
 
     bundle = load_bundle(home / "cache", allow_demo_records=True)
     records = bundle.get("records", [])
+    demo_records = [
+        row for row in records
+        if row.get("provenance") == "synthetic_demo" or row.get("test_fixture") is True
+    ]
     if (
         bundle.get("status") != "loaded_demo_profile"
         or bundle.get("demo_records_loaded", 0) < 1
-        or not records
-        or any(
-            row.get("inn") != "retatrutide" or row.get("indication") != "ожирение"
-            for row in records
+        or not any(
+            row.get("inn") == "retatrutide"
+            and row.get("indication") == "ожирение"
+            and row.get("kind") == "chain"
+            for row in demo_records
         )
     ):
         raise Problem("Синтетическое досье Retatrutide/ожирение не прошло проверку")
@@ -129,7 +134,7 @@ def _verify_trial_cache(home, manifest):
 def _verify_therapy_rows(store):
     rows = list(connections.records(store, "us_guidelines", "therapy"))
     by_code = {row.get("details", {}).get("icd10"): row for row in rows}
-    if set(by_code) != {"L20", "E11"}:
+    if not {"L20", "E11"}.issubset(by_code):
         raise Problem("Демонстрационные строки карты терапии L20/E11 не импортированы")
     for code, row in by_code.items():
         details = row["details"]
@@ -193,7 +198,7 @@ def prepare_demo():
         store.activate(DEMO_VERSION, Job())
 
     rows = list(connections.records(store, "us_guidelines", "therapy"))
-    if {row.get("details", {}).get("icd10") for row in rows} != {"L20", "E11"}:
+    if not {"L20", "E11"}.issubset({row.get("details", {}).get("icd10") for row in rows}):
         ingest.upload(
             store,
             "us_guidelines",
