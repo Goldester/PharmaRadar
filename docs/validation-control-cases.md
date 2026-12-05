@@ -84,3 +84,17 @@ Checked public source catalogs and documents:
 - CN G40: https://cs.medjournals.cn/cn/toc/69199 and https://cs.medjournals.cn/cn/zhsjkzz/collections/6734
 
 For all rows above, the first documented recommendation-inclusion date is unknown in the checked material and must remain \`null\`. The publication/edition date must not be copied into that field.
+
+## ClinicalTrials.gov control record dates and filters
+
+The live ClinicalTrials.gov records were checked on 2026-12-05. Preserve the registry's \`last_update\` separately from the local retrieval/source receipt.
+
+| NCT | Registry update | Actual enrollment | Directly relevant criteria |
+|---|---:|---:|---|
+| NCT05929066 / TRIUMPH-1 | 2026-06-03 | 2,335 | Age 18+; BMI ≥30 or ≥27 with specified comorbidity; at least one unsuccessful dietary effort; diabetes mellitus excluded. Knee OA and OSA have separate GOA1/GSA1 subset criteria in the same master protocol. |
+| NCT01859988 / dupilumab AD | 2017-08-28 | 380 | Adults 18+; chronic AD for at least 3 years; inadequate response to topical treatment or topical treatment inadvisable. |
+| NCT04349072 / VALOR-HCM | 2025-05-23 | 112 | Age 18+; symptomatic obstructive HCM; referred/under consideration for septal reduction; LVEF ≥60%; prior invasive septal reduction excluded. |
+
+The TRIUMPH-1 official title names obesity/overweight, while the brief summary identifies knee OA and OSA as subsets. Automatic indication discovery therefore treats obesity/overweight as title-supported candidates and keeps OA/OSA visible as research contexts unless explicitly selected. This is a conservative classification, not an assertion that the subsets are unimportant.
+
+ClinicalTrials.gov enrollment values above are retained only as study metadata. They are never used as Russian prevalence, eligible patients, treatment volume or revenue denominators.
