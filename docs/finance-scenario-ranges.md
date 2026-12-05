@@ -59,3 +59,14 @@ The 2024 Russian AD guideline's 2022 all-age rate is retained as population cont
 ## Integration boundary
 
 PR #34 can attach the result under \`candidate.research_context.auto_finance_intake.scenario_ranges\`. The existing \`auto_route_draft\` remains responsible for the four-route × three-scenario conditional cases; the existing forecast and cash-flow engines remain responsible for calculations. The export allowlist must include the helper when B2 wires it into \`auto_finance.py\`.
+
+## Evidence references
+
+- Ralinepag Phase 3 trial NCT03626688: https://clinicaltrials.gov/study/NCT03626688
+- Russian PAH registry, 470 adults and 69.9% receiving PAH-specific therapy (2012–2017): https://pubmed.ncbi.nlm.nih.gov/31090367/
+- 2024 Russian pulmonary-hypertension guideline citing 740 newly diagnosed PAH patients in the registry: https://base.garant.ru/410482488/
+- Russian PAH/CTEPH registry report (1,105 patients; 727 newly diagnosed; 52 regions): https://pubmed.ncbi.nlm.nih.gov/32626754/
+- FAS-approved selexipag 200/800 mcg N60 ceiling, 14 September 2026: https://base.garant.ru/483673643/
+- Russian atopic-dermatitis guideline and 2022 all-age prevalence: https://base.garant.ru/410443713/
+- LIBERTY AD CAFÉ, NCT02755649, 325 randomized adults, 16-week treatment: https://doi.org/10.1111/bjd.16156
+- FAS rejection of the requested dupilumab two-syringe-pack ceiling, 19 October 2026: https://base.garant.ru/483676867/
