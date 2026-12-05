@@ -20,8 +20,8 @@ def assess(scope, anchors, references, source_market, course, context, bases, sn
     condition = concept(scope["indication"])
     decisions, matched = [], []
     # Derive candidate coefficient only from the same target INN, exact registered
-    # presentation and dated Russian guideline index. Recheck the join; do not
-    # trust a precomputed annual cost or its rounded pack-equivalent value.
+    # presentation and dated regimen reference. The price territory and regimen-source
+    # territory are recorded separately; do not trust precomputed annual cost.
     for a in anchors:
         source = a.get("source") or {}
         pack = normalize_pack(a.get("presentation"))
