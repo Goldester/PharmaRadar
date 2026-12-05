@@ -2,6 +2,9 @@
 import unittest
 from copy import deepcopy
 from io import BytesIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 
 from openpyxl import load_workbook
 
@@ -9,6 +12,8 @@ from radar.commercial.cashflow_engine import calculate
 from radar.commercial.demo_finance import build_demo_package
 from radar.commercial.dossier import candidate_approval_digest, build_dossier, build_route_comparison
 from radar.commercial.xlsx_export import render
+from pharmaradar.analysis import task
+from pharmaradar.packages import Problem
 
 
 class FinanceDemoTest(unittest.TestCase):
@@ -70,6 +75,20 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(matrix["E5"].value, 400_000)
         summary = list(workbook["Итог"].values)
         self.assertTrue(any(row[0] == "Демо-предупреждение" and "условные" in row[1] for row in summary))
+
+
+    def test_api_demo_package_requires_isolated_home_marker(self):
+        request = SimpleNamespace(
+            kind="finance", query="", operation="demo-package", demo_profile=True, payload=None,
+        )
+        with TemporaryDirectory() as directory:
+            store = SimpleNamespace(home=Path(directory))
+            with self.assertRaisesRegex(Problem, "pharmaradar-demo-profile"):
+                task(store, request, SimpleNamespace())
+            (Path(directory) / ".pharmaradar-demo-profile").write_text("synthetic test marker", encoding="utf-8")
+            package = task(store, request, SimpleNamespace())
+            self.assertTrue(package["demo_profile"])
+            self.assertEqual(len(package["routes"]), 4)
 
     def test_demo_approvals_are_rejected_outside_demo_profile(self):
         with self.assertRaisesRegex(ValueError, "demo_profile"):
