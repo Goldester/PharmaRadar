@@ -5,12 +5,26 @@ import math
 import re
 
 from openpyxl import Workbook
+from openpyxl.chart import BarChart, Reference
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 SCENARIO_SCHEMA = "pharmaradar.commercial.scenarios.v1"
 ROUTE_SCHEMA = "pharmaradar.commercial.route_comparison.v1"
 MAX_ROWS = 20000
+ROUTE_NAMES = {
+    "development": "Разработка",
+    "licensing": "Лицензирование",
+    "localization": "Локализация",
+    "rights_acquisition": "Покупка прав",
+}
+SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
+SCENARIO_LABELS = {
+    "pessimistic": "Пессимистичный",
+    "base": "Базовый",
+    "optimistic": "Оптимистичный",
+}
+OWNERS = ("izvarino", "manufacturing_partner")
 
 
 def _json(value):
@@ -68,16 +82,140 @@ def _cases(result):
     return [("base", None, result)] if isinstance(result.get("candidate"), dict) else []
 
 
+def _dossier_rows(result):
+    """Normalize registry- and label-indication dossier containers."""
+    for key in ("indication_dossiers", "label_indication_dossiers"):
+        container = result.get(key) or []
+        if isinstance(container, dict):
+            rows = container.get("dossiers") or []
+        else:
+            rows = container
+        if isinstance(rows, list):
+            for row in rows:
+                if isinstance(row, dict):
+                    yield row
+
+
 def _contracts(result):
     out = []
-    for row in result.get("indication_dossiers") or []:
-        if isinstance(row, dict):
-            out.append((row.get("indication"), row.get("anchor_nct"), row.get("commercial_contract") or {}))
-    labels = result.get("label_indication_dossiers") or {}
-    for row in labels.get("dossiers") or []:
-        if isinstance(row, dict):
-            out.append((row.get("indication"), row.get("anchor_nct"), row.get("commercial_contract") or {}))
+    for row in _dossier_rows(result):
+        contract = row.get("commercial_contract") or {}
+        out.append((row.get("indication"), row.get("anchor_nct"),
+                    contract if isinstance(contract, dict) else {}))
     return out
+
+
+def _revenue_contracts(result):
+    for dossier in _dossier_rows(result):
+        preliminary = dossier.get("preliminary_potential") or {}
+        commercial = dossier.get("commercial_contract") or {}
+        if not isinstance(preliminary, dict):
+            preliminary = {}
+        if not isinstance(commercial, dict):
+            commercial = {}
+        preliminary_funnel = preliminary.get("funnel") or preliminary.get("indication_funnel") or {}
+        commercial_funnel = commercial.get("funnel") or {}
+        candidates = (
+            dossier.get("revenue_contract"),
+            preliminary.get("revenue_contract"),
+            preliminary_funnel.get("revenue_contract") if isinstance(preliminary_funnel, dict) else None,
+            commercial.get("revenue_contract"),
+            commercial_funnel.get("revenue_contract") if isinstance(commercial_funnel, dict) else None,
+        )
+        revenue_contract = next((value for value in candidates if isinstance(value, dict)), None)
+        if revenue_contract is not None:
+            scope = revenue_contract.get("scope") or {}
+            if not isinstance(scope, dict):
+                scope = {}
+            yield (dossier.get("indication") or scope.get("indication"),
+                   dossier.get("anchor_nct") or scope.get("anchor_nct"),
+                   revenue_contract)
+
+
+def _scenario_revenue_rows(result):
+    rows = []
+    new_contracts = list(_revenue_contracts(result))
+    new_contract_keys = {
+        (indication, nct) for indication, nct, contract in new_contracts
+        if contract.get("revenue_scenarios")
+    }
+    for indication, nct, revenue_contract in new_contracts:
+        scope = revenue_contract.get("scope") or {}
+        if not isinstance(scope, dict):
+            scope = {}
+        group_label = " · ".join(str(part) for part in (
+            scope.get("population_id") or scope.get("indication") or "RU cohort",
+            scope.get("period"),
+        ) if part not in (None, ""))
+        for scenario in revenue_contract.get("revenue_scenarios") or []:
+            if not isinstance(scenario, dict):
+                continue
+            revenue = scenario.get("manufacturer_revenue") or {}
+            if not isinstance(revenue, dict):
+                revenue = {}
+            rows.append((
+                indication, nct, group_label, scenario.get("scenario_id"),
+                revenue.get("value"), revenue.get("unit"), revenue.get("status"),
+                revenue.get("method") or revenue.get("assumption"),
+                revenue.get("source"), revenue.get("reason"),
+            ))
+    for indication, nct, contract in _contracts(result):
+        if (indication, nct) in new_contract_keys:
+            continue
+        for index, group in enumerate(contract.get("reference_scenario_groups") or []):
+            if not isinstance(group, dict):
+                continue
+            group_label = group.get("inn") or group.get("regimen_id") or group.get("basis") or f"group-{index + 1}"
+            for scenario in group.get("scenarios") or []:
+                if not isinstance(scenario, dict):
+                    continue
+                stage = next((item for item in scenario.get("stages") or []
+                              if isinstance(item, dict) and item.get("id") == "manufacturer_revenue"), {})
+                rows.append((
+                    indication, nct, group_label, scenario.get("scenario_id"),
+                    stage.get("value"), stage.get("unit"), stage.get("status"),
+                    stage.get("method") or stage.get("assumption"),
+                    stage.get("source"), stage.get("reason") or scenario.get("reason"),
+                ))
+    return rows
+
+
+def _route_matrix_rows(result):
+    if result.get("schema") != ROUTE_SCHEMA:
+        return []
+    routes = result.get("routes") or {}
+    if not isinstance(routes, dict):
+        routes = {}
+    rows = []
+    for route in ("development", "licensing", "localization", "rights_acquisition"):
+        item = routes.get(route) or {}
+        if not isinstance(item, dict):
+            item = {}
+        scenarios = item.get("scenarios") or {}
+        if not isinstance(scenarios, dict):
+            scenarios = {}
+        values = []
+        for scenario in SCENARIO_NAMES:
+            scenario_result = scenarios.get(scenario) or {}
+            if not isinstance(scenario_result, dict):
+                scenario_result = {}
+            perspectives = scenario_result.get("perspectives") or {}
+            if not isinstance(perspectives, dict):
+                perspectives = {}
+            for owner in OWNERS:
+                metric = perspectives.get(owner) or {}
+                if not isinstance(metric, dict):
+                    metric = {}
+                values.append(metric.get("expected_npv") if metric.get("status") == "complete" else None)
+        rows.append((ROUTE_NAMES[route], item.get("status"), *values))
+    refusal = result.get("refusal") or {}
+    if not isinstance(refusal, dict):
+        refusal = {}
+    baseline = refusal.get("expected_npv") if refusal.get("status") == "scenario_assumption" else None
+    rows.append(("Отказ от проекта · no-project baseline", refusal.get("status"),
+                 *[baseline if owner == "izvarino" else None
+                   for _scenario in SCENARIO_NAMES for owner in OWNERS]))
+    return rows
 
 
 def _summary_rows(result, cases):
@@ -88,11 +226,43 @@ def _summary_rows(result, cases):
         ("Схема", result.get("schema") or result.get("schema_version")),
         ("Предупреждение", "Предварительные и сценарные данные не являются подтверждёнными фактами."),
     ]
+    new_revenue_contracts = list(_revenue_contracts(result))
+    new_revenue_keys = {(indication, nct) for indication, nct, _contract in new_revenue_contracts}
     for indication, nct, contract in _contracts(result):
+        funnel = contract.get("funnel") or {}
+        if not isinstance(funnel, dict):
+            funnel = {}
+        scoped = funnel.get("scoped_market") or {}
+        if not isinstance(scoped, dict):
+            scoped = {}
+        scoped_inputs = scoped.get("inputs") or {}
+        if not isinstance(scoped_inputs, dict):
+            scoped_inputs = {}
+        actual = funnel.get("actual") or {}
+        if not isinstance(actual, dict):
+            actual = {}
+        actual_inputs = actual.get("inputs") or {}
+        if not isinstance(actual_inputs, dict):
+            actual_inputs = {}
+        eligible = scoped_inputs.get("eligible") or actual_inputs.get("eligible_patients") or {}
+        if not isinstance(eligible, dict):
+            eligible = {}
+        if (indication, nct) not in new_revenue_keys:
+            rows.extend([
+                (f"Когорта · определение · {indication}", {
+                    "scope": scoped.get("scope") or contract.get("scope"),
+                    "eligible_evidence": eligible,
+                    "historical_estimates": contract.get("historical_cohort_estimates"),
+                }),
+                (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+            ])
+        conclusion = contract.get("commercial_conclusion") or {}
+        if not isinstance(conclusion, dict):
+            conclusion = {}
         rows.extend([
             (f"Показание · {indication} · NCT", nct),
-            (f"Коммерческий вывод · {indication}", (contract.get("commercial_conclusion") or {}).get("action")),
-            (f"Статус вывода · {indication}", (contract.get("commercial_conclusion") or {}).get("status")),
+            (f"Коммерческий вывод · {indication}", conclusion.get("action")),
+            (f"Статус вывода · {indication}", conclusion.get("status")),
             (f"Первый блокер · {indication}", contract.get("first_blocked_stage")),
             (f"Следующее действие · {indication}", contract.get("next_action")),
             (f"Пересмотреть при · {indication}", contract.get("reconsider_if")),
@@ -106,6 +276,68 @@ def _summary_rows(result, cases):
             (f"Показание · {route or 'маршрут'} · {name}", candidate.get("indication")),
             (f"NCT · {route or 'маршрут'} · {name}", candidate.get("nct")),
         ])
+    for indication, nct, revenue_contract in new_revenue_contracts:
+        scope = revenue_contract.get("scope") or {}
+        if not isinstance(scope, dict):
+            scope = {}
+        actual = revenue_contract.get("actual_estimate") or {}
+        if not isinstance(actual, dict):
+            actual = {}
+        eligible = actual.get("eligible_patients") or {}
+        if not isinstance(eligible, dict):
+            eligible = {}
+        annual = actual.get("annual_manufacturer_revenue") or {}
+        if not isinstance(annual, dict):
+            annual = {}
+        benchmarks = revenue_contract.get("benchmarks") or {}
+        if not isinstance(benchmarks, dict):
+            benchmarks = {}
+        scenario_assumptions = revenue_contract.get("scenario_assumptions") or {}
+        if not isinstance(scenario_assumptions, dict):
+            scenario_assumptions = {}
+        protocol = revenue_contract.get("protocol_applicability") or {}
+        if not isinstance(protocol, dict):
+            protocol = {}
+        rows.extend([
+            (f"Когорта · scope revenue_contract · {indication}", scope),
+            (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+            (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · не NPV · {indication}", annual.get("value")),
+            (f"Подтверждённые входы и оценка revenue_contract · {indication}", actual),
+            (f"Benchmark · зарегистрированный ceiling · {indication}",
+             benchmarks.get("registered_ceiling")),
+            (f"Revenue contract используется в NPV? · {indication}", revenue_contract.get("usable_in_financial_model")),
+            (f"Применимость критериев протокола · {indication}", protocol),
+            (f"Допущения сценариев revenue_contract · {indication}", scenario_assumptions),
+            (f"Ограничение revenue_contract · {indication}", revenue_contract.get("limitation")),
+            (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
+        ])
+        protocol_candidate = benchmarks.get("protocol_unverified_cohort")
+        if isinstance(protocol_candidate, dict) and protocol_candidate.get("value") is not None:
+            rows.append((f"Непроверенный кандидат когорты · benchmark · не eligible · {indication}", protocol_candidate))
+    for indication, nct, revenue_contract in new_revenue_contracts:
+        for revenue in _scenario_revenue_rows({
+            "indication_dossiers": [{
+                "indication": indication, "anchor_nct": nct,
+                "preliminary_potential": {"revenue_contract": revenue_contract},
+            }]
+        }):
+            rows.append((
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                revenue[4],
+            ))
+    for indication, nct, contract in _contracts(result):
+        if (indication, nct) in new_revenue_keys:
+            continue
+        for revenue in _scenario_revenue_rows({
+            "indication_dossiers": [{"indication": indication, "anchor_nct": nct,
+                                     "commercial_contract": contract}]
+        }):
+            rows.append((
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                revenue[4],
+            ))
+    if result.get("demo_profile") is True:
+        rows.append(("Демо-предупреждение", result.get("demo_disclaimer")))
     if result.get("schema") == ROUTE_SCHEMA:
         rows.extend([
             ("Решение по маршрутам", (result.get("decision") or {}).get("action")),
@@ -140,6 +372,52 @@ def _flatten_funnel(value, path):
 
 def _funnel_rows(result):
     rows = []
+    for indication, nct, revenue_contract in _revenue_contracts(result):
+        for section in ("actual_estimate", "benchmarks"):
+            values = revenue_contract.get(section) or {}
+            if not isinstance(values, dict):
+                continue
+            for field, fact in values.items():
+                if not isinstance(fact, dict):
+                    continue
+                source = fact.get("source")
+                locator = None
+                if isinstance(source, dict):
+                    locator = source.get("locator") or source.get("reference")
+                elif isinstance(source, list):
+                    locator = "; ".join(str(item.get("locator") or item.get("reference") or "")
+                                        for item in source if isinstance(item, dict))
+                rows.append((
+                    f"{indication} · revenue_contract.{section}.{field}",
+                    fact.get("value"), fact.get("unit"), fact.get("status"), fact.get("date"),
+                    source, locator, fact.get("method"), fact.get("assumption"), fact.get("reason"),
+                ))
+        scenario_assumptions = revenue_contract.get("scenario_assumptions") or {}
+        if isinstance(scenario_assumptions, dict):
+            for field, value in scenario_assumptions.items():
+                rows.append((
+                    f"{indication} · revenue_contract.scenario_assumptions.{field}",
+                    value, None, "scenario_assumption", None, None, None,
+                    "Explicit scenario sensitivity basis", value, None,
+                ))
+        protocol = revenue_contract.get("protocol_applicability") or {}
+        if isinstance(protocol, dict) and protocol:
+            source = protocol.get("source")
+            locator = source.get("locator") or source.get("reference") if isinstance(source, dict) else None
+            rows.append((
+                f"{indication} · revenue_contract.protocol_applicability",
+                protocol.get("status"), None, protocol.get("status"), protocol.get("date"),
+                source, locator, protocol.get("method"), protocol.get("assumption"),
+                protocol.get("reason"),
+            ))
+        missing = revenue_contract.get("first_missing_link")
+        if isinstance(missing, dict):
+            rows.append((
+                f"{indication} · revenue_contract.first_missing_link",
+                missing.get("field"), missing.get("unit") or missing.get("stage"), "missing",
+                missing.get("date"), missing.get("source"), None, missing.get("method"),
+                None, missing.get("reason"), missing.get("required_evidence"), missing.get("next_action"),
+            ))
     for indication, nct, contract in _contracts(result):
         funnel = contract.get("funnel") or {}
         for section in ("actual", "scoped_market", "prices", "foreign_price_references",
@@ -154,7 +432,7 @@ def _funnel_rows(result):
                 (f"{indication} · {name} · patient_forecast", scenario.get("patient_forecast"), None, None, None, None, None, None, None, None),
                 (f"{indication} · {name} · cashflow", scenario.get("cashflow"), None, None, None, None, None, None, None, None),
             ])
-    return rows
+    return [(*row, None, None) if len(row) == 10 else row for row in rows]
 
 
 def _scenario_rows(cases):
@@ -250,8 +528,9 @@ def _evidence_rows(result):
             if "status" in value and any(k in value for k in (
                     "value", "unit", "source", "source_date", "assumption", "missing_reason")):
                 rows.append((path, value.get("value"), value.get("unit"), value.get("status"),
-                    value.get("source_date") or value.get("date") or value.get("observed_on"), value.get("source"), value.get("locator"),
-                    value.get("method"), value.get("assumption"), value.get("missing_reason"),
+                    value.get("source_date") or value.get("date") or value.get("observed_on"),
+                    value.get("country"), value.get("date_precision"), value.get("source"), value.get("locator"),
+                    value.get("method"), value.get("assumption"), value.get("missing_reason") or value.get("reason"),
                     value.get("sha256")))
             url = value.get("url") or value.get("source_url")
             if isinstance(url, str) and url.startswith("https://"):
@@ -279,9 +558,52 @@ def render(result):
     book.properties.title = "PharmaRadar · коммерческое досье"
     book.properties.subject = "Evidence-labelled preliminary and reviewed commercial analysis"
     book.properties.creator = "PharmaRadar"
-    _sheet(book, "Итог", ["Показатель", "Значение"], _summary_rows(result, cases))
+    summary = _sheet(book, "Итог", ["Показатель", "Значение"], _summary_rows(result, cases))
+    revenue_rows = _scenario_revenue_rows(result)
+    if revenue_rows:
+        start = summary.max_row + 2
+        summary.cell(start, 1, "Сценарная выручка из досье · не NPV")
+        headers = ["Показание", "NCT", "Группа / режим", "Сценарий", "Выручка", "Единица",
+                   "Статус", "Метод / допущение", "Источник", "Причина пропуска", "Метка графика"]
+        for column, header in enumerate(headers, 1):
+            cell = summary.cell(start + 1, column, header)
+            cell.font = Font(bold=True, color="FFFFFF")
+            cell.fill = PatternFill("solid", fgColor="24445C")
+            cell.alignment = Alignment(wrap_text=True, vertical="top")
+        for row_index, row in enumerate(revenue_rows, start + 2):
+            chart_label = " · ".join(str(part) for part in (row[0], row[2], row[3]) if part not in (None, ""))
+            for column, value in enumerate((*row, chart_label), 1):
+                summary.cell(row_index, column, _cell(value))
+        numeric_end = start + 1 + len(revenue_rows)
+        numeric_rows = [
+            row for row in revenue_rows
+            if isinstance(row[4], (int, float)) and not isinstance(row[4], bool)
+        ]
+        if numeric_rows:
+            chart = BarChart()
+            chart.type = "col"
+            chart.style = 10
+            chart.title = "Сценарная выручка досье · не NPV"
+            chart.y_axis.title = "Выручка"
+            chart.x_axis.title = "Сценарий"
+            chart.height = 7
+            chart.width = 15
+            chart.add_data(Reference(summary, min_col=5, min_row=start + 1, max_row=numeric_end),
+                           titles_from_data=True)
+            chart.set_categories(Reference(summary, min_col=11, min_row=start + 2, max_row=numeric_end))
+            summary.add_chart(chart, "L2")
+        summary.auto_filter.ref = summary.dimensions
+    if result.get("schema") == ROUTE_SCHEMA:
+        route_headers = ["Маршрут", "Статус"]
+        for scenario in SCENARIO_NAMES:
+            route_headers.extend([
+                f"{SCENARIO_LABELS[scenario]} · NPV Изварино",
+                f"{SCENARIO_LABELS[scenario]} · NPV производителя",
+            ])
+        _sheet(book, "Матрица маршрутов", route_headers, _route_matrix_rows(result))
     _sheet(book, "Воронка", ["Путь показателя", "Значение", "Единица", "Статус",
-        "Дата источника", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска"], _funnel_rows(result))
+        "Дата источника", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска",
+        "Требуемое доказательство", "Следующее действие"], _funnel_rows(result))
     _sheet(book, "Сценарии", ["Сценарий / маршрут", "Статус досье", "Владелец", "Статус расчёта",
         "Маршрут", "Ожидаемый NPV", "Валюта NPV", "PV поступлений", "PV расходов", "IRR (доля)",
         "Окупаемость, год", "Пиковое финансирование", "P90 финансирование",
@@ -299,7 +621,7 @@ def render(result):
         "Дата", "SHA-256", "Комментарий"], _approval_rows(result, cases))
     evidence, sources = _evidence_rows(result)
     _sheet(book, "Доказательства", ["Путь", "Значение", "Единица", "Статус", "Дата источника",
-        "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска", "SHA-256"], evidence)
+        "Страна", "Точность даты", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска", "SHA-256"], evidence)
     _sheet(book, "Источники", ["Путь", "URL", "Статус", "Дата источника", "Наблюдалось",
         "Получено", "Дата снимка", "SHA-256", "Локатор", "Название"], sources)
     output = BytesIO()

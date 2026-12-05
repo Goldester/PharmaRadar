@@ -73,7 +73,15 @@ class Operation(BaseModel):
     incremental: bool = False
     use_ct: bool = False
     resume: bool = True
+    demo_profile: bool = False
     targets: list[str] = Field(default_factory=list, max_length=11)
+
+
+class CommercialBatchRequest(BaseModel):
+    filters: Filters
+    score_date: str = Field(max_length=32)
+    model_sha256: str | None = Field(None, max_length=64)
+    live: bool = False
 
 
 class Key(BaseModel):
@@ -173,6 +181,7 @@ def create_app(home=None, bundle=None):
                 ]
         return dict(
             path=str(store.home),
+            demo_profile=analysis.is_demo_profile(store.home),
             version=__version__,
             active=folder.name if folder else None,
             packages=store.packages(),
@@ -389,6 +398,14 @@ def create_app(home=None, bundle=None):
         except ValueError:
             raise Problem("Нужен полный документ с кандидатом.") from None
 
+    @app.post(API + "/review-approval")
+    def approval(body: dict):
+        from .review_approval import record_approval
+        try:
+            return record_approval(body.get("packet"), body.get("gate"), body.get("record"))
+        except (ValueError, TypeError) as exc:
+            raise Problem(str(exc)) from None
+
     @app.post(API + "/jobs")
     def submit(op: Operation):
         if op.kind in ("score", "update", "train"):
@@ -396,6 +413,27 @@ def create_app(home=None, bundle=None):
 
             return queue.submit(lambda job: run(store, op, job))
         return queue.submit(lambda job: analysis.task(store, op, job))
+
+    @app.post(API + "/commercial-batch")
+    def commercial_batch(body: CommercialBatchRequest):
+        from .commercial_batch import ranked_selection, run_batch
+
+        folder = active()
+        with catalog.read(folder) as db:
+            try:
+                snapshot, rows = ranked_selection(catalog, db, body.filters, body.score_date, body.model_sha256)
+            except ValueError as exc:
+                raise Problem(str(exc)) from None
+        def action(job):
+            if active() != folder:
+                raise Problem("Активный выпуск изменился. Повтори выбор Top-N.")
+            def collect(ident, item_job):
+                if active() != folder:
+                    raise Problem("Активный выпуск изменился.")
+                return analysis.task(store, Operation(kind="commercial", query=ident, live=body.live), item_job)
+            return run_batch(rows, snapshot, collect, job, live=body.live,
+                             selection=body.filters.model_dump(mode="json", exclude={"offset","limit","sort","order"}))
+        return queue.submit(action)
 
     @app.get(API + "/jobs/{ident}")
     def job_info(ident: str):
@@ -410,6 +448,54 @@ def create_app(home=None, bundle=None):
             json.dumps(row["result"], ensure_ascii=False, indent=2, allow_nan=False),
             media_type="application/json",
         )
+
+    def batch_item(ident: str, item: int):
+        row = queue.get(ident).snapshot()
+        if row["status"] != "done":
+            raise Problem("Задание ещё не завершено.")
+        data = row["result"] or {}
+        entries = data.get("items") or []
+        if data.get("schema") != "pharmaradar.commercial.batch.v1" or not 0 <= item < len(entries):
+            raise LookupError
+        result = entries[item].get("result")
+        if not isinstance(result, dict):
+            raise Problem("По этой молекуле нет досье.")
+        return result
+
+    @app.get(API + "/jobs/{ident}/batch/{item}/result")
+    def batch_item_result(ident: str, item: int):
+        return batch_item(ident, item)
+
+    def preliminary_card(ident: str, item: int | None = None):
+        from .card_projection import project
+
+        row = queue.get(ident).snapshot()
+        if row["status"] != "done":
+            raise Problem("Задание ещё не завершено.")
+        try:
+            if item is None:
+                return project(row["result"] or {})
+            dossier = batch_item(ident, item)
+            batch = row["result"]
+            entry = batch["items"][item]
+            context = {**batch["ranking"], **{k:entry.get(k) for k in ("molecule_id","display","rank","score")}}
+            return project(dossier, ranking_context=context)
+        except ValueError as exc:
+            raise Problem(str(exc)) from None
+
+    @app.get(API + "/jobs/{ident}/card")
+    def card_json(ident: str, item: int | None = Query(None, ge=0)):
+        return preliminary_card(ident, item)
+
+    @app.get(API + "/jobs/{ident}/card.xlsx")
+    def card_xlsx(ident: str, item: int | None = Query(None, ge=0)):
+        from .card_projection import workbook
+        try:
+            data = workbook(preliminary_card(ident, item))
+        except ValueError as exc:
+            raise Problem(str(exc)) from None
+        return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": 'attachment; filename="preliminary-card.xlsx"'})
 
     @app.get(API + "/jobs/{ident}/result.xlsx")
     def result_xlsx(ident: str):

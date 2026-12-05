@@ -12,14 +12,77 @@ from pharmaradar.jobs import Job
 from radar.commercial.xlsx_export import render
 
 
+def preliminary_with_revenue_contract():
+    result = preliminary()
+    result["indication_dossiers"][0]["preliminary_potential"] = {
+        "revenue_contract": {
+            "schema": "pharmaradar.commercial.revenue_contract.v1",
+            "usable_in_financial_model": False,
+            "scope": {"indication": "synthetic condition", "population_id": "synthetic-cohort",
+                      "territory": "RU", "period": "52-week equivalent"},
+            "actual_estimate": {
+                "eligible_patients": {"value": 120, "unit": "patients_RU", "status": "estimate",
+                    "country": "RU", "date": "2026", "date_precision": "year",
+                    "source": [{"url": "https://example.org/cohort", "locator": "table 1"}],
+                    "method": "Source-backed RU denominator chain.", "assumption": None, "reason": None},
+                "annual_manufacturer_revenue": {"value": None, "unit": "RUB_per_52_week_equivalent_year", "status": "missing",
+                    "country": "RU", "date": "2026", "date_precision": "year",
+                    "source": None, "method": None, "assumption": None,
+                    "reason": "Missing access, share, pack coefficient and manufacturer net price."},
+            },
+            "benchmarks": {
+                "registered_ceiling": {"value": 1500, "unit": "RUB/pack", "status": "benchmark",
+                    "source": [{"url": "https://example.org/benchmark", "locator": "row 2"}]},
+            },
+            "revenue_scenarios": [
+                {"scenario_id": "pessimistic", "manufacturer_revenue": {"value": 100000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
+                {"scenario_id": "base", "manufacturer_revenue": {"value": 200000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
+                {"scenario_id": "optimistic", "manufacturer_revenue": {"value": 300000, "unit": "RUB/year", "status": "scenario"}, "blocked_by": []},
+            ],
+            "scenario_assumptions": {
+                "scenario_order": ["pessimistic", "base", "optimistic"],
+                "access_basis": "Synthetic access sensitivity",
+                "share_basis": "Synthetic prescribing-share sensitivity",
+                "price_basis": "Synthetic net-price coefficient",
+                "eligible_population_basis": "Synthetic eligible cohort",
+            },
+            "protocol_applicability": {
+                "status": "verified", "date": "2026-01-02",
+                "source": {"url": "https://example.org/protocol", "locator": "synthetic criteria fixture"},
+                "method": "Explicit synthetic criteria fixture",
+            },
+            "limitation": "Synthetic 52-week sensitivity only.",
+            "first_missing_link": {
+                "field": "manufacturer_net_rub_per_pack", "stage": "manufacturer_price",
+                "required_evidence": "Confirmed net manufacturer price", "next_action": "Request signed price source",
+            },
+        },
+    }
+    return result
+
+
 def preliminary():
     contract = {
         "schema": "pharmaradar.commercial.interface.v1",
+        "scope": {"indication": "synthetic condition", "anchor_nct": "NCT00000001"},
+        "reference_scenario_groups": [{
+            "inn": "synthetic substance", "basis": "target_ceiling_stress_test",
+            "scenarios": [
+                {"scenario_id": "pessimistic", "stages": [{"id": "manufacturer_revenue", "value": 100.0, "unit": "RUB", "status": "scenario_only"}]},
+                {"scenario_id": "base", "stages": [{"id": "manufacturer_revenue", "value": 200.0, "unit": "RUB", "status": "scenario_only"}]},
+                {"scenario_id": "optimistic", "stages": [{"id": "manufacturer_revenue", "value": 300.0, "unit": "RUB", "status": "scenario_only"}]},
+            ],
+        }],
         "funnel": {"actual": {"eligible": {"value": 120, "unit": "patients_RU",
             "status": "estimate", "source_date": "2026-01-02", "source": "synthetic cohort",
             "locator": "table 1", "method": "synthetic"},
             "rights": {"value": "reviewed", "unit": "rights_status", "status": "verified",
-            "date": "2026-02-03", "source": "synthetic contract", "locator": "clause 2", "method": "review"}}},
+            "date": "2026-02-03", "source": "synthetic contract", "locator": "clause 2", "method": "review"}},
+            "scoped_market": {
+                "scope": {"population_id": "synthetic-cohort", "population_definition": "Synthetic exact indication cohort"},
+                "inputs": {"eligible": {"value": 120, "unit": "patients_RU", "status": "estimate",
+                    "source": "synthetic cohort", "source_date": "2026-01-02", "method": "synthetic"}},
+            }},
         "scenarios": {k: {"status": "not_reviewed", "patient_forecast": None, "cashflow": None}
                       for k in ("pessimistic", "base", "optimistic")},
         "commercial_conclusion": {"action": "defer_investment_decision", "status": "preliminary_not_approved"},
@@ -69,9 +132,9 @@ class CommercialExportTest(unittest.TestCase):
         self.assertIn("Воронка", book.sheetnames)
         funnel = list(book["Воронка"].values)
         self.assertIn(("synthetic condition · NCT00000001 · actual.eligible", 120, "patients_RU",
-            "estimate", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None), funnel)
+            "estimate", "2026-01-02", "synthetic cohort", "table 1", "synthetic", None, None, None, None), funnel)
         self.assertIn(("synthetic condition · NCT00000001 · actual.rights", "reviewed", "rights_status",
-            "verified", "2026-02-03", "synthetic contract", "clause 2", "review", None, None), funnel)
+            "verified", "2026-02-03", "synthetic contract", "clause 2", "review", None, None, None, None), funnel)
         self.assertTrue(any("reconsider_if" in str(row) or "verified eligible population" in str(row)
             for row in book["Итог"].values))
         approvals = list(book["Подтверждения"].values)
@@ -91,6 +154,230 @@ class CommercialExportTest(unittest.TestCase):
         flows = list(book["Денежные потоки"].values)
         self.assertTrue(any(row[2] == "sale" and row[7] == 1200 and row[8] == "scenario" for row in flows))
         self.assertTrue(any(row[2] == "expected_npv" or row[5] == 500 for row in book["Сценарии"].values))
+
+
+    def test_summary_has_numeric_cohort_and_three_revenue_scenarios_with_chart(self):
+        book = load_workbook(BytesIO(render(preliminary())), data_only=True)
+        summary = list(book["Итог"].values)
+        self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("pessimistic · не NPV") and row[1] == 100.0
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("base · не NPV") and row[1] == 200.0
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300.0
+                            for row in summary))
+        self.assertEqual(len(book["Итог"]._charts), 1)
+        revenue_header = next(i for i, row in enumerate(summary, 1)
+                              if len(row) > 4 and row[4] == "Выручка")
+        self.assertEqual(book["Итог"].cell(revenue_header + 1, 5).data_type, "n")
+
+
+    def test_xlsx_reads_universal_revenue_contract_not_only_legacy_reference_groups(self):
+        result = preliminary_with_revenue_contract()
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        self.assertTrue(any(row[0] == "Когорта · численность eligible · synthetic condition" and row[1] == 120
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Оценка выручки досье") and row[1] is None
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("pessimistic · не NPV") and row[1] == 100000
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("base · не NPV") and row[1] == 200000
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV") and row[1] == 300000
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Revenue contract используется в NPV?")
+                            and row[1] is False for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Применимость критериев протокола")
+                            and "verified" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Допущения сценариев revenue_contract")
+                            and "Synthetic access sensitivity" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].startswith("Ограничение revenue_contract")
+                            and "Synthetic 52-week" in row[1] for row in summary))
+        self.assertEqual(len(workbook["Итог"]._charts), 1)
+        funnel = list(workbook["Воронка"].values)
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.actual_estimate.eligible_patients") and row[1] == 120
+                            for row in funnel))
+        self.assertTrue(any(isinstance(row[0], str) and "manufacturer_net_rub_per_pack" in str(row[1]) for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.scenario_assumptions.access_basis")
+                            and row[1] == "Synthetic access sensitivity" for row in funnel))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("revenue_contract.protocol_applicability")
+                            and row[1] == "verified" for row in funnel))
+        sources = list(workbook["Источники"].values)
+        self.assertTrue(any(isinstance(row[1], str) and row[1] == "https://example.org/cohort" for row in sources))
+        evidence = list(workbook["Доказательства"].values)
+        cohort_evidence = next(row for row in evidence
+                               if isinstance(row[0], str) and row[0].endswith("actual_estimate.eligible_patients"))
+        self.assertEqual(cohort_evidence[3], "estimate")
+        self.assertEqual(cohort_evidence[5], "RU")
+        self.assertEqual(cohort_evidence[6], "year")
+
+
+
+
+    def test_xlsx_handles_empty_and_partial_dossier_contracts_without_fabricated_values(self):
+        result = preliminary()
+        result["indication_dossiers"][0]["commercial_contract"]["reference_scenario_groups"] = []
+        result["indication_dossiers"][0]["preliminary_potential"] = {
+            "revenue_contract": {
+                "scope": None,
+                "actual_estimate": None,
+                "benchmarks": None,
+                "revenue_scenarios": None,
+                "first_missing_link": None,
+                "usable_in_financial_model": False,
+            }
+        }
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        self.assertTrue(any(isinstance(row[0], str) and row[0] == "Коммерческий вывод · synthetic condition"
+                            for row in summary))
+        self.assertFalse(any(isinstance(row[0], str) and row[0].startswith("Сценарная выручка досье")
+                             for row in summary))
+        self.assertEqual(len(workbook["Итог"]._charts), 0)
+
+    def test_xlsx_reads_revenue_contract_from_label_dossier_container(self):
+        result = preliminary_with_revenue_contract()
+        dossier = result["indication_dossiers"].pop()
+        revenue_contract = dossier.pop("preliminary_potential")["revenue_contract"]
+        dossier["commercial_contract"]["funnel"]["revenue_contract"] = revenue_contract
+        result["label_indication_dossiers"] = {"dossiers": [dossier]}
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        self.assertTrue(any(isinstance(row[0], str) and row[0] == "Коммерческий вывод · synthetic condition"
+                            for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0] == "Когорта · численность eligible · synthetic condition"
+                            and row[1] == 120 for row in summary))
+        self.assertTrue(any(isinstance(row[0], str) and row[0].endswith("optimistic · не NPV")
+                            and row[1] == 300000 for row in summary))
+        self.assertEqual(len(workbook["Итог"]._charts), 1)
+
+
+    def test_verified_cohort_remains_actual_and_is_separate_from_scenario_revenue(self):
+        result = preliminary_with_revenue_contract()
+        contract = result["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
+        contract["actual_estimate"]["eligible_patients"]["status"] = "verified"
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        eligible = next(row for row in summary
+                        if row[0] == "Когорта · численность eligible · synthetic condition")
+        annual = next(row for row in summary
+                      if isinstance(row[0], str) and row[0].startswith("Оценка выручки досье"))
+        self.assertEqual(eligible[1], 120)
+        self.assertIsNone(annual[1])
+        scenario_rows = [row for row in summary
+                         if isinstance(row[0], str) and row[0].startswith("Сценарная выручка досье")]
+        self.assertEqual([row[1] for row in scenario_rows], [100000, 200000, 300000])
+        self.assertEqual(len(workbook["Итог"]._charts), 1)
+
+    def test_protocol_unverified_cohort_stays_benchmark_and_does_not_create_revenue(self):
+        result = preliminary_with_revenue_contract()
+        contract = result["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
+        contract["actual_estimate"]["eligible_patients"] = {
+            "value": None, "unit": "patients_RU", "status": "missing", "country": "RU",
+            "date": "2026", "date_precision": "year", "source": None, "method": None,
+            "assumption": None, "reason": "Protocol applicability is not verified.",
+        }
+        contract["benchmarks"]["protocol_unverified_cohort"] = {
+            "value": 800, "unit": "patients_RU", "status": "benchmark", "country": "RU",
+            "date": "2026", "date_precision": "year",
+            "source": [{"url": "https://example.org/cohort-candidate", "locator": "candidate table"}],
+            "method": "Source-backed candidate count; protocol match is partial.",
+            "assumption": None, "reason": "Candidate is not eligible until protocol criteria are matched.",
+        }
+        contract["protocol_applicability"] = {
+            "status": "missing", "match_status": "partial", "date": "2026",
+            "date_precision": "year", "source": {"url": "https://example.org/protocol", "locator": "criteria"},
+            "method": "Conservative criteria comparison.",
+            "reason": "Severity and treatment-line criteria remain unresolved.",
+            "missing_criteria": ["severity", "treatment_line"],
+        }
+        contract["first_missing_link"] = {
+            "field": "protocol_applicability", "stage": "trial_eligibility",
+            "required_evidence": "Resolve severity and treatment-line criteria.",
+            "next_action": "Verify the selected protocol against the source-defined target cohort.",
+            "reason": "The selected study is only partially applicable.",
+        }
+        for scenario in contract["revenue_scenarios"]:
+            scenario["manufacturer_revenue"] = {
+                "value": None, "unit": "RUB_per_52_week_equivalent_year", "status": "missing",
+                "country": "RU", "date": "2026", "date_precision": "year", "source": None,
+                "method": None, "assumption": None, "reason": "Blocked by protocol applicability.",
+            }
+            scenario["blocked_by"] = ["protocol_applicability"]
+            scenario["first_blocked_stage"] = "trial_eligibility"
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        eligible = next(row for row in summary
+                        if row[0] == "Когорта · численность eligible · synthetic condition")
+        candidate = next(row for row in summary
+                         if isinstance(row[0], str) and row[0].startswith("Непроверенный кандидат когорты"))
+        self.assertIsNone(eligible[1])
+        self.assertIn('"value":800', candidate[1])
+        self.assertIn('"status":"benchmark"', candidate[1])
+        scenario_rows = [row for row in summary
+                         if isinstance(row[0], str) and row[0].startswith("Сценарная выручка досье")]
+        self.assertEqual(len(scenario_rows), 3)
+        self.assertTrue(all(row[1] is None for row in scenario_rows))
+        self.assertEqual(len(workbook["Итог"]._charts), 0)
+        funnel = list(workbook["Воронка"].values)
+        candidate_funnel = next(row for row in funnel
+                                if isinstance(row[0], str)
+                                and row[0].endswith("revenue_contract.benchmarks.protocol_unverified_cohort"))
+        self.assertEqual(candidate_funnel[1], 800)
+        self.assertEqual(candidate_funnel[3], "benchmark")
+        evidence = list(workbook["Доказательства"].values)
+        candidate_evidence = next(row for row in evidence
+                                  if isinstance(row[0], str)
+                                  and row[0].endswith("benchmarks.protocol_unverified_cohort"))
+        self.assertEqual(candidate_evidence[11], "Candidate is not eligible until protocol criteria are matched.")
+        missing_row = next(row for row in funnel
+                           if isinstance(row[0], str) and row[0].endswith("revenue_contract.first_missing_link"))
+        self.assertEqual(missing_row[9], "The selected study is only partially applicable.")
+        self.assertEqual(missing_row[10], "Resolve severity and treatment-line criteria.")
+        self.assertEqual(missing_row[11], "Verify the selected protocol against the source-defined target cohort.")
+        revenue_header = next(row for row in summary if len(row) > 9 and row[4] == "Выручка")
+        self.assertEqual(revenue_header[9], "Причина пропуска")
+        pessimistic = next(row for row in summary if len(row) > 9 and row[3] == "pessimistic")
+        self.assertEqual(pessimistic[9], "Blocked by protocol applicability.")
+
+    def test_empty_revenue_contract_scenarios_remain_blank_without_chart_or_zero(self):
+        result = preliminary_with_revenue_contract()
+        for scenario in result["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["revenue_scenarios"]:
+            scenario["manufacturer_revenue"]["value"] = None
+            scenario["manufacturer_revenue"]["status"] = "missing"
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        summary = list(workbook["Итог"].values)
+        scenario_rows = [row for row in summary if isinstance(row[0], str) and "Сценарная выручка досье" in row[0]]
+        self.assertEqual(len(scenario_rows), 3)
+        self.assertTrue(all(row[1] is None for row in scenario_rows))
+        self.assertEqual(len(workbook["Итог"]._charts), 0)
+
+    def test_route_matrix_keeps_owner_npvs_numeric_and_separate(self):
+        routes = {}
+        for route in ("development", "licensing", "localization", "rights_acquisition"):
+            scenarios = {}
+            for name in ("pessimistic", "base", "optimistic"):
+                scenarios[name] = {"perspectives": {
+                    "izvarino": {"status": "complete", "expected_npv": 2_370_000 if route == "localization" else 400_000},
+                    "manufacturing_partner": {"status": "complete", "expected_npv": 45_000} if route == "localization"
+                        else {"status": "not_modelled", "expected_npv": None},
+                }}
+            routes[route] = {"status": "modelled", "scenarios": scenarios}
+        result = {"schema": "pharmaradar.commercial.route_comparison.v1", "status": "reviewed_comparison_not_decision",
+                  "basis": {"currency": "RUB"}, "routes": routes,
+                  "refusal": {"status": "scenario_assumption", "expected_npv": 0},
+                  "calculations": {}}
+        book = load_workbook(BytesIO(render(result)), data_only=True)
+        self.assertIn("Матрица маршрутов", book.sheetnames)
+        matrix = book["Матрица маршрутов"]
+        self.assertEqual(matrix["E4"].value, 2_370_000)
+        self.assertEqual(matrix["F4"].value, 45_000)
+        self.assertEqual(matrix["E5"].value, 400_000)
+        self.assertEqual(matrix["E6"].value, 0)
+        self.assertEqual(matrix["E4"].data_type, "n")
+        self.assertEqual(matrix["F4"].data_type, "n")
 
     def test_formula_text_is_exported_as_text(self):
         molecule = "=HYPERLINK(" + chr(34) + "https://evil" + chr(34) + ")"

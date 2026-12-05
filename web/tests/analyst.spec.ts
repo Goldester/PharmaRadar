@@ -238,7 +238,7 @@ test("scenario envelopes are routed to the reviewed scenario engine", async ({ p
   }
   await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
-  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "scenarios", payload: envelope })
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "scenarios", payload: JSON.stringify(envelope), demo_profile: false })
   await expect(page.getByRole("link", { name: "Скачать XLSX" })).toBeVisible()
 })
 
@@ -255,7 +255,7 @@ test("route comparison envelopes are routed to the reviewed route engine", async
   const envelope = { schema: "pharmaradar.commercial.route_comparison.v1", routes: { development: { cases: {} } } }
   await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
-  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "route-comparison", payload: envelope })
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "route-comparison", payload: JSON.stringify(envelope), demo_profile: false })
 })
 
 test("financial submission cannot bypass review", async ({ page }) => {
@@ -266,4 +266,164 @@ test("financial submission cannot bypass review", async ({ page }) => {
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
   await expect(page.getByRole("alert")).toBeVisible()
   await expect(page.getByText("Пациенты и выручка")).toHaveCount(0)
+})
+
+
+test("financial JSON upload preserves the exact original text for server validation", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  let submitted: Record<string, unknown> | undefined
+  await page.route("**/api/v1/jobs", async (route) => {
+    submitted = route.request().postDataJSON()
+    await route.fulfill({ json: { id: "raw-finance-job", status: "queued", progress: "Ожидание", result: null, error: null } })
+  })
+  await page.route("**/api/v1/jobs/raw-finance-job", async (route) => route.fulfill({
+    json: { id: "raw-finance-job", status: "done", progress: "Готово", result: { schema: "pharmaradar.commercial.route_comparison.v1", routes: {}, calculations: {} }, error: null },
+  }))
+  const raw = '{\n  "schema": "pharmaradar.commercial.route_comparison.v1",\n  "routes": { "development": { "cases": {} } }\n}\n'
+  await page.getByLabel("Открыть пакет для проверки").setInputFiles({
+    name: "route-comparison.json", mimeType: "application/json", buffer: Buffer.from(raw),
+  })
+  await expect(page.getByRole("textbox", { name: "Пакет проверки" })).toHaveValue(raw)
+  await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
+  await expect.poll(() => submitted).toMatchObject({
+    kind: "finance", operation: "route-comparison", payload: raw, demo_profile: false,
+  })
+})
+
+test("revenue contract UI separates protocol-unverified cohort and shows scenario blockers and sources", async ({ page }) => {
+  let submitted: Record<string, unknown> | undefined
+  const contract = {
+    status: "partial_scenarios",
+    scope: { territory: "RU", period: "2026" },
+    actual_estimate: {
+      eligible_patients: {
+        value: null, unit: "patients_RU", status: "missing",
+        reason: "Protocol applicability has not been verified.",
+      },
+      annual_manufacturer_revenue: {
+        value: null, unit: "RUB_per_52_week_equivalent_year", status: "missing",
+        reason: "Missing access, share, pack coefficient and net price.",
+      },
+    },
+    benchmarks: {
+      registered_ceiling: { value: null, unit: "RUB_per_pack", status: "missing" },
+      protocol_unverified_cohort: {
+        value: 800, unit: "patients_RU", status: "benchmark",
+        reason: "Candidate cohort is not eligible until protocol criteria are matched.",
+        source: [{ url: "https://example.org/dupilumab-cohort", locator: "Table 1" }],
+      },
+    },
+    protocol_applicability: {
+      status: "missing", match_status: "partial",
+      reason: "Severity and treatment-line criteria remain unresolved.",
+      missing_criteria: ["severity", "treatment_line"],
+      source: { url: "https://clinicaltrials.gov/study/NCT01859988", locator: "Eligibility criteria" },
+    },
+    scenario_assumptions: {
+      eligible_population_basis: "Source-backed RU cohort; protocol applicability unresolved",
+      access_basis: "Explicit scenario input required",
+      share_basis: "Explicit scenario input required",
+      price_basis: "Manufacturer net price required",
+    },
+    revenue_scenarios: [{
+      scenario_id: "pessimistic",
+      status: "blocked",
+      manufacturer_revenue: {
+        value: null, unit: "RUB_per_52_week_equivalent_year", status: "missing",
+        reason: "Blocked by protocol applicability.",
+      },
+      blocked_by: ["protocol_applicability"],
+      first_blocked_stage: "trial_eligibility",
+    }],
+    first_missing_link: {
+      field: "protocol_applicability", stage: "trial_eligibility",
+      reason: "The selected study is only partially applicable.",
+      required_evidence: "Resolve severity and treatment-line criteria.",
+      next_action: "Verify the selected protocol against the source-defined target cohort.",
+    },
+    limitation: "The unverified cohort candidate is a benchmark, not confirmed eligible patients.",
+    usable_in_financial_model: false,
+  }
+  const dossier = {
+    molecule: "Dupilumab",
+    status: "preliminary",
+    identity_resolution: { molecule_id: "CHEMBL1201585", international_inn_candidate: "dupilumab" },
+    indication_dossiers: [{
+      indication: "atopic dermatitis",
+      anchor_nct: "NCT01859988",
+      discovery: {
+        cohort: {
+          conditions: ["Atopic dermatitis"],
+          source: { url: "https://clinicaltrials.gov/study/NCT01859988" },
+        },
+      },
+      therapeutic_alternatives: { candidates: [] },
+      preliminary_potential: { revenue_contract: contract },
+    }],
+  }
+  await page.route("**/api/v1/jobs", async (route) => {
+    submitted = route.request().postDataJSON()
+    await route.fulfill({ json: { id: "dupilumab-dossier-job", status: "queued", progress: "Ожидание", result: null, error: null } })
+  })
+  await page.route("**/api/v1/jobs/dupilumab-dossier-job", async (route) => route.fulfill({
+    json: { id: "dupilumab-dossier-job", status: "done", progress: "Готово", result: dossier, error: null },
+  }))
+  await page.goto("/#commercial")
+  await page.getByRole("textbox", { name: "Вещество" }).fill("дупилумаб")
+  await page.getByRole("button", { name: "Собрать досье" }).click()
+  await expect.poll(() => submitted).toMatchObject({ kind: "commercial", query: "дупилумаб" })
+  const indication = page.getByLabel("Показание и опорный протокол")
+  await expect(indication).toBeVisible()
+  await expect(indication).toContainText("NCT01859988")
+  await page.getByText("Популяция, цены и сценарии").click()
+  await expect(page.getByText("Численность целевой когорты (eligible)", { exact: true })).toBeVisible()
+  await expect(page.getByText("Непроверенный кандидат когорты")).toBeVisible()
+  await expect(page.getByText("800 patients_RU")).toBeVisible()
+  await expect(page.getByText("Первый недостающий элемент: Применимость критериев исследования к целевой когорте")).toBeVisible()
+  await expect(page.getByText("Требуемое доказательство: Resolve severity and treatment-line criteria.")).toBeVisible()
+  await expect(page.getByText("Следующее действие: Verify the selected protocol against the source-defined target cohort.")).toBeVisible()
+  await expect(page.getByText("Эти сценарии не передаются в NPV.")).toBeVisible()
+  const sources = page.getByText("Источники, даты, локаторы, допущения и пробелы revenue_contract")
+  await expect(sources).toBeVisible()
+  await sources.click()
+  await page.getByText("benchmarks", { exact: true }).click()
+  await page.getByText("protocol_unverified_cohort", { exact: true }).click()
+  await page.getByText("Источник · 1").click()
+  await page.getByText("1.", { exact: true }).click()
+  await expect(page.getByText("https://example.org/dupilumab-cohort")).toBeVisible()
+})
+
+test("demo package is available only when the server confirms the isolated demo profile", async ({ page }) => {
+  let isDemoProfile = false
+  await page.route("**/api/v1/status*", async (route) => {
+    await route.fulfill({
+      status: 200,
+      headers: { "cache-control": "no-store" },
+      json: { demo_profile: isDemoProfile },
+    })
+  })
+  await page.goto("/#commercial?tab=1")
+  await expect(page.getByRole("button", { name: "Загрузить пример" })).toHaveCount(0)
+  isDemoProfile = true
+  await page.reload()
+  await expect(page.getByRole("button", { name: "Загрузить пример" })).toBeVisible()
+  let submitted: Record<string, unknown> | undefined
+  const rawDemo = '{\n  "schema": "pharmaradar.commercial.route_comparison.v1",\n  "demo_profile": true,\n  "demo_disclaimer": "synthetic",\n  "baseline_phase": 2.0,\n  "routes": {}\n}\n'
+  const demo = JSON.parse(rawDemo)
+  await page.route("**/api/v1/jobs", async (route) => {
+    submitted = route.request().postDataJSON()
+    await route.fulfill({ json: { id: "demo-package-job", status: "queued", progress: "Ожидание", result: null, error: null } })
+  })
+  await page.route("**/api/v1/jobs/demo-package-job", async (route) => route.fulfill({
+    json: { id: "demo-package-job", status: "done", progress: "Готово", result: demo, error: null },
+  }))
+  await page.route("**/api/v1/jobs/demo-package-job/result", async (route) => route.fulfill({
+    status: 200, contentType: "application/json", body: rawDemo,
+  }))
+  await page.getByRole("button", { name: "Загрузить пример" }).click()
+  await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "demo-package", demo_profile: true })
+  await expect(page.getByText("Полный демонстрационный пакет загружен в редактор")).toBeVisible()
+  const editor = page.getByRole("textbox", { name: "Пакет проверки" })
+  await expect(editor).toHaveValue(rawDemo)
+  await expect(editor).toHaveValue(/"baseline_phase": 2\.0/)
 })
