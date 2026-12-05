@@ -143,6 +143,7 @@ def therapy_detail(result):
             )) for row in context.get("official_statistics", [])
         ],
     )
+    summary["source_diagnostics"] = result.get("_acceptance_diagnostics")
     return summary
 
 
@@ -154,6 +155,7 @@ def main():
         help="Run ICD therapy-map cases without the linked INN commercial probes",
     )
     args = parser.parse_args()
+    failed_cases = []
     with TemporaryDirectory(prefix="pharmaradar-therapy-matrix-") as profile:
         assert all(
             not (Path(profile) / (name + ".json")).exists()
@@ -176,11 +178,24 @@ def main():
                     summary = therapy_detail(result)
                     report(f"{code} · {role}", summary)
                     if summary["job"] != "done" or summary["error"]:
-                        raise RuntimeError(f"Therapy-map source run failed for {code}: {summary}")
+                        diagnostics = summary.get("source_diagnostics") or {}
+                        history = diagnostics.get("progress_history") or []
+                        failed_cases.append({
+                            "scenario": code,
+                            "reason": "job_failed_or_timeout",
+                            "job": summary["job"],
+                            "error": summary["error"],
+                            "last_progress": history[-3:],
+                        })
+                        continue
                     if summary["selected"] != code:
-                        raise RuntimeError(
-                            f"ICD resolver selected {summary['selected']!r}, expected {code!r}"
-                        )
+                        failed_cases.append({
+                            "scenario": code,
+                            "reason": "wrong_selected_code",
+                            "selected": summary["selected"],
+                            "expected": code,
+                        })
+                        continue
                     if code == "N18":
                         jp = next((p for p in summary["country_details"] if p["country"] == "JP"), {})
                         source_doc = next((
@@ -189,13 +204,22 @@ def main():
                             and d.get("full_text_status") == "found"
                         ), None)
                         if not source_doc:
-                            raise RuntimeError("N18 Japan full-text source PMID 38713253 / PMC11116248 was not discovered")
-                        if (
+                            failed_cases.append({
+                                "scenario": "N18",
+                                "reason": "licensed_full_text_not_found",
+                                "pmid": "38713253",
+                                "pmcid": "PMC11116248",
+                            })
+                        elif (
                             source_doc.get("full_text_status") != "found"
                             or source_doc.get("full_text_license") != "https://creativecommons.org/licenses/by/4.0/"
                             or not source_doc.get("full_text_sha256")
                         ):
-                            raise RuntimeError(f"N18 Japan full-text identity/license/hash not verified: {source_doc}")
+                            failed_cases.append({
+                                "scenario": "N18",
+                                "reason": "full_text_identity_license_or_hash_not_verified",
+                                "source_doc": source_doc,
+                            })
                         n18_rows = [
                             r for r in jp.get("guideline_evidence", [])
                             if r.get("doc_id") == "JP:JSN:CKD:2023:2024-english-digest"
@@ -205,7 +229,11 @@ def main():
                             or r.get("line_status") != "not_stated_in_source"
                             for r in n18_rows
                         ):
-                            raise RuntimeError(f"N18 CKD recommendation cohorts/line status not preserved: {n18_rows}")
+                            failed_cases.append({
+                                "scenario": "N18",
+                                "reason": "cohort_or_unknown_line_semantics_not_preserved",
+                                "rows": n18_rows,
+                            })
                 for query, expected in TEXT_CASES:
                     result = run(
                         client, kind="therapy", query=query, live=True,
@@ -214,49 +242,83 @@ def main():
                     summary = therapy_detail(result)
                     report(f"{query} · text name", summary)
                     if summary["job"] != "done" or summary["error"] or summary["selected"] != expected:
-                        raise RuntimeError(
-                            f"Text-name resolution for {query!r} selected {summary['selected']!r}; expected {expected}"
-                        )
+                        failed_cases.append({
+                            "scenario": f"{query} · text name",
+                            "reason": "text_resolution_failed",
+                            "job": summary["job"],
+                            "error": summary["error"],
+                            "selected": summary["selected"],
+                            "expected": expected,
+                            "source_diagnostics": summary.get("source_diagnostics"),
+                        })
                 result = run(
                     client, kind="therapy", query=AMBIGUOUS_QUERY, live=True,
                     icd_consent=True, timeout=150,
                 )
                 summary = therapy_detail(result)
                 report(f"{AMBIGUOUS_QUERY} · ambiguous text", summary)
-                if (summary["job"] != "done" or summary["error"]
-                        or summary.get("resolution") != "ambiguous"
-                        or len(summary.get("candidates") or []) < 2
-                        or summary.get("selected") is not None):
-                    raise RuntimeError(
-                        f"Ambiguous query did not preserve candidate selection: {summary}"
-                    )
-                # The UI's candidate buttons resubmit the same query with the
-                # selected disease ID. Verify that this follow-up resolves the
-                # ambiguity instead of merely hiding the candidate list.
-                selected_code = "C34"
-                candidate = next(
-                    (row for row in (result.get("resolution", {}).get("candidates") or [])
-                     if row.get("code") == selected_code),
-                    None,
+                ambiguous_ok = (
+                    summary["job"] == "done"
+                    and not summary["error"]
+                    and summary.get("resolution") == "ambiguous"
+                    and len(summary.get("candidates") or []) >= 2
+                    and summary.get("selected") is None
                 )
-                if not candidate or not candidate.get("id"):
-                    raise RuntimeError(
-                        f"Ambiguous query did not offer selectable candidate {selected_code}: {summary}"
+                if not ambiguous_ok:
+                    failed_cases.append({
+                        "scenario": f"{AMBIGUOUS_QUERY} · ambiguous text",
+                        "reason": "ambiguous_query_did_not_preserve_candidates",
+                        "job": summary["job"],
+                        "error": summary["error"],
+                        "resolution": summary.get("resolution"),
+                        "selected": summary.get("selected"),
+                        "candidate_count": len(summary.get("candidates") or []),
+                    })
+                else:
+                    # The UI's candidate buttons resubmit the same query with the
+                    # selected disease ID. Verify that this follow-up resolves the
+                    # ambiguity instead of merely hiding the candidate list.
+                    selected_code = "C34"
+                    candidate = next(
+                        (row for row in (result.get("resolution", {}).get("candidates") or [])
+                         if row.get("code") == selected_code),
+                        None,
                     )
-                selected_id = candidate["id"]
-                selected_result = run(
-                    client, kind="therapy", query=AMBIGUOUS_QUERY,
-                    selection=selected_id, live=True,
-                    icd_consent=True, timeout=150,
-                )
-                selected_summary = therapy_detail(selected_result)
-                report(f"{AMBIGUOUS_QUERY} · user selection {selected_code}", selected_summary)
-                if (selected_summary["job"] != "done" or selected_summary["error"]
-                        or selected_summary.get("resolution") != "resolved"
-                        or selected_summary.get("selected") != selected_code):
-                    raise RuntimeError(
-                        f"Ambiguous query selection {selected_code} did not resolve: {selected_summary}"
-                    )
+                    if not candidate or not candidate.get("id"):
+                        failed_cases.append({
+                            "scenario": f"{AMBIGUOUS_QUERY} · user selection {selected_code}",
+                            "reason": "selectable_candidate_missing",
+                            "candidate_code": selected_code,
+                        })
+                    else:
+                        selected_id = candidate["id"]
+                        selected_result = run(
+                            client, kind="therapy", query=AMBIGUOUS_QUERY,
+                            selection=selected_id, live=True,
+                            icd_consent=True, timeout=150,
+                        )
+                        selected_summary = therapy_detail(selected_result)
+                        report(f"{AMBIGUOUS_QUERY} · user selection {selected_code}", selected_summary)
+                        if (selected_summary["job"] != "done" or selected_summary["error"]
+                                or selected_summary.get("resolution") != "resolved"
+                                or selected_summary.get("selected") != selected_code):
+                            failed_cases.append({
+                                "scenario": f"{AMBIGUOUS_QUERY} · user selection {selected_code}",
+                                "reason": "explicit_candidate_selection_failed",
+                                "job": selected_summary["job"],
+                                "error": selected_summary["error"],
+                                "resolution": selected_summary.get("resolution"),
+                                "selected": selected_summary.get("selected"),
+                            })
+                report("therapy-map acceptance summary", {
+                    "therapy_cases": [code for code, _ in THERAPY_CASES],
+                    "text_cases": [query for query, _ in TEXT_CASES],
+                    "ambiguous_query": AMBIGUOUS_QUERY,
+                    "explicit_selection": "C34",
+                    "failed_cases": failed_cases,
+                })
+                if failed_cases:
+                    raise SystemExit(1)
 
                 if not args.therapy_only:
                     for inn in MOLECULE_CASES:
