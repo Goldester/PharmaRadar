@@ -173,3 +173,17 @@ A source-defined target definition may mark each criterion as \`required\`, \`no
 - The disease/subtype criterion must remain required; age, severity, treatment line and contraindications can be explicitly non-applicable when the source supports that scope.
 - Direct cohort counts and every denominator-chain final filter must match both the criterion text and its applicability map.
 - A narrower trial age band is not treated as equivalent to a broader market target age band. The disease name supplied by the user is not evidence that the protocol studied that disease.
+
+## Trial-discovery counts
+
+\`indication_inventory.trial_count_evidence\` describes only the bounded ClinicalTrials.gov result set:
+
+- \`value\`: distinct NCT count
+- \`status\`: \`benchmark\`
+- \`unit\`: \`studies\`
+- \`country\`: \`global\`
+- \`date\` / \`date_precision\`: latest available registry update or source receipt date
+- \`source\`: the distinct NCT source receipts
+- \`method\`: bounded-result count, explicitly not a total-trial-universe count or a patient/population denominator
+
+Finance must never use this count as Russian patients, eligible population, demand or treatment volume.
