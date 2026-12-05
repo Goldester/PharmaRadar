@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test"
 
 test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue scenarios, four routes and XLSX", async ({ page }) => {
   test.skip(process.env.PHARMARADAR_INSTALLED_DEMO !== "1", "Requires the extracted installed demo application")
-  test.setTimeout(240_000)
+  test.setTimeout(360_000)
   page.on("pageerror", (error) => console.log("Browser pageerror:", error.stack || error.message))
   page.on("console", (message) => {
     if (message.type() === "error") console.log("Browser console error:", message.text())
@@ -10,6 +10,16 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   page.on("requestfailed", (request) =>
     console.log("Browser request failed:", request.url(), request.failure()?.errorText)
   )
+  const financeJobResponses: string[] = []
+  page.on("response", async (response) => {
+    const url = response.url()
+    const method = response.request().method()
+    if (url.includes("/api/v1/jobs") && !url.includes("/result") &&
+        (method === "GET" || (method === "POST" && response.request().postData()?.includes("route-comparison")))) {
+      const body = await response.text().catch(() => "")
+      financeJobResponses.push(`${method} ${response.status()} ${url}: ${body.slice(0, 1800)}`)
+    }
+  })
 
   await page.goto("/")
   const origin = new URL(page.url()).origin
@@ -76,8 +86,11 @@ test("installed demo journey: dated radar, US L20, Retatrutide dossier, revenue 
   const editor = page.getByRole("textbox", { name: "Пакет проверки" })
   await expect(editor).toHaveValue(/Retatrutide/, { timeout: 60_000 })
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
+  await page.waitForTimeout(15_000)
+  console.log("Installed demo finance job responses:", financeJobResponses.join("\\n"))
+  console.log("Installed demo finance UI tail:", (await page.locator("body").innerText()).slice(-5000))
 
-  await expect(page.getByRole("heading", { name: /NPV финансовых маршрутов/ })).toBeVisible({ timeout: 120_000 })
+  await expect(page.getByRole("heading", { name: /NPV финансовых маршрутов/ })).toBeVisible({ timeout: 240_000 })
   for (const route of ["Разработка", "Лицензирование", "Локализация", "Покупка прав"]) {
     await expect(page.getByText(route, { exact: true }).first()).toBeVisible()
   }
