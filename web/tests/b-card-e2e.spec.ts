@@ -169,7 +169,7 @@ test("two expert forms, stale identity rejection and no finance bypass",async({p
 
 test("README launch from clean unpacked ZIP uses the packaged client without overrides",async({page,request})=>{
   const normal=process.env.PHARMARADAR_ZIP_URL
-  test.skip(!normal,"Run tools/b_acceptance_zip.py for ordinary launch acceptance")
+  test.skip(!normal,"Set PHARMARADAR_ZIP_URL to run installed-package acceptance")
   const url=normal!
   const html=readFileSync(join(root,"pharmaradar","static","index.html"))
   const actual=await request.get(url+"/")
@@ -247,7 +247,7 @@ test("structured assumptions preserve identity and invalidate only commercial ap
 test("ordinary README process: upload pending packet, fill forms, approve, calculate, export XLSX and reject stale finance",async({page},info)=>{
   test.setTimeout(180_000)
   const normal=process.env.PHARMARADAR_ZIP_URL
-  test.skip(!normal,"Run tools/b_acceptance_zip.py for ordinary launch acceptance")
+  test.skip(!normal,"Set PHARMARADAR_ZIP_URL to run installed-package acceptance")
   await page.goto(normal+"/#commercial?tab=1")
   const nct="NCT00000001", label="Synthetic only", indication="Synthetic condition"
   // Fabricated source receipts are deliberately test-only and never stored in
