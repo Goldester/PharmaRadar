@@ -450,6 +450,13 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
                    "; missing: " + ", ".join(gaps) +
                    "; conflicts: " + ", ".join(x.get("field", "") for x in conflicts) +
                    ". Confirm age, subtype, severity, treatment line and exclusions before using the candidate count.")
+    if official_statistics and not exact:
+        years = ", ".join(sorted({str(x.get("year")) for x in official_statistics if x.get("year") is not None}))
+        missing += (" Russian registered-population benchmark available" +
+                    (" for " + years if years else "") +
+                    ", but it is not a drug-eligible cohort. Match trial/product criteria to age, subtype, "
+                    "severity, treatment line and contraindications; obtain compatible subgroup counts "
+                    "and conditional clinical fractions before deriving eligible patients.")
     if ad and not definition:
         missing += " Adult moderate/severe AD suitable for dupilumab, not historical systemic-treatment proxy."
     pack = funnel["actual"]["inputs"]["packs_per_treated_patient_year"]
@@ -472,12 +479,22 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
             "country": target.get("territory"), "date": target.get("period"),
             "method": protocol_candidate.get("formula"),
         }
+    source_coverage = {k:v for k,v in bundle.items()
+                       if k not in {"records", "published_records", "reference_records", "official_statistics_records"}}
+    statistics_index = source_coverage.get("official_statistics_index")
+    if isinstance(statistics_index, dict) and isinstance(statistics_index.get("live_searches"), list):
+        source_coverage["official_statistics_index"] = {
+            **statistics_index,
+            "live_searches": [item for item in statistics_index["live_searches"]
+                              if isinstance(item, dict)
+                              and concept(item.get("matched_indication")) == concept(target.get("indication"))],
+        }
     return {"schema": SCHEMA, "scope": target, "criteria": criteria,
             "criteria_source": definition["source"] if definition else None,
             "protocol_context": protocol, "protocol_applicability": protocol_applicability,
             "protocol_unverified_candidate": protocol_unverified_candidate,
-            "source_coverage": {k:v for k,v in bundle.items() if k not in {"records", "published_records", "reference_records", "official_statistics_records"}},
-            "status": "scoped_estimate" if exact else "protocol_applicability_unverified" if protocol_candidate and not protocol_verified else "historical_scenario_available" if hist or publications or historical else "denominator_available_missing_filters" if denominators else "missing_eligible_denominator",
+            "source_coverage": source_coverage,
+            "status": "scoped_estimate" if exact else "protocol_applicability_unverified" if protocol_candidate and not protocol_verified else "historical_scenario_available" if hist or publications or historical else "denominator_available_missing_filters" if denominators or official_statistics else "missing_eligible_denominator",
             "eligible_patients": eligible, "demand_estimate": demand,
             "eligible_estimate": exact, "historical_scenarios": hist, "historical_normalized_estimates": historical,
             "published_cohort_estimates": publications,

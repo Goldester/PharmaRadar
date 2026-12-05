@@ -19,6 +19,19 @@ MAX_FILE = 32 * 1024**2
 CELL = re.compile(r'[A-Z]{1,3}[1-9]\d{0,5}')
 ICD = re.compile(r'[A-Z]\d{2}(?:\.[A-Z0-9]{1,4})?')
 
+DIAREGISTRY_SOURCE = {
+    "provider": "diaregistry",
+    "url": "https://sd.diaregistry.ru/content/o-proekte.html",
+    "codes": ["E11"],
+    "aliases": [
+        "сахарный диабет 2 типа", "сахарный диабет ii типа",
+        "сахарный диабет второго типа", "сд2",
+        "type 2 diabetes mellitus", "type 2 diabetes", "diabetes mellitus type 2",
+    ],
+    "title": "Распространенность СД 2 типа в РФ",
+    "organization": "ГНЦ РФ ФГБУ «НМИЦ эндокринологии им. академика И.И. Дедова» Минздрава России",
+}
+
 
 def digest(raw):
     return sha256(raw).hexdigest()
@@ -174,3 +187,155 @@ def matching(rows, indication, normalize):
     term = normalize(indication)
     return [dict(r, match_scope='related_group_not_exact' if r['scope']=='reported_group' else 'exact_asserted_scope')
             for r in rows if r['scope'] != 'population_only' and term in {normalize(x) for x in [*r['codes'], *r['aliases']]}]
+
+
+
+def _registry_key(value):
+    import unicodedata
+    text = unicodedata.normalize("NFKC", str(value or "")).casefold().replace("ё", "е")
+    return " ".join(re.sub(r"[^a-z0-9а-я]+", " ", text).split())
+
+
+def _registry_count(value):
+    text = re.sub(r"[\s\u00a0\u202f]", "", str(value or ""))
+    if not re.fullmatch(r"\d+", text):
+        raise ValueError("invalid registry count")
+    return int(text)
+
+
+def _registry_rate(value):
+    text = str(value or "").replace("\u00a0", "").replace("\u202f", "").replace(" ", "").replace(",", ".")
+    if not re.fullmatch(r"\d+(?:\.\d+)?", text):
+        raise ValueError("invalid registry rate")
+    return float(text)
+
+
+def parse_diaregistry(raw, *, retrieved_at=None, sha256=None, network_status="unknown"):
+    """Parse only the labelled national T2D row; never infer subtype or eligible patients."""
+    from lxml import html
+
+    root = html.fromstring(raw)
+    heading = None
+    heading_text = ""
+    for node in root.iter():
+        text = " ".join(" ".join(node.itertext()).split())
+        if len(text) <= 220 and "распространенность сд 2 типа" in _registry_key(text):
+            if re.search(r"\d{2}\.\d{2}\.\d{4}", text):
+                heading, heading_text = node, text
+                break
+    if heading is None:
+        raise ValueError("registry_t2d_heading_missing")
+    date_match = re.search(r"(\d{2})\.(\d{2})\.(\d{4})", heading_text)
+    if not date_match:
+        raise ValueError("registry_observation_date_missing")
+    day, month, year = (int(x) for x in date_match.groups())
+    observed = date(year, month, day)
+    tables = heading.xpath(".//table")
+    if not tables:
+        tables = heading.xpath("following::table[1]")
+    national = None
+    if tables:
+        for row in tables[0].xpath(".//tr"):
+            cells = row.xpath("./th|./td")
+            if len(cells) < 3:
+                continue
+            labels = [" ".join(" ".join(cell.itertext()).split()) for cell in cells[:3]]
+            region = _registry_key(labels[0])
+            region_count = re.search(r"(\d+)\s*регион", labels[0], re.I)
+            if not region.startswith("рф") or not region_count:
+                continue
+            national = (int(region_count.group(1)), _registry_count(labels[1]), _registry_rate(labels[2]), labels[0])
+            break
+    if national is None:
+        text_nodes = [" ".join(str(x).split()) for x in root.xpath("//text()") if str(x).strip()]
+        heading_index = next((i for i, x in enumerate(text_nodes)
+                              if "распространенность сд 2 типа" in _registry_key(x)), 0)
+        section_nodes = text_nodes[heading_index:]
+        for index, token in enumerate(section_nodes):
+            region_count = re.search(r"рф\s+(\d+)\s+регион\w*", token, re.I)
+            if not region_count:
+                continue
+            tail = token[region_count.end():]
+            if not tail.strip():
+                tail = " ".join(section_nodes[index + 1:index + 6])
+            numbers = re.findall(r"\d+(?:[\s\u00a0\u202f]\d{3})*(?:[.,]\d+)?", tail)
+            if len(numbers) >= 2:
+                regions = int(region_count.group(1))
+                national = (regions, _registry_count(numbers[0]), _registry_rate(numbers[1]),
+                            "РФ " + str(regions) + " регионов")
+                break
+    if national is None:
+        raise ValueError("registry_national_row_missing")
+    regions, count, rate, region_label = national
+    if regions < 1 or count < 0 or rate < 0:
+        raise ValueError("invalid_registry_observation")
+    source_date = observed.isoformat()
+    title = DIAREGISTRY_SOURCE["title"] + " на " + observed.strftime("%d.%m.%Y")
+    population = ("Пациенты с СД2, зарегистрированные в базе клинико-эпидемиологического мониторинга; "
+                  + str(regions) + " регионов РФ")
+    definition = ("Число пациентов с СД2, внесённых в базу клинико-эпидемиологического мониторинга "
+                  "на дату среза; покрытие " + str(regions) +
+                  " регионов. Не включает невыявленных пациентов и не является лекарственно-пригодной когортой.")
+    source = dict(provider=DIAREGISTRY_SOURCE["provider"], url=DIAREGISTRY_SOURCE["url"],
+                  title=title, organization=DIAREGISTRY_SOURCE["organization"],
+                  source_date=source_date, retrieved_at=retrieved_at, sha256=sha256,
+                  network_status=network_status, provenance="public_registry_page_transcription")
+    common = dict(
+        disease="Сахарный диабет II типа", territory="RU",
+        geography="Российская Федерация", geography_level="national",
+        population=population, denominator_definition=definition, method=definition,
+        code_mapping_basis=("E11 is the ICD-10 mapping for the source-labelled T2D group; "
+                            "the registry table labels the disease, not the code."),
+        scope="reported_group", codes=list(DIAREGISTRY_SOURCE["codes"]),
+        aliases=list(DIAREGISTRY_SOURCE["aliases"]), metric="registered_total",
+        year=observed.year, source_date=source_date, status="benchmark",
+        source=source, limitations=("Зарегистрированная популяция регистра, охват указанного числа регионов; "
+                                    "не оценка невыявленного диабета, не клиническая подгруппа и не eligible-когорта."),
+        eligible_population=None, usable_in_financial_model=False,
+        usable_as_eligible_population=False, extrapolation_allowed=False,
+    )
+    return [
+        dict(**common, id="DIAREGISTRY:E11:" + str(observed.year) + ":persons",
+             value=count, unit="persons",
+             locator=dict(section=title, row=region_label, column="кол-во чел.")),
+        dict(**common, id="DIAREGISTRY:E11:" + str(observed.year) + ":per_100000_population",
+             value=rate, unit="per_100000_population",
+             locator=dict(section=title, row=region_label, column="на 100 тыс нас.")),
+    ]
+
+
+def discover(indication, *, fetch, aliases=(), codes=(), network_enabled=True):
+    """Match an indication/ICD code to the permitted source index and fetch its dated aggregate."""
+    aliases = aliases or ()
+    codes = codes or ()
+    terms = {_registry_key(x) for x in [indication, *aliases, *codes] if x}
+    supported = {_registry_key(x) for x in [*DIAREGISTRY_SOURCE["codes"], *DIAREGISTRY_SOURCE["aliases"]]}
+    if not terms.intersection(supported):
+        return dict(status="no_matching_source", records=[], search=dict(
+            provider=DIAREGISTRY_SOURCE["provider"], status="no_matching_source",
+            value=0, unit="observations", network_status="not_queried",
+            matched_indication=indication, usable_in_financial_model=False))
+    try:
+        fetched = fetch(DIAREGISTRY_SOURCE["url"])
+        if not isinstance(fetched, tuple) or len(fetched) not in (2, 3):
+            raise ValueError("invalid registry fetch receipt")
+        raw, receipt = fetched[:2]
+        network_status = fetched[2] if len(fetched) == 3 else (
+            "live_enabled" if network_enabled else "offline_cache_only")
+        if not isinstance(receipt, dict):
+            raise ValueError("invalid registry receipt")
+        rows = parse_diaregistry(raw, retrieved_at=receipt.get("retrieved_at"),
+                                 sha256=receipt.get("sha256"), network_status=network_status)
+        source = rows[0]["source"]
+        summary = dict(provider=DIAREGISTRY_SOURCE["provider"], status="found",
+                       value=len(rows), unit="observations", network_status=network_status,
+                       checked_at=receipt.get("retrieved_at"), source=source,
+                       matched_indication=indication, matched_codes=list(DIAREGISTRY_SOURCE["codes"]),
+                       usable_in_financial_model=False)
+        return dict(status="found", records=rows, search=summary)
+    except Exception as exc:
+        status = "source_unavailable" if isinstance(exc, OSError) else "needs_manual_review"
+        return dict(status=status, records=[], search=dict(
+            provider=DIAREGISTRY_SOURCE["provider"], status=status, value=0,
+            unit="observations", network_status="error", matched_indication=indication,
+            reason=type(exc).__name__, detail=str(exc)[:240], usable_in_financial_model=False))
