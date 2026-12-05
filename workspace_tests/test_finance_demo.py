@@ -1,10 +1,14 @@
 """Four-route demo acceptance and strict financial-engine null/zero semantics."""
 import unittest
 from copy import deepcopy
+from io import BytesIO
+
+from openpyxl import load_workbook
 
 from radar.commercial.cashflow_engine import calculate
 from radar.commercial.demo_finance import build_demo_package
 from radar.commercial.dossier import build_dossier, build_route_comparison
+from radar.commercial.xlsx_export import render
 
 
 class FinanceDemoTest(unittest.TestCase):
@@ -53,6 +57,19 @@ class FinanceDemoTest(unittest.TestCase):
         }
         self.assertEqual(rights_rows["rights_acquisition"], 1_700_000)
         self.assertEqual(rights_rows["acquisition_milestone"], 400_000)
+
+
+    def test_demo_screen_and_xlsx_route_values_share_same_engine_result(self):
+        result = build_route_comparison(build_demo_package(), allow_demo=True)
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        matrix = workbook["Матрица маршрутов"]
+        self.assertEqual(matrix["E4"].value, result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
+        self.assertEqual(matrix["F4"].value, result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["manufacturing_partner"]["expected_npv"])
+        self.assertEqual(matrix["E5"].value, result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
+        self.assertEqual(matrix["E4"].value, 2_370_000)
+        self.assertEqual(matrix["E5"].value, 400_000)
+        summary = list(workbook["Итог"].values)
+        self.assertTrue(any(row[0] == "Демо-предупреждение" and "условные" in row[1] for row in summary))
 
     def test_demo_approvals_are_rejected_outside_demo_profile(self):
         with self.assertRaisesRegex(ValueError, "demo_profile"):
