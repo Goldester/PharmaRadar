@@ -456,6 +456,10 @@ def build_ranking_package(out: Path):
                     "kind": "synthetic_demo_link",
                     "demo_only": True,
                     "notice": "Not a real registry link or clinical evidence.",
+                    "role": "investigational",
+                    "raw_names": ["Retatrutide"],
+                    "method": "synthetic_demo_exact_intervention_fixture",
+                    "title_codes": [],
                 }
             ),
         ),
