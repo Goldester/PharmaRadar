@@ -480,7 +480,8 @@ def run(store, op, job):
     root = store.home / "cache"
 
     def resolve(c, q):
-        return identity(store, c, q, grls)
+        from radar.commercial.registry_identity_hint import probe
+        return probe(c, identity(store, c, q, grls))
 
     def alternatives(*a, **kw):
         result = dossier.search_alternatives(*a, grls_loader=grls, **kw)

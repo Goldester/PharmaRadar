@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react"
+import { PreliminaryCard } from "./preliminary-card"
+import { ReviewForms } from "./review-forms"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, request, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -453,6 +455,7 @@ function Draft({
           </div>
         </div>
       )}
+      {!choice && <PreliminaryCard id={id} index={row ? index : 0} />}
       <Evidence label="Полное досье и источники" value={r} />
     </>
   )
@@ -1089,6 +1092,11 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             disabled={busy}
             onChange={(e) => edit(e.target.value)}
           />
+          <ReviewForms text={text} disabled={busy || finance.busy} submit={(gate, record) => void run(async () => {
+            const packet = JSON.parse(text)
+            const result = await request<Obj>("review-approval", "POST", { packet, gate, record })
+            edit(JSON.stringify(result, null, 2))
+          })} />
           <p className="caption mt-1">
             Перед закрытием или перезагрузкой страницы сохрани правки в файл. Браузер не записывает их на диск
             автоматически.
