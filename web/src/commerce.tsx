@@ -691,6 +691,9 @@ function FinanceReport({ r }: { r: Obj }) {
     const routes = object(r.routes)
     const refusal = object(r.refusal)
     const refusalValue = refusal.status === "scenario_assumption" ? refusal.expected_npv : null
+    const refusalLabel = refusal.status === "scenario_assumption"
+      ? "Условная база"
+      : refusal.status === "not_modelled" ? "Не моделируется" : str(refusal.status)
     const routeChecks = Object.fromEntries(Object.entries(routes).map(([route, raw]) => {
       const item = object(raw)
       return [route, Object.fromEntries(Object.entries(object(item.scenarios)).map(([scenario, value]) => [
@@ -725,7 +728,7 @@ function FinanceReport({ r }: { r: Obj }) {
               </tr>
             })}
             <tr>
-              <td>Отказ от проекта · no-project baseline</td><td>{str(refusal.status)}</td>
+              <td>Отказ от проекта · no-project baseline</td><td>{refusalLabel}</td>
               {scenarioNames.flatMap((name) => [
                 <td className="num" key={"refusal-" + name}>{money(refusalValue, currency)}</td>,
                 <td key={"refusal-partner-" + name}>н/д</td>,
