@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
-import { Facts, CopyButton, Tabs, update, api, str, number, params, object, array, Problem, External } from "./shared"
+import { Facts, CopyButton, Tabs, update, api, request, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
 import { Progress, original, useJob } from "./jobs"
 import type { Obj } from "./types"
@@ -735,7 +735,16 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
   const [hashes, setHashes] = useState<Obj>()
-  const demoProfile = params().profile === "demo"
+  const [demoProfile, setDemoProfile] = useState(false)
+  useEffect(() => {
+    let active = true
+    request<Obj>("/status").then((status) => {
+      if (active) setDemoProfile(status.demo_profile === true)
+    }).catch(() => {
+      if (active) setDemoProfile(false)
+    })
+    return () => { active = false }
+  }, [])
   const edit = (s: string) => {
     setText(s)
     setHashes(undefined)
@@ -788,7 +797,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         query: "",
         operation: request.operation,
         payload: request.payload,
-        demo_profile: params().profile === "demo",
+        demo_profile: demoProfile,
       })
     })
   function download() {
@@ -896,15 +905,13 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         <>
           <div className="between mt-4">
             <h2>Финансовая модель и маршруты</h2>
-            <button className="btn" type="button" onClick={() => update({ profile: demoProfile ? "" : "demo" })}>
-              {demoProfile ? "Выйти из демопрофиля" : "Открыть демопрофиль"}
-            </button>
+            {demoProfile && <span className="badge warn">Изолированный демопрофиль</span>}
           </div>
           {demoProfile && (
             <>
               <div className="notice my-3">
                 <strong>Демопрофиль · условные данные</strong>
-                <p className="caption">Все суммы, когорты, источники и отметки проверки искусственные. Демо-подтверждения нельзя использовать в рабочем профиле.</p>
+                <p className="caption">Все суммы, когорты, источники и отметки проверки искусственные. Сервер разрешает демоподтверждения только при наличии локального маркера профиля; в рабочем профиле они недействительны.</p>
                 <button className="btn primary mt-2" type="button" disabled={demo.busy || busy} onClick={() => demo.submit("Загрузка финансового примера", {
                   kind: "finance", query: "", operation: "demo-package", demo_profile: true,
                 })}>Загрузить пример</button>
