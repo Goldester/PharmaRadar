@@ -168,7 +168,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
     ["Доля охвата", actual.share_fraction],
     ["Упаковок на пациента в год", actual.packs_per_treated_patient_year],
     ["Цена производителя нетто", actual.manufacturer_net_rub_per_pack],
-    ["Фактическая годовая выручка", actual.annual_manufacturer_revenue],
+    ["Оценка годовой выручки", actual.annual_manufacturer_revenue],
   ] as const
   return (
     <section className="line mt-3">
@@ -180,7 +180,7 @@ function RevenueContractSummary({ value }: { value: unknown }) {
       <p className="caption">Статус: {str(contract.status)} · территория: {str(object(contract.scope).territory)} · период: {str(object(contract.scope).period)}</p>
       <div className="scrollTable">
         <table>
-          <thead><tr><th>Фактический показатель</th><th>Значение</th><th>Статус</th></tr></thead>
+          <thead><tr><th>Подтверждённый вход / оценка</th><th>Значение</th><th>Статус</th></tr></thead>
           <tbody>{facts.map(([label, raw]) => {
             const fact = object(raw)
             return <tr key={label}><td>{label}</td><td>{revenueFact(raw)}</td><td>{str(fact.status)}</td></tr>
