@@ -27,7 +27,7 @@ All amounts are RUB. The demo uses an explicit 0% discount-rate assumption to ma
 | Rights acquisition | -100,000 | **400,000** | 900,000 | Not modelled |
 | No-project baseline | 0 | **0** | 0 | Not modelled |
 
-Localization includes a 30,000 technology-transfer payment, contract-manufacturing fees of 40,000 / 50,000 / 60,000, partner CAPEX of 25,000, production cost of 8,000 / 10,000 / 12,000 and two paired internal transfers. Rights acquisition includes a 1,700,000 upfront payment and a 400,000 milestone payment. The three scenario revenue inputs are 2,000,000 / 2,500,000 / 3,000,000 RUB before route costs.
+Localization includes a 30,000 technology-transfer payment, contract-manufacturing fees of 40,000 / 50,000 / 60,000, partner CAPEX of 25,000, production cost of 8,000 / 10,000 / 12,000 and two paired internal transfers. Rights acquisition includes a 1,700,000 upfront payment and a 400,000 milestone payment. The Retatrutide / obesity placeholder uses the chronic patient-month forecast (12-month duration, zero discontinuation) with a synthetic net-price coefficient calibrated only to the 2,000,000 / 2,500,000 / 3,000,000 RUB scenario revenue inputs before route costs. These are arithmetic fixtures, not a dosing recommendation, observed price or real forecast.
 
 ## Checks for the build agent
 
