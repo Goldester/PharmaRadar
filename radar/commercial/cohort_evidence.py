@@ -309,6 +309,8 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
                       "reason": "Source-defined clinical scope" if definition else "Conflicting target definitions"})
     if not definition:
         applicability = assess_protocol_applicability(trial, None, indication)
+        applicability.update({"unit": "protocol_criteria_match", "country": target.get("territory"),
+                               "date": target.get("period")})
         protocol["applicability"] = applicability
         protocol["status"] = "protocol_criteria_partial"
         target["protocol_applicability"] = applicability
@@ -320,6 +322,8 @@ def normalize(row, names, bundle, *, as_of=None, observation_year=None):
     target["definition_status"] = "source_defined_preliminary"
     target["criteria"] = definition["criteria"]
     applicability = assess_protocol_applicability(trial, definition, indication)
+    applicability.update({"unit": "protocol_criteria_match", "country": target.get("territory"),
+                           "date": target.get("period")})
     target["protocol_applicability"] = applicability
     protocol["applicability"] = applicability
     protocol["status"] = "protocol_criteria_" + applicability["status"]

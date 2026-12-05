@@ -468,6 +468,7 @@ def build_cohort_estimate(scope, target_names, context, bases, source_market, fu
                     protocol_candidate.get("steps"),
                     "Candidate RU cohort count is not promoted because trial eligibility criteria are not fully matched."),
             "low": protocol_candidate.get("low"), "high": protocol_candidate.get("high"),
+            "country": target.get("territory"), "date": target.get("period"),
             "method": protocol_candidate.get("formula"),
         }
     return {"schema": SCHEMA, "scope": target, "criteria": criteria,
