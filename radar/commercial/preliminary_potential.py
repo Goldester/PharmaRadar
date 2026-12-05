@@ -431,6 +431,19 @@ def _scenario_series(actual, *, default_values, multipliers=(Decimal("0.8"), Dec
     return [_decimal(x) for x in default_values], "Illustrative scenario assumptions; no measured RU observation."
 
 
+def _cohort_bounds(fact):
+    if not isinstance(fact, dict):
+        return None
+    low, high = _decimal(fact.get("low")), _decimal(fact.get("high"))
+    return (low, high) if low is not None and high is not None and 0 <= low <= high else None
+
+
+def _has_cohort_value(fact):
+    return isinstance(fact, dict) and (
+        _decimal(fact.get("value")) is not None or _cohort_bounds(fact) is not None
+    )
+
+
 def _protocol_is_verified(fact):
     return (isinstance(fact, dict) and fact.get("status") == "verified"
             and fact.get("match_status") in (None, "verified"))
@@ -443,9 +456,9 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     scope = cohort.get("scope") or {}
     protocol_applicability = cohort.get("protocol_applicability") or scope.get("protocol_applicability") or {}
     raw_cohort_candidate = cohort.get("eligible_estimate")
-    if not isinstance(raw_cohort_candidate, dict) or raw_cohort_candidate.get("value") is None:
+    if not _has_cohort_value(raw_cohort_candidate):
         raw_cohort_candidate = cohort.get("eligible_patients")
-    has_cohort_candidate = isinstance(raw_cohort_candidate, dict) and raw_cohort_candidate.get("value") is not None
+    has_cohort_candidate = _has_cohort_value(raw_cohort_candidate)
     if not protocol_applicability and (scope.get("anchor_nct") or has_cohort_candidate):
         protocol_applicability = {
             "status": "missing", "match_status": "partial",
@@ -458,11 +471,9 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
     protocol_candidate = cohort.get("protocol_unverified_candidate")
     if protocol_applicability and not _protocol_is_verified(protocol_applicability):
         raw_candidate = protocol_candidate
-        if not isinstance(raw_candidate, dict) or raw_candidate.get("value") is None:
-            raw_candidate = cohort.get("eligible_estimate")
-        if not isinstance(raw_candidate, dict) or raw_candidate.get("value") is None:
-            raw_candidate = cohort.get("eligible_patients")
-        if isinstance(raw_candidate, dict) and raw_candidate.get("value") is not None:
+        if not _has_cohort_value(raw_candidate):
+            raw_candidate = raw_cohort_candidate
+        if _has_cohort_value(raw_candidate):
             protocol_candidate = {**raw_candidate, "status": "benchmark"}
         else:
             protocol_candidate = None
@@ -604,14 +615,19 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
         price_basis = "No exact target pack price benchmark or manufacturer net observation."
         price_source = None
 
+    cohort_bounds = _cohort_bounds(eligible)
     if eligible.get("status") in ACTUAL_STATUSES and eligible.get("value") is not None:
         eligible_values = [_decimal(eligible["value"])] * 3
         eligible_basis = "Hold the source-defined eligible RU cohort estimate constant."
-    elif eligible.get("status") == "estimate" and eligible.get("low") is not None and eligible.get("high") is not None:
-        eligible_values = [_decimal(eligible["low"]), None, _decimal(eligible["high"])]
-        eligible_basis = "Pessimistic uses the lower cohort bound; optimistic uses the upper bound; base remains null because no scalar was selected."
+        eligible_status = eligible["status"]
+    elif eligible.get("status") in ACTUAL_STATUSES and cohort_bounds and _protocol_is_verified(protocol_applicability):
+        low, high = cohort_bounds
+        eligible_values = [low, (low + high) / 2, high]
+        eligible_basis = "Use the source-defined lower bound, arithmetic midpoint and upper bound as scenario inputs."
+        eligible_status = "scenario"
     else:
         eligible_values = [None, None, None]
+        eligible_status = "missing"
         eligible_basis = "No source-defined current RU eligible cohort count or compatible estimate range."
 
     scenarios = []
@@ -629,10 +645,11 @@ def build_revenue_contract(cohort, funnel, price_anchors=()):
         inputs = {
             "eligible_patients": evidence_fact(
                 value=float(ev) if ev is not None else None, unit="patients_RU",
-                status=eligible.get("status") if ev is not None else "missing",
+                status=eligible_status if ev is not None else "missing",
                 country=country, date=eligible.get("date"), source=eligible.get("source"),
                 method=eligible.get("method"), low=eligible.get("low"), high=eligible.get("high"),
-                reason=eligible.get("reason") or eligible_basis),
+                assumption=eligible_basis if eligible_status == "scenario" else None,
+                reason=eligible.get("reason") if ev is None else eligible_basis),
             "access_fraction": evidence_fact(
                 value=float(av) if av is not None else None, unit="fraction_of_eligible",
                 status="scenario" if av is not None else "missing", country=country, date=period,
