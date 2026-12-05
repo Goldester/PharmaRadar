@@ -299,7 +299,7 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             # ChEMBL and the curated crosswalk cannot confirm its Latin name.
             # Bounded transliterations are search hints only; identity remains
             # pending and downstream evidence is provisional.
-            status = "russian_name_candidate" if len(russian) == 1 else "unresolved_search_only"
+            status = "russian_name_candidate" if len(russian) == 1 else "unresolved"
             terms = search_queries[:7]
         elif not ID.fullmatch(query):
             status, terms = "literal_registry_search_only", [query]
@@ -308,9 +308,7 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
 
     russian_inn = russian[0]["inn"] if len(russian) == 1 else None
     russian_inn_basis = "grls_or_local_crosswalk" if russian_inn else None
-    if not russian_inn and CYRILLIC.search(query) and status in {"unique_source_candidate", "unresolved_search_only", "truncated_search_requires_review"}:
-        # Keep the user's literal Russian input available for GRLS/market lookup;
-        # this is a search hint, never a registration assertion.
+    if not russian_inn and CYRILLIC.search(query) and status == "unique_source_candidate":
         russian_inn = query
         russian_inn_basis = "original_query_search_only"
     identity_mapping = None
@@ -329,7 +327,8 @@ def resolve_molecule(client, query, *, grls_loader=load_grls, limit=30, crosswal
             "clinical_search_terms": terms,
             "clinical_search_terms_basis": (
                 "unverified_transliteration_search_hints"
-                if status in {"russian_name_candidate", "unresolved_search_only"}
+                if (CYRILLIC.search(query) and terms and
+                    status in {"russian_name_candidate", "unresolved", "truncated_search_requires_review"})
                 else "unverified_search_hints"
                 if status in {"truncated_search_requires_review", "literal_registry_search_only",
                               "crosswalk_candidate_source_unavailable"}
