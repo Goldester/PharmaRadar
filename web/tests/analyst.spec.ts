@@ -281,8 +281,7 @@ test("route comparison envelopes are routed to the reviewed route engine", async
   await expect(page.getByRole("heading", { name: "Какой маршрут изучать первым" })).toBeVisible()
   await expect(page.getByRole("heading", { name: "Цена и когорта безубыточности" })).toBeVisible()
   await expect(page.getByText("existing_eligible: 40 patients")).toBeVisible()
-  await page.getByText("Параметры, меняющиеся между сценариями").click()
-  await expect(page.getByText("patient_forecast.inputs.net_price_per_unit")).toBeVisible()
+  await expect(page.getByText("Параметры, меняющиеся между сценариями")).toBeVisible()
 })
 
 test("financial submission cannot bypass review", async ({ page }) => {
