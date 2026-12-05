@@ -13,6 +13,7 @@ class DermatologyStatisticsWorkspaceTest(unittest.TestCase):
         with TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
             store = Store(Path(tmp))
             bundle = commerce.bundle(store, store.home / "cache")
+            local_source_status = bundle["official_statistics_index"]["local"]["status"]
             result = cohort_estimate.build_cohort_estimate(
                 {"indication": "atopic dermatitis", "anchor_nct": "NCT00000000",
                  "territory": "RU", "period": "2026"},
@@ -22,6 +23,7 @@ class DermatologyStatisticsWorkspaceTest(unittest.TestCase):
             )
 
         rows = result["official_statistics"]
+        self.assertEqual(local_source_status, "not_installed")
         self.assertEqual(len(rows), 11)
         self.assertTrue(all(x["match_scope"] == "exact_asserted_scope" for x in rows))
         self.assertEqual({x["population"] for x in rows},
