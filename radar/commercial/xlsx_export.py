@@ -17,7 +17,7 @@ ROUTE_NAMES = {
     "licensing": "Лицензирование",
     "localization": "Локализация",
     "rights_acquisition": "Покупка прав",
-    "no_project": "Отказ / no-project",
+    "no_project": "Отказ от проекта",
 }
 SCENARIO_NAMES = ("pessimistic", "base", "optimistic")
 SCENARIO_LABELS = {
@@ -28,18 +28,303 @@ SCENARIO_LABELS = {
 OWNERS = ("izvarino", "manufacturing_partner")
 
 
+STATUS_LABELS = {
+    "preliminary_not_approved": "Предварительное досье · не подтверждено",
+    "reviewed_comparison_not_decision": "Сравнение маршрутов · требуется экспертное решение",
+    "reviewed_scenarios": "Сценарии рассчитаны", "partial_scenarios": "Частичные сценарии",
+    "complete": "Полные данные", "incomplete": "Неполные данные", "partial": "Частичные данные",
+    "draft": "Черновик", "scenario_only": "Сценарное значение · не подтверждено",
+    "scenario_assumption": "Сценарное допущение", "scenario": "Сценарное допущение",
+    "estimate": "Оценка", "verified": "Подтверждено источником", "reviewed": "Проверено", "observed": "Наблюдаемое значение",
+    "benchmark": "Ориентир · не подтверждённый факт", "missing": "Нет данных",
+    "not_modelled": "Не моделируется", "not_calculated": "Не рассчитано", "calculated": "Рассчитано",
+    "blocked": "Заблокировано", "modelled": "Смоделировано", "available": "Доступно для сравнения",
+    "needs_evidence": "Нужны доказательства", "reviewed_positive": "Проверено · блокеров не выявлено",
+    "pending": "Ожидает подтверждения", "approved": "Подтверждено", "lower_bound": "Нижняя оценка",
+    "source_unavailable": "Источник недоступен",
+    "not_found_in_checked_search": "Не найдено в проверенном поиске", "unresolved": "Не разрешено",
+    "unknown": "Неизвестно / не подтверждено", "not_requested": "Не запрашивалось",
+    "no_matches": "Совпадений не найдено", "found": "Найдено",
+    "needs_manual_review": "Требует ручной проверки",
+    "missing_eligible_denominator": "Нет подтверждённого знаменателя целевой когорты",
+    "not_verified_in_source_bundle": "Не подтверждено в наборе источников",
+    "not_applicable": "Не применимо", "not_comparable": "Нет сопоставимых маршрутов",
+    "scenario_sensitive": "Результат зависит от сценария",
+    "stable_within_supplied_cases": "Приоритет устойчив в проверенных сценариях",
+}
+OWNER_LABELS = {"izvarino": "Изварино", "manufacturing_partner": "Производитель / партнёр"}
+DIRECTION_LABELS = {"inflow": "Поступление", "outflow": "Выплата"}
+CATEGORY_LABELS = {
+    "sales_revenue": "Выручка от продаж", "manufacturing_revenue": "Выручка от производства",
+    "technology_transfer_revenue": "Выручка от технологического трансфера",
+    "clinical_development": "Клиническая разработка", "regulatory": "Регуляторные расходы",
+    "cmc": "CMC и трансфер", "technology_transfer_fee": "Плата за технологический трансфер",
+    "manufacturing_service": "Услуги контрактного производства", "product_cogs": "Себестоимость продукта",
+    "commercialization": "Коммерциализация", "license_upfront": "Авансовый платёж по лицензии",
+    "license_milestone": "Этапный платёж по лицензии", "rights_acquisition": "Покупка прав",
+    "acquisition_milestone": "Этапный платёж за права", "royalty": "Роялти", "tax": "Налог",
+    "technology_transfer": "Технологический трансфер", "capex": "Капитальные затраты (CAPEX)",
+    "materials": "Материалы", "labor": "Труд", "utilities": "Коммунальные расходы",
+    "quality_release": "Контроль и выпуск качества", "production_cogs": "Себестоимость производства",
+}
+UNIT_LABELS = {
+    "RUB": "руб.", "USD": "долл. США", "EUR": "евро", "RUB/year": "руб./год",
+    "RUB/pack": "руб./упаковку", "RUB_per_pack": "руб./упаковку",
+    "RUB_per_pack_manufacturer_net": "руб./упаковку (нетто производителя)",
+    "RUB_per_52_week_equivalent_year": "руб./52-недельный эквивалент года",
+    "RUB_per_patient_month": "руб./пациенто-месяц", "patients_RU": "пациентов (Россия)",
+    "patients": "пациентов", "persons": "человек", "persons/year": "человек в год",
+    "patients/year": "пациентов в год", "months": "месяцев", "fraction": "доля",
+    "packs": "упаковок", "pack": "упаковка", "rights_status": "статус прав",
+}
+FIELD_LABELS = {
+    "identity": "Идентичность", "commercial": "Коммерческие предпосылки",
+    "result": "Результат", "indication_dossiers": "Досье по показаниям",
+    "label_indication_dossiers": "Досье по инструкции", "preliminary_potential": "Предварительная оценка",
+    "commercial_contract": "Коммерческие предпосылки", "funnel": "Воронка", "inputs": "Входные данные",
+    "candidate": "Кандидат", "patient_forecast": "Прогноз пациентов", "annual_schedule": "Годовой прогноз",
+    "field": "Поле", "stage": "Этап", "population": "Популяция", "evidence_candidates": "Кандидаты доказательств",
+    "discovery": "Поиск доказательств", "cashflow": "Денежный поток", "cases": "Сценарии",
+    "commercial_launch": "Коммерческий запуск", "license_in": "Входящая лицензия",
+    "own_development": "Собственная разработка", "contract_manufacturing": "Контрактное производство",
+    "pre_tax": "До налогообложения",
+    "status": "Статус", "value": "Значение", "unit": "Единица измерения",
+    "source": "Источник", "source_snapshot": "Снимок источника", "source_date": "Дата источника",
+    "observed_on": "Дата наблюдения", "retrieved_at": "Дата получения",
+    "locator": "Локатор источника", "reference": "Ссылка на источник", "sha256": "SHA-256",
+    "method": "Метод", "assumption": "Допущение", "reason": "Причина",
+    "missing_reason": "Причина отсутствия данных", "required_evidence": "Требуемое доказательство",
+    "next_action": "Следующее действие", "reconsider_if": "Условия пересмотра",
+    "reviewer": "Проверяющий", "reviewed_at": "Дата проверки", "review_gates": "Подтверждения",
+    "scope": "Область оценки", "revenue_contract": "Оценка выручки", "territory": "Территория", "period": "Период",
+    "population_id": "Идентификатор популяции", "population_definition": "Определение популяции",
+    "eligible_patients": "Целевая когорта", "existing_eligible": "Исходная целевая когорта",
+    "new_eligible_annual": "Новая когорта за год", "access_fraction": "Доля доступа к терапии",
+    "share_fraction": "Доля охвата лечением", "eligible_population_basis": "Основа численности когорты",
+    "access_basis": "Основа доли доступа", "share_basis": "Основа доли охвата", "price_basis": "Основа цены",
+    "manufacturer_net_rub_per_pack": "Чистая цена производителя за упаковку",
+    "annual_manufacturer_revenue": "Годовая выручка производителя",
+    "registered_ceiling": "Зарегистрированный предельный уровень цены",
+    "protocol_applicability": "Применимость критериев протокола",
+    "trial_eligibility": "Соответствие критериям исследования",
+    "first_missing_link": "Первое недостающее звено", "missing_criteria": "Неподтверждённые критерии",
+    "scenario_assumptions": "Допущения сценариев", "scenario_order": "Порядок сценариев",
+    "break_even": "Порог безубыточности", "break_even_net_price_per_unit": "Цена нетто для безубыточности",
+    "break_even_population_inputs": "Когорта для безубыточности",
+    "current_net_price_per_unit": "Текущая цена нетто", "expected_npv": "Ожидаемый NPV",
+    "expected_inflows_pv": "Дисконтированные поступления", "expected_outflows_pv": "Дисконтированные выплаты",
+    "irr": "Внутренняя норма доходности (IRR)", "discounted_payback_year": "Дисконтированный срок окупаемости, лет",
+    "peak_funding_expected": "Ожидаемая пиковая потребность в финансировании",
+    "peak_funding_p90": "Пиковое финансирование P90", "probability_positive_npv": "Вероятность положительного NPV",
+    "npv_p10": "NPV P10", "npv_p50": "NPV P50", "npv_p90": "NPV P90",
+    "scenario_priority": "Приоритет по сценариям", "sensitivity_drivers": "Факторы чувствительности",
+    "route_blockers": "Блокеры маршрутов", "first_route_to_study": "Маршрут для первого изучения",
+    "first_route_reason": "Причина приоритета", "cashflow_model": "Модель денежных потоков",
+    "cash_flows": "Денежные потоки", "cashflow_coverage": "Полнота денежных потоков",
+    "amount": "Сумма", "currency": "Валюта", "owner": "Владелец экономики",
+    "category": "Категория потока", "direction": "Направление", "year": "Год",
+    "calendar_year": "Календарный год", "year": "год", "eligible": "Целевая когорта", "rights": "Права",
+    "protocol_unverified_cohort": "Непроверенный кандидат когорты", "conditional_on": "Условие",
+    "internal_transfer": "Внутренний перевод", "transaction_id": "ID парного перевода",
+    "input_trace": "Трассировка входов", "treatment_starts": "Начала терапии",
+    "patient_months": "Пациенто-месяцы", "active_patients_year_end": "Активные пациенты на конец года",
+    "treatment_courses": "Курсы лечения", "treatment_units": "Единицы терапии",
+    "forecast_packs": "Прогноз упаковок", "revenue": "Выручка", "variable_cogs": "Переменные затраты",
+    "manufacturing_fee": "Плата производителю", "partner_variable_cogs": "Переменные затраты производителя",
+    "contribution": "Вклад Изварино", "partner_contribution": "Вклад производителя",
+    "presentation_id": "Товарная позиция", "economic_evidence": "Экономические предпосылки",
+    "dispensing_trace": "План отпуска", "date_precision": "Точность даты",
+    "match_status": "Статус сопоставления", "geography": "География", "denominator": "Знаменатель",
+    "cohort_evidence": "Доказательство когорты", "geography_evidence": "Доказательство географии",
+    "period_evidence": "Доказательство периода", "npv_basis": "Основа расчёта NPV",
+    "probabilistic_model_specified": "Вероятностная модель задана",
+    "deterministic_cash_flows": "Детерминированные денежные потоки",
+    "probability_weighted_event_paths": "Вероятностно-взвешенные сценарии событий",
+    "incomplete_probability_model": "Неполная вероятностная модель",
+    "eligible_cohort": "Подтверждение целевой когорты", "clinical_evidence": "Клинические доказательства",
+    "resolve_eligible": "Подтвердить целевую когорту",
+    "resolve_trial_eligibility": "Подтвердить применимость критериев исследования",
+    "resolve_manufacturer_price": "Подтвердить чистую цену производителя",
+    "resolve_market_access": "Подтвердить доступ к терапии",
+    "resolve_market_share": "Подтвердить долю охвата",
+    "market_access": "Доступ к терапии", "market_share": "Охват рынка",
+    "regimen_exposure": "Схема и длительность терапии", "manufacturer_price": "Чистая цена производителя",
+    "severity": "Тяжесть заболевания", "treatment_line": "Линия терапии",
+    "route_evidence": "Доказательства по маршруту", "manufacturing_rights": "Права на производство",
+    "site_qualification": "Квалификация производственной площадки",
+    "transfer_requirements": "Требования к трансферу технологии", "contract_terms": "Условия контракта",
+    "territorial_rights": "Территориальные права", "acquisition_terms": "Условия приобретения прав",
+    "freedom_to_operate": "Свобода действий / патентные ограничения",
+    "clinical_benefit": "Клиническая польза", "development_budget": "Бюджет разработки",
+    "development_capability": "Возможности разработки", "license_terms": "Условия лицензии",
+    "discount_rate": "Ставка дисконтирования", "net_price_per_unit": "Чистая цена за единицу терапии",
+    "actual": "Фактические данные", "actual_estimate": "Фактическая оценка",
+    "benchmarks": "Справочные ориентиры", "route": "Маршрут", "action": "Решение", "outcome": "Исход",
+}
+ACTION_LABELS = {
+    "defer_investment_decision": "Отложить инвестиционное решение до подтверждения данных",
+    "repair_clinical_evidence": "Устранить пробелы клинических доказательств",
+    "prepare_review": "Подготовить экспертную проверку",
+    "review_alternatives": "Изучить альтернативные коммерческие маршруты",
+}
+EVIDENCE_PATH_LABELS = {
+    "registry_indication_dossier": "Досье по реестру исследований",
+    "label_indication_dossier": "Досье по инструкции",
+    "label_context_only": "Контекст по инструкции · показание не подтверждено",
+    "no_confirmed_indication_in_checked_sources": "В проверенных источниках нет подтверждённого показания",
+}
+SCHEMA_LABELS = {
+    "pharmaradar.commercial.molecule_dossier.v1": "Досье молекулы",
+    "pharmaradar.commercial.indication_funnel.v1": "Воронка по показанию",
+    "pharmaradar.commercial.route_comparison.v1": "Финансовое сравнение коммерческих маршрутов",
+    "pharmaradar.commercial.scenarios.v1": "Финансовые сценарии",
+    "pharmaradar.commercial.interface.v1": "Коммерческое досье",
+    "pharmaradar.commercial.revenue_contract.v1": "Оценка сценарной выручки",
+}
+NPV_BASIS_LABELS = {
+    "deterministic_cash_flows": "Детерминированные денежные потоки",
+    "probability_weighted_event_paths": "Вероятностно-взвешенные сценарии событий",
+    "incomplete_probability_model": "Неполная вероятностная модель",
+}
+TOKEN_LABELS = {
+    **STATUS_LABELS, **OWNER_LABELS, **DIRECTION_LABELS, **CATEGORY_LABELS,
+    **UNIT_LABELS, **FIELD_LABELS, **ACTION_LABELS, **EVIDENCE_PATH_LABELS,
+    **SCHEMA_LABELS, **NPV_BASIS_LABELS, **ROUTE_NAMES, **SCENARIO_LABELS,
+}
+
+
+def _label_token(value):
+    if not isinstance(value, str):
+        return str(value)
+    if value in TOKEN_LABELS:
+        return TOKEN_LABELS[value]
+    if value.startswith("resolve_"):
+        target = _label_token(value[len("resolve_"):])
+        return "Подтвердить " + target[:1].lower() + target[1:]
+    if value.startswith("pharmaradar."):
+        return "Формат коммерческой выгрузки"
+    if re.fullmatch(r"[a-z][a-z0-9_]*", value):
+        return value.replace("_", " ")
+    return value
+
+
+def _display_text(value):
+    value = value.replace(
+        "manufacturing_partner cash-flow schedule",
+        "график денежных потоков производителя / партнёра",
+    ).replace("cash-flow schedule", "график денежных потоков")
+    if value in TOKEN_LABELS or value.startswith("pharmaradar.") or re.fullmatch(r"[a-z][a-z0-9_]*", value):
+        return _label_token(value)
+    if (re.search(r"[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*", value) or
+            re.search(r"\b[a-z][a-z0-9]*_[a-z0-9_]+\b", value)) and "://" not in value:
+        return re.sub(
+            r"(?<![A-Za-z0-9])([a-z][a-z0-9_]*)(?![A-Za-z0-9])",
+            lambda match: _label_token(match.group(1)),
+            value,
+        )
+    return value
+
+
+def _source_text(source):
+    if isinstance(source, list):
+        values = [_source_text(item) for item in source[:4]]
+        if len(source) > 4:
+            values.append(f"и ещё {len(source) - 4}")
+        return "; ".join(item for item in values if item)
+    if isinstance(source, dict):
+        parts = []
+        title = source.get("title") or source.get("publication") or source.get("name")
+        url = source.get("url") or source.get("source_url") or source.get("publication_url")
+        locator = source.get("locator") or source.get("reference")
+        if title:
+            parts.append(str(title))
+        if url and url != title:
+            parts.append(str(url))
+        if locator:
+            parts.append("локатор: " + str(locator))
+        if source.get("sha256"):
+            parts.append("SHA-256: " + str(source["sha256"]))
+        return " · ".join(parts) or "Источник описан на листе «Источники»"
+    return _display_text(str(source)) if source is not None else ""
+
+
+def _readable(value, depth=0):
+    if value is None:
+        return "Нет данных"
+    if isinstance(value, bool):
+        return "Да" if value else "Нет"
+    if isinstance(value, (int, float)):
+        return str(value)
+    if isinstance(value, str):
+        return _display_text(value)
+    if isinstance(value, (list, tuple)):
+        parts = [_readable(item, depth + 1) for item in value[:6] if item is not None]
+        if len(value) > 6:
+            parts.append(f"и ещё {len(value) - 6}")
+        return "; ".join(parts) or "Нет данных"
+    if isinstance(value, dict):
+        if depth >= 4:
+            return "Подробности — на профильном листе"
+        if "value" in value and any(key in value for key in (
+            "status", "unit", "source", "reason", "missing_reason", "assumption"
+        )):
+            parts = []
+            raw = value.get("value")
+            unit = _label_token(value.get("unit")) if value.get("unit") else None
+            if raw is None:
+                parts.append("Значение не указано")
+            else:
+                parts.append("Значение: " + str(raw) + ((" " + unit) if unit else ""))
+            if value.get("status"):
+                parts.append("Статус: " + _label_token(value["status"]))
+            date_value = value.get("source_date") or value.get("date") or value.get("observed_on")
+            if date_value:
+                parts.append("Дата: " + str(date_value))
+            if value.get("reason") or value.get("missing_reason"):
+                parts.append("Причина: " + str(value.get("reason") or value.get("missing_reason")))
+            if value.get("method"):
+                parts.append("Метод: " + str(value["method"]))
+            if value.get("assumption"):
+                parts.append("Допущение: " + str(value["assumption"]))
+            if value.get("source"):
+                parts.append("Источник: " + _source_text(value["source"]))
+            if value.get("locator"):
+                parts.append("Локатор: " + str(value["locator"]))
+            return " · ".join(parts)
+        parts = []
+        for key, child in value.items():
+            if child is None or child == "" or child == [] or child == {}:
+                continue
+            label = _label_token(key)
+            rendered = _source_text(child) if key in {"source", "source_snapshot"} else _readable(child, depth + 1)
+            parts.append(label + ": " + rendered)
+        return "; ".join(parts) or "Нет данных"
+    return _display_text(str(value))
+
+
+MONEY_FORMAT = '#,##0.00;[Red]-#,##0.00;"—"'
+COUNT_FORMAT = '#,##0.##;[Red]-#,##0.##;"—"'
+PERCENT_FORMAT = '0.0%;[Red]-0.0%;"—"'
+YEAR_FORMAT = "0"
+MULTIPLE_FORMAT = '0.00"×"'
+
+
 def _json(value):
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def _cell(value):
-    if value is None or isinstance(value, (bool, int)):
+    if isinstance(value, bool):
+        return "Да" if value else "Нет"
+    if value is None or isinstance(value, int):
         return value
     if isinstance(value, float):
         return value if math.isfinite(value) else None
     if isinstance(value, (dict, list, tuple)):
-        value = _json(value)
-    elif not isinstance(value, str):
+        value = _readable(value)
+    elif isinstance(value, str):
+        value = _display_text(value)
+    else:
         value = str(value)
     value = re.sub(r"[\x00-\x08\x0B\x0C\x0E-\x1F]", "", value)
     if value.lstrip(" \t\r\n")[:1] in {"=", "+", "-", "@"}:
@@ -213,18 +498,21 @@ def _route_matrix_rows(result):
     if not isinstance(refusal, dict):
         refusal = {}
     baseline = refusal.get("expected_npv") if refusal.get("status") == "scenario_assumption" else None
-    rows.append(("Отказ от проекта · no-project baseline", refusal.get("status"),
+    rows.append(("Отказ от проекта · базовый сценарий", refusal.get("status"),
                  *[baseline if owner == "izvarino" else None
                    for _scenario in SCENARIO_NAMES for owner in OWNERS]))
     return rows
 
 
 def _summary_rows(result, cases):
+    schema = result.get("schema")
+    analysis_type = SCHEMA_LABELS.get(schema, "Коммерческое досье" if isinstance(result.get("candidate"), dict)
+                                     else "Коммерческий аналитический отчёт")
     rows = [
         ("Статус результата", result.get("status")),
         ("Путь доказательств", result.get("evidence_path")),
         ("Молекула", result.get("molecule") or result.get("query")),
-        ("Схема", result.get("schema") or result.get("schema_version")),
+        ("Тип выгрузки", analysis_type),
         ("Предупреждение", "Предварительные и сценарные данные не являются подтверждёнными фактами."),
     ]
     new_revenue_contracts = list(_revenue_contracts(result))
@@ -256,7 +544,7 @@ def _summary_rows(result, cases):
                     "eligible_evidence": eligible,
                     "historical_estimates": contract.get("historical_cohort_estimates"),
                 }),
-                (f"Когорта · численность eligible · {indication}", eligible.get("value")),
+                (f"Когорта · численность целевой группы · {indication} · {_label_token(eligible.get('unit')) if eligible.get('unit') else 'единица не указана'}", eligible.get("value")),
             ])
         conclusion = contract.get("commercial_conclusion") or {}
         if not isinstance(conclusion, dict):
@@ -272,11 +560,13 @@ def _summary_rows(result, cases):
         ])
     for name, route, case in cases:
         candidate = case.get("candidate") or {}
+        route_label = ROUTE_NAMES.get(route, "Досье" if route is None else _label_token(route))
+        scenario_label = SCENARIO_LABELS.get(name, _label_token(name))
         rows.extend([
-            (f"Сценарий · {route or 'маршрут'} · {name}", case.get("status")),
-            (f"Кандидат · {route or 'маршрут'} · {name}", candidate.get("label")),
-            (f"Показание · {route or 'маршрут'} · {name}", candidate.get("indication")),
-            (f"NCT · {route or 'маршрут'} · {name}", candidate.get("nct")),
+            (f"Сценарий · {route_label} · {scenario_label}", case.get("status")),
+            (f"Кандидат · {route_label} · {scenario_label}", candidate.get("label")),
+            (f"Показание · {route_label} · {scenario_label}", candidate.get("indication")),
+            (f"NCT · {route_label} · {scenario_label}", candidate.get("nct")),
         ])
     for indication, nct, revenue_contract in new_revenue_contracts:
         scope = revenue_contract.get("scope") or {}
@@ -301,21 +591,21 @@ def _summary_rows(result, cases):
         if not isinstance(protocol, dict):
             protocol = {}
         rows.extend([
-            (f"Когорта · scope revenue_contract · {indication}", scope),
-            (f"Когорта · численность eligible · {indication}", eligible.get("value")),
-            (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · не NPV · {indication}", annual.get("value")),
-            (f"Подтверждённые входы и оценка revenue_contract · {indication}", actual),
-            (f"Benchmark · зарегистрированный ceiling · {indication}",
+            (f"Когорта · область оценки · {indication}", scope),
+            (f"Когорта · численность целевой группы · {indication} · {_label_token(eligible.get('unit')) if eligible.get('unit') else 'единица не указана'}", eligible.get("value")),
+            (f"Оценка выручки досье · {scope.get('period') or 'период не указан'} · {_label_token(annual.get('unit')) if annual.get('unit') else 'единица не указана'} · не NPV · {indication}", annual.get("value")),
+            (f"Проверенные входы и оценка выручки · {indication}", actual),
+            (f"Справочный ориентир · зарегистрированная предельная цена · {indication}",
              benchmarks.get("registered_ceiling")),
-            (f"Revenue contract используется в NPV? · {indication}", revenue_contract.get("usable_in_financial_model")),
+            (f"Сценарная выручка включена в NPV? · {indication}", "Да" if revenue_contract.get("usable_in_financial_model") is True else "Нет"),
             (f"Применимость критериев протокола · {indication}", protocol),
-            (f"Допущения сценариев revenue_contract · {indication}", scenario_assumptions),
-            (f"Ограничение revenue_contract · {indication}", revenue_contract.get("limitation")),
+            (f"Допущения сценариев выручки · {indication}", scenario_assumptions),
+            (f"Ограничение оценки выручки · {indication}", revenue_contract.get("limitation")),
             (f"Первый недостающий элемент выручки · {indication}", revenue_contract.get("first_missing_link")),
         ])
         protocol_candidate = benchmarks.get("protocol_unverified_cohort")
         if isinstance(protocol_candidate, dict) and protocol_candidate.get("value") is not None:
-            rows.append((f"Непроверенный кандидат когорты · benchmark · не eligible · {indication}", protocol_candidate))
+            rows.append((f"Непроверенный кандидат когорты · справочный ориентир · не целевая группа · {indication}", protocol_candidate))
     for indication, nct, revenue_contract in new_revenue_contracts:
         for revenue in _scenario_revenue_rows({
             "indication_dossiers": [{
@@ -323,8 +613,9 @@ def _summary_rows(result, cases):
                 "preliminary_potential": {"revenue_contract": revenue_contract},
             }]
         }):
+            scenario_label = SCENARIO_LABELS.get(revenue[3], _label_token(revenue[3]))
             rows.append((
-                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {scenario_label} · не NPV",
                 revenue[4],
             ))
     for indication, nct, contract in _contracts(result):
@@ -334,8 +625,9 @@ def _summary_rows(result, cases):
             "indication_dossiers": [{"indication": indication, "anchor_nct": nct,
                                      "commercial_contract": contract}]
         }):
+            scenario_label = SCENARIO_LABELS.get(revenue[3], _label_token(revenue[3]))
             rows.append((
-                f"Сценарная выручка досье · {indication} · {revenue[2]} · {revenue[3]} · не NPV",
+                f"Сценарная выручка досье · {indication} · {revenue[2]} · {scenario_label} · не NPV",
                 revenue[4],
             ))
     if result.get("demo_profile") is True:
@@ -351,7 +643,7 @@ def _summary_rows(result, cases):
             ("Блокеры маршрутов", (result.get("decision") or {}).get("route_blockers")),
             ("Следующее действие по маршрутам", (result.get("decision") or {}).get("next_action")),
             ("Пересмотреть при", (result.get("decision") or {}).get("reconsider_if")),
-            ("Отказ / no-project", result.get("refusal")),
+            ("Отказ от проекта", result.get("refusal")),
             ("Ограничение сравнения", result.get("limitations")),
         ])
     return rows
@@ -468,10 +760,16 @@ def _funnel_rows(result):
     return [(*row, None, None) if len(row) == 10 else row for row in rows]
 
 
+def _case_prefix(name, route):
+    route_label = ROUTE_NAMES.get(route, "Досье" if route is None else _label_token(route))
+    scenario_label = SCENARIO_LABELS.get(name, _label_token(name))
+    return f"{route_label} · {scenario_label}"
+
+
 def _scenario_rows(cases):
     rows = []
     for name, route, case in cases:
-        prefix = f"{route or 'dossier'} · {name}"
+        prefix = _case_prefix(name, route)
         cashflow = case.get("cashflow") or {}
         for owner, perspective in (cashflow.get("perspectives") or {}).items():
             metrics = perspective.get("metrics") or {}
@@ -489,7 +787,7 @@ def _scenario_rows(cases):
 def _annual_rows(cases):
     rows = []
     for name, route, case in cases:
-        prefix = f"{route or 'dossier'} · {name}"
+        prefix = _case_prefix(name, route)
         forecast = case.get("patient_forecast") or {}
         sku = case.get("sku_finance") or {}
         sku_years = {x.get("calendar_year"): x for x in sku.get("annual_schedule") or []}
@@ -583,6 +881,78 @@ def _evidence_rows(result):
     return rows, sources
 
 
+
+def _format_columns(ws, columns, number_format):
+    for column in columns:
+        for row in ws.iter_rows(min_row=2, min_col=column, max_col=column):
+            cell = row[0]
+            if isinstance(cell.value, (int, float)) and not isinstance(cell.value, bool):
+                cell.number_format = number_format
+
+
+def _format_by_unit(ws, value_column, unit_column):
+    for row_index in range(2, ws.max_row + 1):
+        cell = ws.cell(row_index, value_column)
+        if not isinstance(cell.value, (int, float)) or isinstance(cell.value, bool):
+            continue
+        unit = str(ws.cell(row_index, unit_column).value or "").casefold()
+        if "доля" in unit or "%" in unit or "fraction" in unit:
+            cell.number_format = PERCENT_FORMAT
+        elif any(token in unit for token in ("руб", "долл", "евро", "usd", "eur")):
+            cell.number_format = MONEY_FORMAT
+        else:
+            cell.number_format = COUNT_FORMAT
+
+
+def _format_summary(summary):
+    for row_index in range(2, summary.max_row + 1):
+        label = str(summary.cell(row_index, 1).value or "").casefold()
+        cell = summary.cell(row_index, 2)
+        if not isinstance(cell.value, (int, float)) or isinstance(cell.value, bool):
+            continue
+        if "численность" in label or "когорта" in label or "пациент" in label:
+            cell.number_format = COUNT_FORMAT
+        elif any(token in label for token in ("выручка", "npv", "цена", "денеж", "поступлен", "выплат")):
+            cell.number_format = MONEY_FORMAT
+        elif any(token in label for token in ("доля", "процент", "вероятность")):
+            cell.number_format = PERCENT_FORMAT
+    revenue_header = next((
+        row for row in range(1, summary.max_row + 1)
+        if summary.cell(row, 5).value == "Выручка" and summary.cell(row, 6).value == "Единица"
+    ), None)
+    if revenue_header is not None:
+        _format_columns(summary, [5], MONEY_FORMAT)
+
+
+def _format_workbook(book, summary):
+    _format_summary(summary)
+    if "Матрица маршрутов" in book.sheetnames:
+        _format_columns(book["Матрица маршрутов"], range(3, 9), MONEY_FORMAT)
+    if "Приоритет и пороги" in book.sheetnames:
+        sheet = book["Приоритет и пороги"]
+        _format_columns(sheet, [4, 6, 7], MONEY_FORMAT)
+        _format_columns(sheet, [10, 11], COUNT_FORMAT)
+        _format_columns(sheet, [13], MULTIPLE_FORMAT)
+    if "Воронка" in book.sheetnames:
+        _format_by_unit(book["Воронка"], 2, 3)
+    if "Сценарии" in book.sheetnames:
+        sheet = book["Сценарии"]
+        _format_columns(sheet, [6, 8, 9, 12, 13], MONEY_FORMAT)
+        _format_columns(sheet, [10, 14], PERCENT_FORMAT)
+        _format_columns(sheet, [11], '0.0')
+    if "Годовой прогноз" in book.sheetnames:
+        sheet = book["Годовой прогноз"]
+        _format_columns(sheet, [2], YEAR_FORMAT)
+        _format_columns(sheet, [3, 4, 5, 6, 8], COUNT_FORMAT)
+        _format_columns(sheet, [9, 10, 11, 12, 13, 14], MONEY_FORMAT)
+    if "Денежные потоки" in book.sheetnames:
+        sheet = book["Денежные потоки"]
+        _format_columns(sheet, [6], YEAR_FORMAT)
+        _format_columns(sheet, [8], MONEY_FORMAT)
+    if "Доказательства" in book.sheetnames:
+        _format_by_unit(book["Доказательства"], 2, 3)
+
+
 def render(result):
     if not isinstance(result, dict):
         raise ValueError("A completed commercial result is required")
@@ -605,7 +975,8 @@ def render(result):
             cell.fill = PatternFill("solid", fgColor="24445C")
             cell.alignment = Alignment(wrap_text=True, vertical="top")
         for row_index, row in enumerate(revenue_rows, start + 2):
-            chart_label = " · ".join(str(part) for part in (row[0], row[2], row[3]) if part not in (None, ""))
+            scenario_label = SCENARIO_LABELS.get(row[3], _label_token(row[3]))
+            chart_label = " · ".join(str(part) for part in (row[0], row[2], scenario_label) if part not in (None, ""))
             for column, value in enumerate((*row, chart_label), 1):
                 summary.cell(row_index, column, _cell(value))
         numeric_end = start + 1 + len(revenue_rows)
@@ -628,11 +999,21 @@ def render(result):
             summary.add_chart(chart, "L2")
         summary.auto_filter.ref = summary.dimensions
     if result.get("schema") == ROUTE_SCHEMA:
+        currency = (result.get("basis") or {}).get("currency")
+        if not currency:
+            currency = next((
+                (case.get("integration") or {}).get("currency") or
+                (case.get("cashflow_model") or {}).get("currency")
+                for _, _, case in cases
+                if (case.get("integration") or {}).get("currency") or
+                   (case.get("cashflow_model") or {}).get("currency")
+            ), None)
+        currency_label = _label_token(currency) if currency else "валюта не указана"
         route_headers = ["Маршрут", "Статус"]
         for scenario in SCENARIO_NAMES:
             route_headers.extend([
-                f"{SCENARIO_LABELS[scenario]} · NPV Изварино",
-                f"{SCENARIO_LABELS[scenario]} · NPV производителя",
+                f"{SCENARIO_LABELS[scenario]} · NPV Изварино · {currency_label}",
+                f"{SCENARIO_LABELS[scenario]} · NPV производителя · {currency_label}",
             ])
         _sheet(book, "Матрица маршрутов", route_headers, _route_matrix_rows(result))
         _sheet(book, "Приоритет и пороги", [
@@ -666,6 +1047,9 @@ def render(result):
         "Страна", "Точность даты", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска", "SHA-256"], evidence)
     _sheet(book, "Источники", ["Путь", "URL", "Статус", "Дата источника", "Наблюдалось",
         "Получено", "Дата снимка", "SHA-256", "Локатор", "Название"], sources)
+    _format_workbook(book, summary)
+    for sheet in book.worksheets:
+        sheet.sheet_view.showGridLines = False
     output = BytesIO()
     book.save(output)
     return output.getvalue()

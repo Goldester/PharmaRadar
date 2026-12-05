@@ -12,7 +12,7 @@ from openpyxl import load_workbook
 from radar.commercial.cashflow_engine import calculate
 from radar.commercial.demo_finance import build_demo_package
 from radar.commercial.dossier import candidate_approval_digest, build_dossier, build_route_comparison
-from radar.commercial.xlsx_export import ROUTE_NAMES, render
+from radar.commercial.xlsx_export import COUNT_FORMAT, MONEY_FORMAT, PERCENT_FORMAT, ROUTE_NAMES, render
 from pharmaradar.analysis import task
 from pharmaradar.packages import Problem
 
@@ -122,10 +122,46 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertEqual(matrix["E5"].value, result["routes"]["rights_acquisition"]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"])
         self.assertEqual(matrix["E4"].value, 2_370_000)
         self.assertEqual(matrix["E5"].value, 400_000)
+        self.assertIn("руб.", matrix["C1"].value)
+        self.assertEqual(matrix["E4"].number_format, MONEY_FORMAT)
+        scenario_sheet = workbook["Сценарии"]
+        self.assertTrue(any(
+            scenario_sheet.cell(row, 6).data_type == "n" and
+            scenario_sheet.cell(row, 6).number_format == MONEY_FORMAT
+            for row in range(2, scenario_sheet.max_row + 1)
+        ))
+        self.assertTrue(any(
+            scenario_sheet.cell(row, 10).data_type == "n" and
+            scenario_sheet.cell(row, 10).number_format == PERCENT_FORMAT
+            for row in range(2, scenario_sheet.max_row + 1)
+        ))
+        annual_sheet = workbook["Годовой прогноз"]
+        self.assertTrue(any(
+            annual_sheet.cell(row, 3).data_type == "n" and
+            annual_sheet.cell(row, 3).number_format == COUNT_FORMAT
+            for row in range(2, annual_sheet.max_row + 1)
+        ))
+        self.assertTrue(any(
+            annual_sheet.cell(row, 9).data_type == "n" and
+            annual_sheet.cell(row, 9).number_format == MONEY_FORMAT
+            for row in range(2, annual_sheet.max_row + 1)
+        ))
+        cashflow_sheet = workbook["Денежные потоки"]
+        self.assertTrue(any(
+            cashflow_sheet.cell(row, 8).data_type == "n" and
+            cashflow_sheet.cell(row, 8).number_format == MONEY_FORMAT
+            for row in range(2, cashflow_sheet.max_row + 1)
+        ))
+        summary_text = " ".join(
+            str(value) for row in workbook["Итог"].values for value in row if value is not None
+        )
+        self.assertNotIn("pharmaradar.", summary_text)
+        self.assertNotIn('{"', summary_text)
+        self.assertIn("Изучить альтернативные коммерческие маршруты", summary_text)
         self.assertIn("Приоритет и пороги", workbook.sheetnames)
         decision_sheet = workbook["Приоритет и пороги"]
         decision_rows = list(decision_sheet.values)
-        first_row = next(row for row in decision_rows[1:] if row[2] is True)
+        first_row = next(row for row in decision_rows[1:] if row[2] == "Да")
         first_route = result["decision"]["first_route_to_study"]
         first_threshold = result["decision"]["break_even"][first_route]
         self.assertEqual(first_row[0], ROUTE_NAMES[first_route])
@@ -138,6 +174,45 @@ class FinanceDemoTest(unittest.TestCase):
 
 
 
+
+    def test_xlsx_localization_and_rights_acquisition_blockers_are_readable(self):
+        result = build_route_comparison(build_demo_package(), allow_demo=True)
+        result["decision"]["break_even"]["localization"] = {
+            "status": "blocked",
+            "blockers": [
+                "route_evidence.manufacturing_rights",
+                "route_evidence.site_qualification",
+                "manufacturing_partner cash-flow schedule: not_modelled",
+            ],
+            "next_action": "Confirm manufacturing rights and site qualification.",
+        }
+        result["decision"]["break_even"]["rights_acquisition"] = {
+            "status": "blocked",
+            "blockers": [
+                "route_evidence.territorial_rights",
+                "route_evidence.acquisition_terms",
+                "route_evidence.freedom_to_operate",
+            ],
+            "next_action": "Confirm territorial rights, acquisition terms and freedom to operate.",
+        }
+        workbook = load_workbook(BytesIO(render(result)), data_only=True)
+        rows = list(workbook["Приоритет и пороги"].iter_rows(values_only=True))
+        localization = next(row for row in rows if row[0] == "Локализация")
+        rights = next(row for row in rows if row[0] == "Покупка прав")
+        for row in (localization, rights):
+            self.assertEqual(row[1], "Заблокировано")
+            self.assertIsNone(row[3])
+            self.assertIsNone(row[5])
+            self.assertIsNone(row[6])
+            self.assertTrue(row[13])
+            self.assertTrue(row[14])
+        self.assertIn("Права на производство", localization[13])
+        self.assertIn("Квалификация производственной площадки", localization[13])
+        self.assertIn("Не моделируется", localization[13])
+        self.assertIn("график денежных потоков производителя / партнёра", localization[13])
+        self.assertIn("Территориальные права", rights[13])
+        self.assertIn("Условия приобретения прав", rights[13])
+        self.assertIn("Свобода действий", rights[13])
 
     def test_partial_route_xlsx_preserves_missing_net_price_and_blocked_threshold(self):
         package = build_demo_package()
@@ -173,12 +248,12 @@ class FinanceDemoTest(unittest.TestCase):
         matrix = workbook["Матрица маршрутов"]
         development = next(row for row in matrix.iter_rows(min_row=2, values_only=True)
                            if row[0] == ROUTE_NAMES["development"])
-        self.assertEqual(development[1], "modelled")
+        self.assertEqual(development[1], "Смоделировано")
         self.assertTrue(all(value is None for value in development[2:]))
         decision = workbook["Приоритет и пороги"]
         development_decision = next(row for row in decision.iter_rows(min_row=2, values_only=True)
                                     if row[0] == ROUTE_NAMES["development"])
-        self.assertEqual(development_decision[1], "blocked")
+        self.assertEqual(development_decision[1], "Заблокировано")
         self.assertIsNone(development_decision[3])
         self.assertIsNone(development_decision[5])
         self.assertIsNone(development_decision[6])
