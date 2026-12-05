@@ -4,14 +4,37 @@ from io import BytesIO
 from pathlib import Path
 import runpy
 import sys
+import tempfile
+from unittest.mock import patch
 
+from fastapi.testclient import TestClient
 from openpyxl import load_workbook
+from pharmaradar.api import create_app
+from pharmaradar.jobs import Job
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "workspace_tests"))
 
-from radar.commercial.xlsx_export import render  # noqa: E402
+def _standard_export(result):
+    class Queue:
+        def __init__(self):
+            self.job = Job()
+            self.job.state.update(status="done", result=result)
+
+        def get(self, ident):
+            return self.job
+
+        def close(self):
+            return None
+
+    with patch("pharmaradar.api.jobs.Queue", Queue), tempfile.TemporaryDirectory() as home:
+        with TestClient(create_app(home), base_url="http://127.0.0.1") as client:
+            response = client.get("/api/v1/jobs/example/result.xlsx")
+            assert response.status_code == 200
+            assert "spreadsheetml.sheet" in response.headers["content-type"]
+            assert response.content.startswith(b"PK")
+            return response.content
 
 
 def _values(workbook):
@@ -35,7 +58,7 @@ def main():
     result["schema"] = "pharmaradar.commercial.scenarios.v1"
     result["cases"] = {"base": fixtures["approved_case"]()}
 
-    payload = render(result)
+    payload = _standard_export(result)
     before = load_workbook(BytesIO(payload))
     after = load_workbook(BytesIO(payload))
     before_summary = before["Итог"]
