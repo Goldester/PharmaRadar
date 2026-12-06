@@ -141,6 +141,22 @@ def check_case(query, nct, output):
             if len(choices) != 1:
                 raise RuntimeError("Preselected NCT missing or ambiguous: " + str([(row.get("indication"), row.get("anchor_nct")) for row in dossier.get("indication_dossiers", [])]))
             indication = choices[0]["indication"]
+            if output:
+                output.mkdir(parents=True, exist_ok=True)
+                row = choices[0]
+                snapshot = {
+                    "query": dossier.get("query"), "molecule": dossier.get("molecule"),
+                    "search_terms": dossier.get("search_terms"),
+                    "identity_resolution": dossier.get("identity_resolution"),
+                    "indication_dossier": {key: row.get(key) for key in (
+                        "indication", "anchor_nct", "discovery", "cohort_estimate", "population_context",
+                        "source_market_evidence", "preliminary_potential", "therapeutic_alternatives",
+                        "regimen_source_candidates", "market_research", "error"
+                    )}
+                }
+                (output / (nct + "-DOSSIER-QA-ONLY.json")).write_text(
+                    json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf8"
+                )
             print(json.dumps({"query": query, "stage": "dossier", "nct": nct, "indication": indication,
                   "identity": (dossier.get("identity_resolution") or {}).get("status"),
                   "literature": (dossier.get("global_literature") or {}).get("status")}, ensure_ascii=False), flush=True)
@@ -160,10 +176,6 @@ def check_case(query, nct, output):
                 if not item.get("confidence") or not item.get("provenance_tier"):
                     raise AssertionError("Scenario range is missing confidence/provenance: " + str(field))
             if output:
-                output.mkdir(parents=True, exist_ok=True)
-                (output / (nct + "-DOSSIER-QA-ONLY.json")).write_text(
-                    json.dumps(dossier, ensure_ascii=False, indent=2), encoding="utf8"
-                )
                 (output / (nct + "-INTAKE-QA-ONLY.json")).write_text(
                     json.dumps(intake, ensure_ascii=False, indent=2), encoding="utf8"
                 )
