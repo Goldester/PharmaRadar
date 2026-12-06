@@ -148,6 +148,25 @@ def check_case(query, nct, output):
                                      indication=indication, payload=dossier)
             intake = packet["candidate"]["research_context"]["auto_finance_intake"]
             facts = deepcopy(intake["source_inputs"])
+            ranges = deepcopy(intake.get("scenario_ranges") or {})
+            if set((ranges.get("scenarios") or {})) != set(SCENARIOS):
+                raise AssertionError("Scenario-range helper did not return all three numeric scenarios")
+            input_ranges = ranges.get("input_ranges") or {}
+            if not input_ranges:
+                raise AssertionError("Scenario-range helper returned no input provenance")
+            for field, item in input_ranges.items():
+                if not isinstance(item, dict) or not item.get("unit") or not item.get("status"):
+                    raise AssertionError("Scenario range is missing unit/status: " + str(field))
+                if not item.get("confidence") or not item.get("provenance_tier"):
+                    raise AssertionError("Scenario range is missing confidence/provenance: " + str(field))
+            if output:
+                output.mkdir(parents=True, exist_ok=True)
+                (output / (nct + "-DOSSIER-QA-ONLY.json")).write_text(
+                    json.dumps(dossier, ensure_ascii=False, indent=2), encoding="utf8"
+                )
+                (output / (nct + "-INTAKE-QA-ONLY.json")).write_text(
+                    json.dumps(intake, ensure_ascii=False, indent=2), encoding="utf8"
+                )
             draft = post(client, "finance-route-draft", packet)
             assert draft["conditional_policy"] == POLICY
             for route in ROUTES:
@@ -170,9 +189,11 @@ def check_case(query, nct, output):
             edited["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"] += 1
             assert calculate(edited)[1]["status"] == "failed"
             result = dict(query=query, nct=nct, indication=indication, status="passed_conditional_QA",
-                          notice=QA, source_facts={key: {"value": value.get("value"), "status": value.get("status")}
-                                                   for key, value in facts.items() if isinstance(value, dict)},
-                          scenarios=summary, xlsx_parity=True, approval_rows=24, stale_rejected=True)
+                           notice=QA, source_facts={key: {field: value.get(field) for field in
+                               ("value", "unit", "status", "source", "method", "assumption", "source_date", "reason")}
+                               for key, value in facts.items() if isinstance(value, dict)},
+                           scenario_ranges=ranges, scenarios=summary, xlsx_parity=True,
+                           approval_rows=24, stale_rejected=True)
             if output:
                 output.mkdir(parents=True, exist_ok=True)
                 (output / (nct + "-QA-ONLY.xlsx")).write_bytes(workbook)
