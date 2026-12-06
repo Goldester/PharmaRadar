@@ -1,0 +1,500 @@
+{
+  "fixture_version": "1.0",
+  "as_of": "2026-12-06",
+  "examples": {
+    "ralinepag_pah": {
+      "scope": {
+        "molecule": "ralinepag",
+        "indication": "pulmonary arterial hypertension",
+        "nct": "NCT03626688",
+        "territory": "RU",
+        "population_definition": "adults with WHO Group 1 PAH on standard-of-care or PAH-specific background therapy; exact Russian eligible denominator not established",
+        "protocol_applicability": {
+          "status": "partial",
+          "missing_criteria": [
+            "RU national denominator",
+            "functional-class and background-therapy distribution",
+            "target subgroup mapping to the trial criteria"
+          ]
+        }
+      },
+      "direct_inputs": {},
+      "analog_inputs": {
+        "access_fraction": [
+          {
+            "value": 0.699,
+            "unit": "fraction_of_eligible",
+            "status": "reference_only",
+            "scope_match": "same_indication",
+            "scope": {
+              "territory": "RU",
+              "indication": "pulmonary arterial hypertension",
+              "population_definition": "adult PAH registry patients in 15 Russian expert centres, 2012-2017"
+            },
+            "source": {
+              "url": "https://pubmed.ncbi.nlm.nih.gov/31090367/",
+              "locator": "abstract"
+            },
+            "source_date": "2019-03-10",
+            "method": "Russian National Registry: 69.9% of 470 PAH registry patients received PAH-specific therapy.",
+            "assumption": "Same-indication access analogue only; registry selection and historical treatment mix do not measure ralinepag access."
+          }
+        ],
+        "manufacturer_net_rub_per_pack": [
+          {
+            "value": 109101.97,
+            "unit": "RUB_per_pack_manufacturer_net",
+            "status": "reference_only",
+            "scope_match": "same_class",
+            "scope": {
+              "territory": "RU",
+              "indication": "pulmonary arterial hypertension",
+              "molecule": "selexipag",
+              "presentation_id": "selexipag-200-or-800-mcg-N60"
+            },
+            "price_basis": "registered_ceiling",
+            "normalized_to_target_unit": false,
+            "source": {
+              "url": "https://base.garant.ru/483673643/",
+              "locator": "FAS decision AT/97197/26"
+            },
+            "source_date": "2026-09-14",
+            "method": "FAS-approved manufacturer ceiling for selexipag 200 mcg N60 and 800 mcg N60.",
+            "assumption": "Comparator ceiling only; not ralinepag presentation and not manufacturer net."
+          }
+        ],
+        "comparator_annual_cost_rub": [
+          {
+            "value": 1323770.57,
+            "unit": "RUB_per_patient_52_weeks_comparator_reference",
+            "status": "reference_only",
+            "scope_match": "same_class",
+            "scope": {
+              "territory": "RU",
+              "indication": "pulmonary arterial hypertension",
+              "molecule": "selexipag",
+              "presentation_id": "selexipag-200-or-800-mcg-N60"
+            },
+            "source": [
+              {
+                "url": "https://base.garant.ru/483673643/",
+                "locator": "FAS decision AT/97197/26, 14.09.2026"
+              },
+              {
+                "url": "https://base.garant.ru/410482488/",
+                "locator": "2024 Russian pulmonary-hypertension guideline, adult reference regimen"
+              }
+            ],
+            "source_date": [
+              "2026-09-14",
+              "2024"
+            ],
+            "method": "109101.97 RUB per 60-tablet pack × 728 tablets per 52 weeks / 60 tablets per pack = 1323770.57 RUB.",
+            "assumption": "Selexipag comparator ceiling at fixed 200 mcg BID or 800 mcg BID; not ralinepag price, net price or individualized titration."
+          }
+        ]
+      },
+      "benchmark_inputs": {},
+      "stress_inputs": {
+        "access_fraction": {
+          "low": 0.1,
+          "base": 0.35,
+          "high": 0.7,
+          "unit": "fraction_of_eligible",
+          "status": "scenario_range",
+          "method": "Explicit GRID coordinates from auto_route_draft.py; sensitivity only, not a measured access rate.",
+          "assumption": "Broad stress grid v1; not a Russian market-access estimate."
+        },
+        "share_fraction": {
+          "low": 0.03,
+          "base": 0.15,
+          "high": 0.35,
+          "unit": "fraction_of_accessible",
+          "status": "scenario_range",
+          "method": "Explicit GRID coordinates from auto_route_draft.py; sensitivity only, not a measured prescribing share.",
+          "assumption": "Broad stress grid v1; no product-level Russian share was identified."
+        },
+        "duration_months": {
+          "low": 6,
+          "base": 12,
+          "high": 24,
+          "unit": "months_per_patient_course",
+          "status": "scenario_range",
+          "method": "Explicit GRID coordinates from auto_route_draft.py; sensitivity only, not clinical duration.",
+          "assumption": "Accounting stress period, not patient-level treatment duration."
+        },
+        "development.clinical_development": {
+          "low": 50000000,
+          "base": 120000000,
+          "high": 300000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID clinical_development (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only route cost, not a sourced industry estimate or approved budget."
+        },
+        "development.regulatory": {
+          "low": 8000000,
+          "base": 20000000,
+          "high": 50000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID regulatory (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only route cost, not a sourced industry estimate or approved budget."
+        },
+        "development.commercialization": {
+          "low": 5000000,
+          "base": 15000000,
+          "high": 30000000,
+          "unit": "RUB_per_year",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID fixed_annual_cost (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only annual cost, not a sourced industry estimate or approved budget."
+        },
+        "licensing.license_upfront": {
+          "low": 20000000,
+          "base": 80000000,
+          "high": 200000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID license_upfront (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical payment, not a quote or contract term."
+        },
+        "licensing.license_milestone": {
+          "low": 10000000,
+          "base": 40000000,
+          "high": 100000000,
+          "unit": "RUB_per_milestone",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID license_milestone (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical milestone, not a quote or contract term."
+        },
+        "licensing.royalty": {
+          "low": 0.03,
+          "base": 0.08,
+          "high": 0.15,
+          "unit": "fraction_of_net_sales",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID royalty_fraction (favourable/base/adverse) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical royalty, not a market quote or contract term."
+        },
+        "localization.technology_transfer_fee": {
+          "low": 10000000,
+          "base": 40000000,
+          "high": 100000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID technology_transfer_fee (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical transfer fee, not a quote or contract term."
+        },
+        "localization.capex": {
+          "low": 15000000,
+          "base": 60000000,
+          "high": 150000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID partner_capex (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical capex, not an engineering estimate or approved budget."
+        },
+        "rights_acquisition.rights_acquisition": {
+          "low": 50000000,
+          "base": 200000000,
+          "high": 500000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID rights_acquisition (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical acquisition payment, not a valuation or seller quote."
+        },
+        "rights_acquisition.acquisition_milestone": {
+          "low": 15000000,
+          "base": 60000000,
+          "high": 150000000,
+          "unit": "RUB_per_milestone",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID acquisition_milestone (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical earn-out, not a quote or contract term."
+        },
+        "rights_acquisition.commercialization": {
+          "low": 5000000,
+          "base": 15000000,
+          "high": 30000000,
+          "unit": "RUB_per_year",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID fixed_annual_cost (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only annual cost, not a sourced industry estimate or approved budget."
+        }
+      },
+      "route_conditions": {},
+      "context_inputs": {
+        "russian_cohort_context": {
+          "value": 740,
+          "unit": "newly_diagnosed_RU_registry_patients",
+          "status": "reference_only",
+          "source": {
+            "url": "https://base.garant.ru/410482488/",
+            "locator": "2024 Russian PAH clinical guideline, section 1.3"
+          },
+          "source_date": "2024",
+          "method": "The Russian guideline cites 740 newly diagnosed PAH patients in the Russian registry.",
+          "limitation": "Registry count, not national prevalence, not all prevalent patients and not the ralinepag-eligible cohort."
+        },
+        "trial": {
+          "nct": "NCT03626688",
+          "enrolled": 687,
+          "unit": "trial_participants",
+          "regimen": "once-daily extended-release ralinepag 50/250/400 mcg, titrated to highest tolerated dose",
+          "follow_up": "event-driven, up to 3 years",
+          "source": {
+            "url": "https://clinicaltrials.gov/study/NCT03626688"
+          },
+          "source_date": "2026-06-16",
+          "limitation": "International clinical-trial context only; enrollment and follow-up are not RU denominator or patient-level treatment duration."
+        }
+      }
+    },
+    "dupilumab_atopic_dermatitis": {
+      "scope": {
+        "molecule": "dupilumab",
+        "indication": "atopic dermatitis",
+        "nct": "NCT02755649",
+        "territory": "RU",
+        "population_definition": "adults with severe AD inadequately controlled by ciclosporin or for whom ciclosporin is medically inadvisable",
+        "protocol_applicability": {
+          "status": "partial",
+          "missing_criteria": [
+            "RU adult severe-AD denominator",
+            "Russian systemic-treatment eligibility",
+            "target access and line-of-therapy match"
+          ]
+        }
+      },
+      "direct_inputs": {
+        "eligible_patients": {
+          "value": 384.7,
+          "unit": "cases_per_100000_population",
+          "status": "estimate",
+          "scope_match": "exact",
+          "metric": "all_age_prevalence_per_100000",
+          "source": {
+            "url": "https://base.garant.ru/410443713/",
+            "locator": "2024 Russian AD clinical guideline, section 1.3"
+          },
+          "source_date": "2024-06-27",
+          "method": "Federal statistical observation: 384.7 recorded AD cases per 100,000 total population in 2022.",
+          "assumption": "All-age disease prevalence context only; not adult severe/systemic-treatment-eligible patients."
+        },
+        "duration_months": {
+          "value": 4,
+          "unit": "months_per_patient_course",
+          "status": "verified",
+          "scope_match": "exact",
+          "metric": "study_follow_up",
+          "evidence_basis": "trial",
+          "scope": {
+            "territory": "RU",
+            "indication": "atopic dermatitis",
+            "molecule": "dupilumab",
+            "nct": "NCT02755649"
+          },
+          "source": {
+            "url": "https://doi.org/10.1111/bjd.16156",
+            "locator": "LIBERTY AD CAFÉ, treatment period"
+          },
+          "source_date": "2018",
+          "method": "Phase 3 LIBERTY AD CAFÉ study treatment period: 16 weeks.",
+          "assumption": "Trial period is not observed patient treatment duration."
+        },
+        "manufacturer_net_rub_per_pack": {
+          "value": 71597.65,
+          "unit": "RUB_per_pack_manufacturer_net",
+          "status": "benchmark",
+          "scope_match": "exact",
+          "price_basis": "rejected_requested_ceiling",
+          "scope": {
+            "territory": "RU",
+            "indication": "atopic dermatitis",
+            "molecule": "dupilumab",
+            "presentation_id": "dupilumab-300mg-two-syringe-pack"
+          },
+          "source": {
+            "url": "https://base.garant.ru/483676867/",
+            "locator": "FAS decision AT/110656/26"
+          },
+          "source_date": "2026-10-19",
+          "method": "Requested 71,597.65 RUB ceiling for a two-syringe pack was not approved by FAS.",
+          "assumption": "Rejected request is neither an approved ceiling nor a manufacturer net price."
+        }
+      },
+      "analog_inputs": {},
+      "benchmark_inputs": {},
+      "stress_inputs": {
+        "access_fraction": {
+          "low": 0.1,
+          "base": 0.35,
+          "high": 0.7,
+          "unit": "fraction_of_eligible",
+          "status": "scenario_range",
+          "method": "Explicit GRID coordinates from auto_route_draft.py; sensitivity only, not a measured access rate.",
+          "assumption": "Broad stress grid v1; not a Russian market-access estimate."
+        },
+        "share_fraction": {
+          "low": 0.03,
+          "base": 0.15,
+          "high": 0.35,
+          "unit": "fraction_of_accessible",
+          "status": "scenario_range",
+          "method": "Explicit GRID coordinates from auto_route_draft.py; sensitivity only, not a measured prescribing share.",
+          "assumption": "Broad stress grid v1; no product-level Russian share was identified."
+        },
+        "duration_months": {
+          "low": 6,
+          "base": 12,
+          "high": 24,
+          "unit": "months_per_patient_course",
+          "status": "scenario_range",
+          "method": "Explicit GRID coordinates from auto_route_draft.py; sensitivity only, not clinical duration.",
+          "assumption": "Accounting stress period, not patient-level treatment duration."
+        },
+        "development.clinical_development": {
+          "low": 50000000,
+          "base": 120000000,
+          "high": 300000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID clinical_development (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only route cost, not a sourced industry estimate or approved budget."
+        },
+        "development.regulatory": {
+          "low": 8000000,
+          "base": 20000000,
+          "high": 50000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID regulatory (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only route cost, not a sourced industry estimate or approved budget."
+        },
+        "development.commercialization": {
+          "low": 5000000,
+          "base": 15000000,
+          "high": 30000000,
+          "unit": "RUB_per_year",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID fixed_annual_cost (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only annual cost, not a sourced industry estimate or approved budget."
+        },
+        "licensing.license_upfront": {
+          "low": 20000000,
+          "base": 80000000,
+          "high": 200000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID license_upfront (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical payment, not a quote or contract term."
+        },
+        "licensing.license_milestone": {
+          "low": 10000000,
+          "base": 40000000,
+          "high": 100000000,
+          "unit": "RUB_per_milestone",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID license_milestone (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical milestone, not a quote or contract term."
+        },
+        "licensing.royalty": {
+          "low": 0.03,
+          "base": 0.08,
+          "high": 0.15,
+          "unit": "fraction_of_net_sales",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID royalty_fraction (favourable/base/adverse) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical royalty, not a market quote or contract term."
+        },
+        "localization.technology_transfer_fee": {
+          "low": 10000000,
+          "base": 40000000,
+          "high": 100000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID technology_transfer_fee (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical transfer fee, not a quote or contract term."
+        },
+        "localization.capex": {
+          "low": 15000000,
+          "base": 60000000,
+          "high": 150000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID partner_capex (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical capex, not an engineering estimate or approved budget."
+        },
+        "rights_acquisition.rights_acquisition": {
+          "low": 50000000,
+          "base": 200000000,
+          "high": 500000000,
+          "unit": "RUB_total",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID rights_acquisition (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical acquisition payment, not a valuation or seller quote."
+        },
+        "rights_acquisition.acquisition_milestone": {
+          "low": 15000000,
+          "base": 60000000,
+          "high": 150000000,
+          "unit": "RUB_per_milestone",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID acquisition_milestone (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only hypothetical earn-out, not a quote or contract term."
+        },
+        "rights_acquisition.commercialization": {
+          "low": 5000000,
+          "base": 15000000,
+          "high": 30000000,
+          "unit": "RUB_per_year",
+          "status": "scenario_range",
+          "method": "auto_route_draft GRID fixed_annual_cost (adverse/base/favourable) reordered as low/base/high.",
+          "assumption": "Stress-only annual cost, not a sourced industry estimate or approved budget."
+        }
+      },
+      "route_conditions": {},
+      "context_inputs": {
+        "russian_disease_prevalence": {
+          "value": 384.7,
+          "unit": "cases_per_100000_population",
+          "period": "2022",
+          "population": "all ages",
+          "source": {
+            "url": "https://base.garant.ru/410443713/",
+            "locator": "2024 Russian AD clinical guideline, section 1.3"
+          },
+          "source_date": "2024-06-27",
+          "limitation": "Not an eligible treatment cohort."
+        },
+        "trial": {
+          "nct": "NCT02755649",
+          "enrolled": 325,
+          "unit": "trial_participants",
+          "duration_weeks": 16,
+          "population": "adults with severe AD inadequately controlled by or unsuitable for ciclosporin",
+          "regimen": "dupilumab 300 mg weekly or every two weeks with topical corticosteroids",
+          "source": {
+            "url": "https://doi.org/10.1111/bjd.16156",
+            "locator": "LIBERTY AD CAFÉ, treatment period"
+          },
+          "source_date": "2018",
+          "limitation": "Clinical-trial population and duration are not a Russian denominator or patient-level treatment duration.",
+          "loading_dose": "600 mg on Day 1"
+        },
+        "price_request": {
+          "value": 71597.65,
+          "unit": "RUB_per_two_syringe_pack",
+          "status": "rejected",
+          "source": {
+            "url": "https://base.garant.ru/483676867/",
+            "locator": "FAS decision AT/110656/26"
+          },
+          "source_date": "2026-10-19",
+          "limitation": "Not an approved registered ceiling and not manufacturer net."
+        }
+      }
+    }
+  }
+}
