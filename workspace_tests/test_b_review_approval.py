@@ -59,18 +59,18 @@ class ReviewApprovalTests(unittest.TestCase):
 
     def test_clinical_replay_uses_the_original_focus_aliases_and_query_budget(self):
         previous = {"replay_config": {
-            "page_size": 20, "max_queries": 6, "molecule_terms": ["ralinepag"],
+            "page_size": 20, "max_queries": 6, "molecule_terms": ["ralinepag", "ralinepag hydrochloride"],
             "focus_condition": "pulmonary arterial hypertension", "focus_aliases": [],
         }}
         client = object()
         with patch.object(direct_review, "discover", return_value={"status": "ok"}) as replay:
             result = direct_review._replay_discovery(
-                client, "NCT03626688", previous, ["ralinepag", "ralinepag hydrochloride"],
+                client, "NCT03626688", previous, ["ralinepag"],
                 "pulmonary arterial hypertension", 20,
             )
         self.assertEqual(result["status"], "ok")
         replay.assert_called_once_with(
-            client, "NCT03626688", 20, 6, molecule_terms=["ralinepag"],
+            client, "NCT03626688", 20, 6, molecule_terms=["ralinepag", "ralinepag hydrochloride"],
             focus_condition="pulmonary arterial hypertension", focus_aliases=[],
         )
 
