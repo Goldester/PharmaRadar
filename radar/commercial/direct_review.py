@@ -66,6 +66,33 @@ def _replayed_discovery(original, replayed):
                 {k: v for k, v in replayed.items() if k != "searches"})
 
 
+def _changed_paths(original, replayed, prefix="", limit=24):
+    """Report changed field paths only; never leak cached source payloads into logs."""
+    if type(original) is not type(replayed):
+        return [prefix or "<root>"]
+    if isinstance(original, dict):
+        paths = []
+        for key in sorted(set(original) | set(replayed)):
+            child = f"{prefix}.{key}" if prefix else str(key)
+            if key not in original or key not in replayed:
+                paths.append(child)
+            else:
+                paths.extend(_changed_paths(original[key], replayed[key], child, limit - len(paths)))
+            if len(paths) >= limit:
+                return paths[:limit]
+        return paths[:limit]
+    if isinstance(original, list):
+        if len(original) != len(replayed):
+            return [f"{prefix}.length"]
+        paths = []
+        for index, (old, new) in enumerate(zip(original, replayed)):
+            paths.extend(_changed_paths(old, new, f"{prefix}[{index}]", limit - len(paths)))
+            if len(paths) >= limit:
+                return paths[:limit]
+        return paths[:limit]
+    return [] if original == replayed else [prefix or "<root>"]
+
+
 def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
     """Replay cached evidence and build the shared, explicitly pending model input."""
     if (not isinstance(draft, dict) or
@@ -128,7 +155,10 @@ def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
     evidence = discover(client, nct, page_size, 6, molecule_terms=terms,
         focus_condition=indication, focus_aliases=focus_terms[1:])
     if not _replayed_discovery(previous, evidence):
-        raise ValueError("Clinical/literature evidence changed; use the original cache or regenerate the draft")
+        changed = _changed_paths(previous, evidence)
+        detail = ", ".join(changed) if changed else "unclassified evidence fields"
+        raise ValueError("Clinical/literature evidence changed at fields: " + detail +
+                         "; use the original cache or regenerate the draft")
     alternatives = row.get("therapeutic_alternatives")
     if alternatives is not None:
         if not isinstance(alternatives, dict):
