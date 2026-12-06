@@ -212,6 +212,146 @@ def _scenario_rows(contract):
     return output
 
 
+def _scenario_range_stress_inputs(scenario_rows):
+    """Keep the existing sensitivity coordinates explicitly separate from evidence."""
+    from .scenario_ranges import FIELD_UNITS
+    from .auto_route_draft import GRID
+
+    output = {}
+
+    def add(field, values, method, assumption):
+        numbers = [_number(value) for value in values]
+        if len(numbers) != 3 or any(value is None or value < 0 for value in numbers):
+            return
+        low, high = min(numbers), max(numbers)
+        base = numbers[1]
+        if not low <= base <= high:
+            return
+        output[field] = {
+            "low": low, "base": base, "high": high,
+            "unit": FIELD_UNITS[field], "status": "scenario_range",
+            "method": method, "assumption": assumption,
+        }
+
+    # Existing contract scenarios take precedence over the generic stress grid,
+    # but remain stress-only unless an exact/analogue/benchmark source wins first.
+    scenario_fields = {
+        "eligible_patients": "eligible_patients",
+        "access_fraction": "access_fraction",
+        "share_fraction": "share_fraction",
+        "packs_per_treated_patient_year": "packs_per_treated_patient_year",
+        "manufacturer_net_rub_per_pack": "net_rub_per_pack",
+    }
+    for field, source_field in scenario_fields.items():
+        records = [
+            _mapping(_mapping(scenario_rows.get(name)).get("inputs")).get(source_field)
+            for name in SCENARIOS
+        ]
+        if all(
+            isinstance(record, dict)
+            and record.get("status") == "scenario"
+            and _number(record.get("value")) is not None
+            and isinstance(record.get("method"), str) and record.get("method").strip()
+            and isinstance(record.get("assumption"), str) and record.get("assumption").strip()
+            for record in records
+        ):
+            add(
+                field, [record["value"] for record in records],
+                "Existing pessimistic/base/optimistic dossier scenario inputs; not an observed fact.",
+                "Retained as an explicit scenario-only range. " + " ".join(
+                    dict.fromkeys(str(record.get("assumption")) for record in records)
+                ),
+            )
+
+    grid_fields = {
+        "eligible_patients": ("existing_eligible", "Conditional cohort sensitivity; not a Russian denominator."),
+        "access_fraction": ("access_fraction", "Conditional access sensitivity; not a measured access rate."),
+        "share_fraction": ("share_fraction", "Conditional prescribing-share sensitivity; not a measured market share."),
+        "duration_months": ("duration_months", "Accounting sensitivity only; not patient-level treatment duration."),
+        "packs_per_treated_patient_year": ("units_per_month", "One model dispensing unit per month × 12; not a verified SKU/regimen."),
+        "manufacturer_net_rub_per_pack": ("net_price_per_unit", "Hypothetical stress price only; not manufacturer net or a market quote."),
+        "royalty_fraction": ("royalty_fraction", "Hypothetical royalty sensitivity; not a market quote or contract term."),
+        "fixed_annual_cost": ("fixed_annual_cost", "Hypothetical annual operating-cost sensitivity; not an approved budget."),
+        "development.clinical_development": ("clinical_development", "Development cost stress only; not an approved budget."),
+        "development.regulatory": ("regulatory", "Regulatory cost stress only; not an approved budget."),
+        "development.commercialization": ("fixed_annual_cost", "Annual commercialization stress only; not an approved budget."),
+        "licensing.license_upfront": ("license_upfront", "Hypothetical license upfront; not a quote or contract term."),
+        "licensing.license_milestone": ("license_milestone", "Hypothetical license milestone; not a quote or contract term."),
+        "licensing.royalty": ("royalty_fraction", "Hypothetical licensing royalty; not a quote or contract term."),
+        "localization.technology_transfer_fee": ("technology_transfer_fee", "Technology-transfer stress only; not a quote or contract term."),
+        "localization.capex": ("partner_capex", "Localization capex stress only; not an engineering estimate."),
+        "rights_acquisition.rights_acquisition": ("rights_acquisition", "Acquisition-cost stress only; not a seller quote or valuation."),
+        "rights_acquisition.acquisition_milestone": ("acquisition_milestone", "Acquisition milestone stress only; not a quote or contract term."),
+        "rights_acquisition.commercialization": ("fixed_annual_cost", "Annual commercialization stress only; not an approved budget."),
+    }
+    for field, (grid_key, assumption) in grid_fields.items():
+        if field in output or grid_key not in GRID:
+            continue
+        values = GRID[grid_key]
+        if grid_key == "units_per_month":
+            values = tuple(value * 12 for value in values)
+        add(
+            field, values,
+            "Versioned conditional stress grid v1; coordinates are sensitivity inputs, not empirical benchmarks.",
+            assumption,
+        )
+    return output
+
+
+def _build_scenario_ranges(draft, indication, nct, cohort_scope, protocol, contract,
+                           actual, scenario_rows, potential, *, as_of=None):
+    """Attach the helper contract without promoting source facts or route feasibility."""
+    from .scenario_ranges import FIELD_UNITS, build_scenario_ranges
+
+    scope = deepcopy(cohort_scope)
+    scope.update(
+        molecule=draft.get("molecule") or draft.get("query"),
+        indication=indication,
+        nct=nct,
+        territory=scope.get("territory") or "RU",
+        protocol_applicability=deepcopy(protocol),
+    )
+    contract_scope = _mapping(contract.get("scope"))
+    direct = {}
+    for field in FIELD_UNITS:
+        raw = actual.get(field)
+        if isinstance(raw, dict):
+            record = deepcopy(raw)
+            if not isinstance(record.get("scope"), dict) and contract_scope:
+                record["scope"] = deepcopy(contract_scope)
+            direct[field] = record
+    for source_name in ("actual_route_costs", "route_costs"):
+        for field, raw in _mapping(contract.get(source_name)).items():
+            if field in FIELD_UNITS and isinstance(raw, dict):
+                direct[field] = deepcopy(raw)
+
+    analog = _mapping(
+        contract.get("scenario_range_analog_inputs")
+        or contract.get("analog_inputs")
+        or potential.get("scenario_range_analog_inputs")
+    )
+    benchmark = _mapping(
+        contract.get("scenario_range_benchmark_inputs")
+        or contract.get("benchmark_inputs")
+        or contract.get("broad_benchmarks")
+    )
+    for field, raw in _mapping(contract.get("benchmarks")).items():
+        if field in FIELD_UNITS:
+            benchmark.setdefault(field, deepcopy(raw))
+
+    route_conditions = _mapping(
+        contract.get("route_conditions") or potential.get("route_conditions")
+    )
+    return build_scenario_ranges(
+        scope,
+        direct,
+        analog_inputs=analog,
+        benchmark_inputs=benchmark,
+        stress_inputs=_scenario_range_stress_inputs(scenario_rows),
+        route_conditions=route_conditions,
+        as_of=as_of,
+    )
+
 
 def _scenario_input_suggestions(scenario, suggested_kind):
     source = _mapping(scenario.get("inputs"))
@@ -525,6 +665,10 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         action = "review_route_terms_and_owner_cashflows"
         action_text = "Передать три сценария на экспертную проверку и заполнить денежные потоки владельцев по каждому маршруту."
 
+    scenario_ranges = _build_scenario_ranges(
+        draft, indication, nct, cohort_scope, protocol, contract, actual,
+        scenario_rows, potential, as_of=as_of,
+    )
     generated = as_of or date.today().isoformat()
     return {
         "schema": SCHEMA,
@@ -571,6 +715,7 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             ),
         },
         "scenarios": scenario_rows,
+        "scenario_ranges": scenario_ranges,
         "scenario_basis": deepcopy(contract.get("scenario_assumptions") or {}),
         "multi_year_forecast": {
             "status": "draft_input_mapping" if suggested_kind else "needs_demand_model_selection",
