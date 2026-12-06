@@ -236,11 +236,9 @@ def _scenario_range_stress_inputs(scenario_rows):
     # Existing contract scenarios take precedence over the generic stress grid,
     # but remain stress-only unless an exact/analogue/benchmark source wins first.
     scenario_fields = {
-        "eligible_patients": "eligible_patients",
         "access_fraction": "access_fraction",
         "share_fraction": "share_fraction",
         "packs_per_treated_patient_year": "packs_per_treated_patient_year",
-        "manufacturer_net_rub_per_pack": "net_rub_per_pack",
     }
     for field, source_field in scenario_fields.items():
         records = [
@@ -264,12 +262,10 @@ def _scenario_range_stress_inputs(scenario_rows):
             )
 
     grid_fields = {
-        "eligible_patients": ("existing_eligible", "Conditional cohort sensitivity; not a Russian denominator."),
         "access_fraction": ("access_fraction", "Conditional access sensitivity; not a measured access rate."),
         "share_fraction": ("share_fraction", "Conditional prescribing-share sensitivity; not a measured market share."),
         "duration_months": ("duration_months", "Accounting sensitivity only; not patient-level treatment duration."),
         "packs_per_treated_patient_year": ("units_per_month", "One model dispensing unit per month × 12; not a verified SKU/regimen."),
-        "manufacturer_net_rub_per_pack": ("net_price_per_unit", "Hypothetical stress price only; not manufacturer net or a market quote."),
         "royalty_fraction": ("royalty_fraction", "Hypothetical royalty sensitivity; not a market quote or contract term."),
         "fixed_annual_cost": ("fixed_annual_cost", "Hypothetical annual operating-cost sensitivity; not an approved budget."),
         "development.clinical_development": ("clinical_development", "Development cost stress only; not an approved budget."),
@@ -282,6 +278,7 @@ def _scenario_range_stress_inputs(scenario_rows):
         "localization.capex": ("partner_capex", "Localization capex stress only; not an engineering estimate."),
         "rights_acquisition.rights_acquisition": ("rights_acquisition", "Acquisition-cost stress only; not a seller quote or valuation."),
         "rights_acquisition.acquisition_milestone": ("acquisition_milestone", "Acquisition milestone stress only; not a quote or contract term."),
+        "rights_acquisition.royalty": ("royalty_fraction", "Hypothetical acquisition royalty; not a quote or contract term."),
         "rights_acquisition.commercialization": ("fixed_annual_cost", "Annual commercialization stress only; not an approved budget."),
     }
     for field, (grid_key, assumption) in grid_fields.items():
