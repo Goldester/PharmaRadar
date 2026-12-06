@@ -93,6 +93,30 @@ def _changed_paths(original, replayed, prefix="", limit=24):
     return [] if original == replayed else [prefix or "<root>"]
 
 
+def _replay_discovery(client, nct, previous, terms, indication, page_size):
+    config = previous.get("replay_config")
+    if not isinstance(config, dict):
+        raise ValueError("Selected discovery has no immutable replay configuration; regenerate the draft")
+    if config.get("molecule_terms") != terms:
+        raise ValueError("Molecule search terms differ from the original discovery")
+    if config.get("focus_condition") != indication:
+        raise ValueError("Selected indication differs from the original discovery focus")
+    if config.get("page_size") != page_size:
+        raise ValueError("Clinical discovery page size differs from the original request")
+    max_queries = config.get("max_queries")
+    if isinstance(max_queries, bool) or not isinstance(max_queries, int) or not 1 <= max_queries <= 16:
+        raise ValueError("Original clinical discovery query budget is missing or invalid")
+    focus_aliases = config.get("focus_aliases")
+    if not isinstance(focus_aliases, list) or len(focus_aliases) > 20 or any(
+        not isinstance(value, str) or not value.strip() for value in focus_aliases
+    ):
+        raise ValueError("Original clinical discovery aliases are missing or invalid")
+    return discover(
+        client, nct, page_size, max_queries, molecule_terms=terms,
+        focus_condition=indication, focus_aliases=focus_aliases,
+    )
+
+
 def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
     """Replay cached evidence and build the shared, explicitly pending model input."""
     if (not isinstance(draft, dict) or
@@ -152,8 +176,7 @@ def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
                  "replayed exact registry match")
     if match != stored_match or not _replayed_searches(stored_registry.get("searches"), registry["searches"]):
         raise ValueError("Registry evidence changed; use the original cache or regenerate the draft")
-    evidence = discover(client, nct, page_size, 6, molecule_terms=terms,
-        focus_condition=indication, focus_aliases=focus_terms[1:])
+    evidence = _replay_discovery(client, nct, previous, terms, indication, page_size)
     if not _replayed_discovery(previous, evidence):
         changed = _changed_paths(previous, evidence)
         detail = ", ".join(changed) if changed else "unclassified evidence fields"
