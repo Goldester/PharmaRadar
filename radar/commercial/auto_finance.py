@@ -548,8 +548,12 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
     # Older or partially collected dossiers must remain reviewable; a missing
     # revenue contract produces missing inputs, never an invented fact.
     contract_scope = _mapping(contract.get("scope"))
-    if contract_scope.get("indication") not in (None, indication):
-        raise ValueError("Revenue contract indication does not match the selected indication")
+    contract_indication = contract_scope.get("indication")
+    if contract_indication is not None and not _same_text(contract_indication, indication):
+        raise ValueError(
+            "Revenue contract indication does not match the selected indication "
+            + "(contract=" + repr(contract_indication) + "; selected=" + repr(indication) + ")"
+        )
 
     scope_ok = (
         str(cohort_scope.get("territory") or "").upper() == "RU"
