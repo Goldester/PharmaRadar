@@ -150,7 +150,11 @@ def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
         # No failed or changed resolver response may be promoted silently.
         replayed_identity = resolve_molecule(client, identity.get("query"))
         if identity != replayed_identity:
-            raise ValueError("Automatic identity evidence changed; regenerate the draft")
+            changed = _changed_paths(identity, replayed_identity)
+            raise ValueError(
+                "Automatic identity evidence changed; regenerate the draft "
+                + "(" + ", ".join(changed[:16]) + ")"
+            )
     stored_page_size = (draft.get("search_config") or {}).get("page_size")
     if page_size is None:
         page_size = stored_page_size if stored_page_size is not None else 20
