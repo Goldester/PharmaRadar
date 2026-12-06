@@ -33,7 +33,7 @@ FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitigno
     tools/accept_sources_live.py tools/build_demo_assets.py tools/import_demo_evidence.py
     tools/check_distribution.py tools/test_installed.py
     docs/packaging.md docs/finance-demo.md docs/engine-setup.md docs/workspace.md docs/sources.md
-    docs/ru-directive-names.md docs/ru-directive-scope.md docs/ru-class-directives.md docs/guideline-source-followup.md docs/authorized-asia-guidelines.md docs/cohort-discovery.md docs/cohort-reference.md docs/official-statistics.md docs/finance-scenario-ranges.md radar/commercial/scenario_range_examples.json
+    docs/ru-directive-names.md docs/ru-directive-scope.md docs/ru-class-directives.md docs/guideline-source-followup.md docs/authorized-asia-guidelines.md docs/cohort-discovery.md docs/cohort-reference.md docs/official-statistics.md docs/finance-scenario-ranges.md workspace_tests/scenario_range_examples.json
     pharmaradar/sources.json pharmaradar/packages.json phase_rank/archives.json phase_rank/FEATURES.md
     radar/commercial/templates/cashflow_model.template.json radar/commercial/templates/patient_forecast.template.json
     radar/commercial/templates/commercial_dossier.template.json
