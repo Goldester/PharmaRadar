@@ -414,9 +414,10 @@ def _missing(field, reason):
         "low": None, "base": None, "high": None,
         "unit": FIELD_UNITS[field], "status": "missing",
         "provenance_tier": "missing", "source": None, "source_date": None,
-        "method": None, "assumption": None, "confidence": None,
-        "original_status": None, "source_statuses": [], "source_methods": [],
-        "source_assumptions": [], "source_scopes": [], "missing_reason": reason,
+        "method": "No compatible evidence selected; no numeric value generated.",
+        "assumption": "Do not infer this input. Keep it null until a scoped source or explicitly approved stress-only policy is supplied.",
+        "confidence": "very_low", "original_status": None, "source_statuses": [],
+        "source_methods": [], "source_assumptions": [], "source_scopes": [], "missing_reason": reason,
         "usable_in_financial_model": False,
     }
 
