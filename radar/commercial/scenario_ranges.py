@@ -24,6 +24,7 @@ FIELD_UNITS = {
     "duration_months": "months_per_patient_course",
     "packs_per_treated_patient_year": "pack_equivalents_per_patient_52_weeks",
     "manufacturer_net_rub_per_pack": "RUB_per_pack_manufacturer_net",
+    "comparator_annual_cost_rub": "RUB_per_patient_52_weeks_comparator_reference",
     "variable_cost_per_unit": "RUB_per_treatment_unit",
     "royalty_fraction": "fraction_of_net_sales",
     "fixed_annual_cost": "RUB_per_year",
@@ -58,7 +59,7 @@ INTEGER_FIELDS = {"eligible_patients", "duration_months"}
 COHORT_FIELDS = {"eligible_patients"}
 NO_GENERIC_BENCHMARK = {
     "eligible_patients", "duration_months", "manufacturer_net_rub_per_pack",
-    "packs_per_treated_patient_year",
+    "comparator_annual_cost_rub", "packs_per_treated_patient_year",
 }
 BROAD_BENCHMARK_FIELDS = {
     "access_fraction", "share_fraction", "variable_cost_per_unit",
@@ -79,7 +80,7 @@ ROUTE_COST_FIELDS = tuple(
     field for field in FIELD_UNITS if "." in field
 )
 REVERSE_SCENARIO_FIELDS = {
-    "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost",
+    "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost", "comparator_annual_cost_rub",
     *ROUTE_COST_FIELDS,
 }
 
@@ -181,11 +182,11 @@ def _exact_scope_match(record, target, field):
         if _key(target_population) != _key(candidate_population):
             return False
 
-    if field in {"share_fraction", "duration_months", "packs_per_treated_patient_year", "manufacturer_net_rub_per_pack"}:
+    if field in {"share_fraction", "duration_months", "packs_per_treated_patient_year", "manufacturer_net_rub_per_pack", "comparator_annual_cost_rub"}:
         if not target.get("molecule") or not molecule or _key(molecule) != _key(target.get("molecule")):
             return False
 
-    if field in {"packs_per_treated_patient_year", "manufacturer_net_rub_per_pack"}:
+    if field in {"packs_per_treated_patient_year", "manufacturer_net_rub_per_pack", "comparator_annual_cost_rub"}:
         target_presentation = (
             target.get("presentation_id") or target.get("presentation") or target.get("pack_id")
         )
@@ -258,7 +259,7 @@ def _compatible(record, target, tier, field):
         if not territory or _key(territory) not in {"ru", "russia", "россия"}:
             if not record.get("normalized_to_target_territory"):
                 return False
-        if field == "manufacturer_net_rub_per_pack" and not record.get("normalized_to_target_unit"):
+        if field in {"manufacturer_net_rub_per_pack", "packs_per_treated_patient_year"} and not record.get("normalized_to_target_unit"):
             return False
         if field == "eligible_patients" and marker not in ("same_indication", "same_population", "comparable"):
             return False
