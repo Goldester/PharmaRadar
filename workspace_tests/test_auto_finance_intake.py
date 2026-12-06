@@ -273,7 +273,8 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         contract = draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
         contract["scope"]["indication"] = INDICATION.upper()
         intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
-        self.assertEqual(intake["indication"], INDICATION)
+        self.assertEqual(intake["scope"]["indication"], INDICATION)
+        self.assertEqual(intake["scope"]["contract_scope"]["indication"], INDICATION.upper())
 
         contract["scope"]["indication"] = "Unrelated indication"
         with self.assertRaisesRegex(ValueError, "Revenue contract indication does not match"):
