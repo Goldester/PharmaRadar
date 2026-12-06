@@ -254,6 +254,19 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
         self.assertEqual(result["input_ranges"]["comparator_annual_cost_rub"]["provenance_tier"], "analog")
         self.assertEqual(result["input_ranges"]["comparator_annual_cost_rub"]["base"], 1323770.57)
+        self.assertEqual(result["input_ranges"]["comparator_annual_cost_rub"]["confidence"], "low")
+        self.assertEqual(
+            result["scenarios"]["pessimistic"]["inputs"]["access_fraction"]["value"],
+            result["input_ranges"]["access_fraction"]["low"],
+        )
+        self.assertEqual(
+            result["scenarios"]["pessimistic"]["inputs"]["comparator_annual_cost_rub"]["value"],
+            result["input_ranges"]["comparator_annual_cost_rub"]["high"],
+        )
+        self.assertEqual(
+            result["scenarios"]["pessimistic"]["inputs"]["development.clinical_development"]["value"],
+            300000000,
+        )
         self.assertEqual(result["input_ranges"]["development.clinical_development"]["provenance_tier"], "stress")
         self.assertEqual(case["context_inputs"]["russian_cohort_context"]["value"], 740)
         self.assertEqual(result["route_conditions"]["localization"]["feasibility"]["status"], "unverified")
@@ -275,6 +288,12 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(result["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
         self.assertEqual(result["input_ranges"]["access_fraction"]["provenance_tier"], "stress")
         self.assertEqual(result["input_ranges"]["share_fraction"]["provenance_tier"], "stress")
+        self.assertEqual(result["scenarios"]["pessimistic"]["inputs"]["duration_months"]["value"], 6)
+        self.assertEqual(result["scenarios"]["optimistic"]["inputs"]["duration_months"]["value"], 24)
+        self.assertEqual(
+            result["scenarios"]["pessimistic"]["inputs"]["licensing.license_upfront"]["value"],
+            200000000,
+        )
         self.assertEqual(case["context_inputs"]["russian_disease_prevalence"]["value"], 384.7)
         self.assertEqual(case["context_inputs"]["trial"]["duration_weeks"], 16)
         self.assertEqual(case["context_inputs"]["price_request"]["status"], "rejected")
