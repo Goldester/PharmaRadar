@@ -268,6 +268,17 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertIn("cohort_scope_RU_indication", intake["financial_readiness"]["missing_inputs"])
         self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
 
+    def test_revenue_contract_indication_scope_is_case_insensitive_but_not_cross_indication(self):
+        draft = _draft()
+        contract = draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
+        contract["scope"]["indication"] = INDICATION.upper()
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        self.assertEqual(intake["indication"], INDICATION)
+
+        contract["scope"]["indication"] = "Unrelated indication"
+        with self.assertRaisesRegex(ValueError, "Revenue contract indication does not match"):
+            build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+
     def test_scenario_range_contract_is_attached_without_promoting_facts(self):
         draft = _draft()
         actual_before = deepcopy(
