@@ -546,6 +546,8 @@ class ScenarioRangeTests(unittest.TestCase):
         for scenario in result["scenarios"].values():
             self.assertEqual(set(scenario["inputs"]), set(FIELD_UNITS))
         self.assertIsNone(result["scenarios"]["base"]["inputs"]["eligible_patients"]["value"])
+        self.assertEqual(result["input_ranges"]["eligible_patients"]["confidence"], "very_low")
+        self.assertIn("Do not infer", result["input_ranges"]["eligible_patients"]["assumption"])
 
     def test_direct_range_wins_and_factual_record_is_not_mutated(self):
         fact = _fact(
