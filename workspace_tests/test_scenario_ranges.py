@@ -235,7 +235,7 @@ class ScenarioRangeTests(unittest.TestCase):
 
 
     def test_sourced_ralinepag_fixture_keeps_russian_context_and_access_analogue_distinct(self):
-        path = Path(__file__).resolve().parents[1] / "radar" / "commercial" / "scenario_range_examples.json"
+        path = Path(__file__).resolve().with_name("scenario_range_examples.json")
         fixture = json.loads(path.read_text(encoding="utf-8"))
         case = fixture["examples"]["ralinepag_pah"]
         result = build_scenario_ranges(
@@ -272,7 +272,7 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(result["route_conditions"]["localization"]["feasibility"]["status"], "unverified")
 
     def test_sourced_dupilumab_fixture_rejects_all_age_prevalence_trial_period_and_rejected_price(self):
-        path = Path(__file__).resolve().parents[1] / "radar" / "commercial" / "scenario_range_examples.json"
+        path = Path(__file__).resolve().with_name("scenario_range_examples.json")
         fixture = json.loads(path.read_text(encoding="utf-8"))
         case = fixture["examples"]["dupilumab_atopic_dermatitis"]
         result = build_scenario_ranges(
