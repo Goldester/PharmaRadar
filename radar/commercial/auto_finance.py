@@ -314,7 +314,12 @@ def _build_scenario_ranges(draft, indication, nct, cohort_scope, protocol, contr
         raw = actual.get(field)
         if isinstance(raw, dict):
             record = deepcopy(raw)
-            if not isinstance(record.get("scope"), dict) and contract_scope:
+            if field == "eligible_patients" and not isinstance(record.get("scope"), dict) and cohort_scope:
+                # The cohort estimate is scoped by its own denominator/protocol
+                # record, not by the broader revenue-contract scope.
+                record["scope"] = deepcopy(cohort_scope)
+                record["scope"]["protocol_applicability"] = deepcopy(protocol)
+            elif not isinstance(record.get("scope"), dict) and contract_scope:
                 record["scope"] = deepcopy(contract_scope)
             direct[field] = record
     for source_name in ("actual_route_costs", "route_costs"):
