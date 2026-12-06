@@ -268,6 +268,88 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertIn("cohort_scope_RU_indication", intake["financial_readiness"]["missing_inputs"])
         self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
 
+    def test_revenue_contract_indication_scope_is_case_insensitive_but_not_cross_indication(self):
+        draft = _draft()
+        contract = draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
+        contract["scope"]["indication"] = INDICATION.upper()
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        self.assertEqual(intake["scope"]["indication"], INDICATION)
+        self.assertEqual(intake["scope"]["contract_scope"]["indication"], INDICATION.upper())
+
+        contract["scope"]["indication"] = "Unrelated indication"
+        with self.assertRaisesRegex(ValueError, "Revenue contract indication does not match"):
+            build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+
+    def test_scenario_range_contract_is_attached_without_promoting_facts(self):
+        draft = _draft()
+        actual_before = deepcopy(
+            draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["actual_estimate"]
+        )
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        ranges = intake["scenario_ranges"]
+        self.assertEqual(ranges["schema"], "pharmaradar.commercial.scenario_ranges.v1")
+        self.assertEqual(ranges["readiness"]["scenario_count"], 3)
+        self.assertFalse(ranges["readiness"]["can_calculate_npv"])
+        self.assertEqual(ranges["input_ranges"]["access_fraction"]["provenance_tier"], "stress")
+        self.assertEqual(
+            (ranges["input_ranges"]["access_fraction"]["low"],
+             ranges["input_ranges"]["access_fraction"]["base"],
+             ranges["input_ranges"]["access_fraction"]["high"]),
+            (0.25, 0.50, 0.75),
+        )
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["provenance_tier"], "direct")
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["original_status"], "estimate")
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["confidence"], "medium")
+        self.assertNotIn("eligible_patients", ranges["readiness"]["missing_inputs"])
+        self.assertEqual(ranges["route_conditions"]["localization"]["feasibility"]["status"], "unverified")
+        self.assertEqual(
+            draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["actual_estimate"],
+            actual_before,
+        )
+        self.assertEqual(intake["source_inputs"]["eligible_patients"]["value"], 1000)
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
+
+    def test_sparse_protocol_keeps_cohort_missing_in_scenario_range_helper(self):
+        intake = build_auto_finance_intake(
+            _draft(cohort=False, scenarios=False, price=False),
+            INDICATION, NCT, as_of="2026-12-05",
+        )
+        cohort = intake["scenario_ranges"]["input_ranges"]["eligible_patients"]
+        self.assertEqual(cohort["status"], "missing")
+        self.assertIn("eligible_patients", intake["scenario_ranges"]["readiness"]["missing_inputs"])
+        self.assertFalse(intake["scenario_ranges"]["readiness"]["can_calculate_npv"])
+
+    def test_analogue_range_is_prefilled_as_scenario_with_provenance(self):
+        draft = _draft()
+        contract = draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
+        contract["scenario_range_analog_inputs"] = {
+            "access_fraction": [{
+                "value": 0.60,
+                "unit": "fraction_of_eligible",
+                "status": "reference_only",
+                "scope_match": "same_indication",
+                "scope": {"territory": "RU", "indication": INDICATION},
+                "source": {"url": "https://example.org/analog-access", "locator": "table-1"},
+                "source_date": "2025-01-01",
+                "method": "Same-indication Russian registry therapy-access observation.",
+                "assumption": "Analogue only; not product-specific access.",
+            }]
+        }
+        packet = _packet()
+        packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
+        packet["patient_forecast"] = {"inputs": {}}
+        result = attach_auto_finance_intake(packet, draft, INDICATION, NCT, as_of="2026-12-05")
+        intake = result["candidate"]["research_context"]["auto_finance_intake"]
+        base_range = intake["scenario_ranges"]["scenarios"]["base"]["inputs"]["access_fraction"]
+        forecast_input = result["patient_forecast"]["inputs"]["access_fraction"]
+        self.assertEqual(base_range["provenance_tier"], "analog")
+        self.assertEqual(base_range["original_status"], "reference_only")
+        self.assertEqual(base_range["value"], 0.60)
+        self.assertEqual(forecast_input["status"], "scenario")
+        self.assertEqual(forecast_input["provenance_tier"], "analog")
+        self.assertEqual(forecast_input["source"]["url"], "https://example.org/analog-access")
+        self.assertEqual(intake["source_inputs"]["access_fraction"]["value"], 0.50)
+
     def test_attach_preserves_both_pending_approvals_and_existing_xlsx_exports_sources(self):
         packet = attach_auto_finance_intake(
             _packet(), _draft(), INDICATION, NCT, as_of="2026-12-05",

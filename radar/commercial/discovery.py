@@ -177,7 +177,8 @@ def discover(client, nct, page_size=20, max_queries=10, molecule_terms=None, *,
     if not 1 <= max_queries <= 16:
         raise ValueError("max_queries must be 1..16")
     cohort = extract_trial(client.trial(nct), nct)
-    molecule_terms = list(molecule_terms or []) + [nct.upper()]
+    original_molecule_terms = list(molecule_terms or [])
+    molecule_terms = original_molecule_terms + [nct.upper()]
     tasks = plan(cohort, molecule_terms=molecule_terms)
     if focus_aliases and focus_condition is None:
         raise ValueError("Condition aliases require an explicit focus condition")
@@ -206,6 +207,13 @@ def discover(client, nct, page_size=20, max_queries=10, molecule_terms=None, *,
         except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             searches.append({**task, "status": "error", "error": str(exc)})
     result = {"schema": "pharmaradar.commercial.discovery.v1", "cohort": cohort,
+            "replay_config": {
+                "page_size": page_size,
+                "max_queries": max_queries,
+                "molecule_terms": original_molecule_terms,
+                "focus_condition": focus_condition,
+                "focus_aliases": list(focus_aliases or ()),
+            },
             "searches": searches, "unsearched": tasks[max_queries:],
             "evidence_candidates": list(evidence.values()),
             "model_inputs": {name: None for name in PARAMETERS},

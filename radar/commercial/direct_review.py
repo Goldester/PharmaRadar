@@ -66,6 +66,63 @@ def _replayed_discovery(original, replayed):
                 {k: v for k, v in replayed.items() if k != "searches"})
 
 
+def _changed_paths(original, replayed, prefix="", limit=24):
+    """Report changed field paths only; never leak cached source payloads into logs."""
+    if type(original) is not type(replayed):
+        return [prefix or "<root>"]
+    if isinstance(original, dict):
+        paths = []
+        for key in sorted(set(original) | set(replayed)):
+            child = f"{prefix}.{key}" if prefix else str(key)
+            if key not in original or key not in replayed:
+                paths.append(child)
+            else:
+                paths.extend(_changed_paths(original[key], replayed[key], child, limit - len(paths)))
+            if len(paths) >= limit:
+                return paths[:limit]
+        return paths[:limit]
+    if isinstance(original, list):
+        if len(original) != len(replayed):
+            return [f"{prefix}.length"]
+        paths = []
+        for index, (old, new) in enumerate(zip(original, replayed)):
+            paths.extend(_changed_paths(old, new, f"{prefix}[{index}]", limit - len(paths)))
+            if len(paths) >= limit:
+                return paths[:limit]
+        return paths[:limit]
+    return [] if original == replayed else [prefix or "<root>"]
+
+
+def _replay_discovery(client, nct, previous, terms, indication, page_size):
+    config = previous.get("replay_config")
+    if not isinstance(config, dict):
+        raise ValueError("Selected discovery has no immutable replay configuration; regenerate the draft")
+    original_terms = config.get("molecule_terms")
+    if (
+        not isinstance(original_terms, list) or not original_terms
+        or any(not isinstance(value, str) or not value.strip() for value in original_terms)
+    ):
+        raise ValueError("Original clinical discovery molecule terms are missing or invalid")
+    if not isinstance(terms, list) or not terms or original_terms != terms:
+        raise ValueError("Original clinical discovery terms differ from the resolved molecule identity")
+    if config.get("focus_condition") != indication:
+        raise ValueError("Selected indication differs from the original discovery focus")
+    if config.get("page_size") != page_size:
+        raise ValueError("Clinical discovery page size differs from the original request")
+    max_queries = config.get("max_queries")
+    if isinstance(max_queries, bool) or not isinstance(max_queries, int) or not 1 <= max_queries <= 16:
+        raise ValueError("Original clinical discovery query budget is missing or invalid")
+    focus_aliases = config.get("focus_aliases")
+    if not isinstance(focus_aliases, list) or len(focus_aliases) > 20 or any(
+        not isinstance(value, str) or not value.strip() for value in focus_aliases
+    ):
+        raise ValueError("Original clinical discovery aliases are missing or invalid")
+    return discover(
+        client, nct, page_size, max_queries, molecule_terms=original_terms,
+        focus_condition=indication, focus_aliases=focus_aliases,
+    )
+
+
 def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
     """Replay cached evidence and build the shared, explicitly pending model input."""
     if (not isinstance(draft, dict) or
@@ -93,7 +150,11 @@ def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
         # No failed or changed resolver response may be promoted silently.
         replayed_identity = resolve_molecule(client, identity.get("query"))
         if identity != replayed_identity:
-            raise ValueError("Automatic identity evidence changed; regenerate the draft")
+            changed = _changed_paths(identity, replayed_identity)
+            raise ValueError(
+                "Automatic identity evidence changed; regenerate the draft "
+                + "(" + ", ".join(changed[:16]) + ")"
+            )
     stored_page_size = (draft.get("search_config") or {}).get("page_size")
     if page_size is None:
         page_size = stored_page_size if stored_page_size is not None else 20
@@ -125,10 +186,13 @@ def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
                  "replayed exact registry match")
     if match != stored_match or not _replayed_searches(stored_registry.get("searches"), registry["searches"]):
         raise ValueError("Registry evidence changed; use the original cache or regenerate the draft")
-    evidence = discover(client, nct, page_size, 6, molecule_terms=terms,
-        focus_condition=indication, focus_aliases=focus_terms[1:])
+    identity_terms = identity.get("clinical_search_terms")
+    evidence = _replay_discovery(client, nct, previous, identity_terms, indication, page_size)
     if not _replayed_discovery(previous, evidence):
-        raise ValueError("Clinical/literature evidence changed; use the original cache or regenerate the draft")
+        changed = _changed_paths(previous, evidence)
+        detail = ", ".join(changed) if changed else "unclassified evidence fields"
+        raise ValueError("Clinical/literature evidence changed at fields: " + detail +
+                         "; use the original cache or regenerate the draft")
     alternatives = row.get("therapeutic_alternatives")
     if alternatives is not None:
         if not isinstance(alternatives, dict):

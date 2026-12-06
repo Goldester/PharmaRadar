@@ -23,6 +23,7 @@ from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))
+CASE_MAP = {"osimertinib": CASES[0], "ralinepag": CASES[1]}
 QA = "QA ONLY — not a clinical or commercial expert approval"
 
 
@@ -136,11 +137,27 @@ def assert_parity(client, ident, result):
 def check_case(query, nct, output):
     with TemporaryDirectory(prefix="pharmaradar-live-finance-qa-") as profile:
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
-            _, dossier = require_job(client, "dossier", 240, kind="commercial", query=query, nct=nct, live=True)
+            _, dossier = require_job(client, "dossier", 360, kind="commercial", query=query, nct=nct, live=True)
             choices = [row for row in dossier.get("indication_dossiers", []) if row.get("anchor_nct") == nct and not row.get("error")]
             if len(choices) != 1:
                 raise RuntimeError("Preselected NCT missing or ambiguous: " + str([(row.get("indication"), row.get("anchor_nct")) for row in dossier.get("indication_dossiers", [])]))
             indication = choices[0]["indication"]
+            if output:
+                output.mkdir(parents=True, exist_ok=True)
+                row = choices[0]
+                snapshot = {
+                    "query": dossier.get("query"), "molecule": dossier.get("molecule"),
+                    "search_terms": dossier.get("search_terms"),
+                    "identity_resolution": dossier.get("identity_resolution"),
+                    "indication_dossier": {key: row.get(key) for key in (
+                        "indication", "anchor_nct", "discovery", "cohort_estimate", "population_context",
+                        "source_market_evidence", "preliminary_potential", "therapeutic_alternatives",
+                        "regimen_source_candidates", "market_research", "error"
+                    )}
+                }
+                (output / (nct + "-DOSSIER-QA-ONLY.json")).write_text(
+                    json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf8"
+                )
             print(json.dumps({"query": query, "stage": "dossier", "nct": nct, "indication": indication,
                   "identity": (dossier.get("identity_resolution") or {}).get("status"),
                   "literature": (dossier.get("global_literature") or {}).get("status")}, ensure_ascii=False), flush=True)
@@ -148,6 +165,21 @@ def check_case(query, nct, output):
                                      indication=indication, payload=dossier)
             intake = packet["candidate"]["research_context"]["auto_finance_intake"]
             facts = deepcopy(intake["source_inputs"])
+            ranges = deepcopy(intake.get("scenario_ranges") or {})
+            if set((ranges.get("scenarios") or {})) != set(SCENARIOS):
+                raise AssertionError("Scenario-range helper did not return all three numeric scenarios")
+            input_ranges = ranges.get("input_ranges") or {}
+            if not input_ranges:
+                raise AssertionError("Scenario-range helper returned no input provenance")
+            for field, item in input_ranges.items():
+                if not isinstance(item, dict) or not item.get("unit") or not item.get("status"):
+                    raise AssertionError("Scenario range is missing unit/status: " + str(field))
+                if not item.get("confidence") or not item.get("provenance_tier"):
+                    raise AssertionError("Scenario range is missing confidence/provenance: " + str(field))
+            if output:
+                (output / (nct + "-INTAKE-QA-ONLY.json")).write_text(
+                    json.dumps(intake, ensure_ascii=False, indent=2), encoding="utf8"
+                )
             draft = post(client, "finance-route-draft", packet)
             assert draft["conditional_policy"] == POLICY
             for route in ROUTES:
@@ -170,9 +202,11 @@ def check_case(query, nct, output):
             edited["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"] += 1
             assert calculate(edited)[1]["status"] == "failed"
             result = dict(query=query, nct=nct, indication=indication, status="passed_conditional_QA",
-                          notice=QA, source_facts={key: {"value": value.get("value"), "status": value.get("status")}
-                                                   for key, value in facts.items() if isinstance(value, dict)},
-                          scenarios=summary, xlsx_parity=True, approval_rows=24, stale_rejected=True)
+                           notice=QA, source_facts={key: {field: value.get(field) for field in
+                               ("value", "unit", "status", "source", "method", "assumption", "source_date", "reason")}
+                               for key, value in facts.items() if isinstance(value, dict)},
+                           scenario_ranges=ranges, scenarios=summary, xlsx_parity=True,
+                           approval_rows=24, stale_rejected=True)
             if output:
                 output.mkdir(parents=True, exist_ok=True)
                 (output / (nct + "-QA-ONLY.xlsx")).write_bytes(workbook)
@@ -183,17 +217,21 @@ def check_case(query, nct, output):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Optional isolated QA-only report directory")
+    parser.add_argument("--case", choices=tuple(CASE_MAP), help="Run one case independently for staged acceptance")
     args = parser.parse_args()
+    selected_cases = (CASE_MAP[args.case],) if args.case else CASES
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
     failures = []
-    for query, nct in CASES:
+    for query, nct in selected_cases:
         try:
             report = check_case(query, nct, args.output)
         except Exception as exc:
             report = dict(query=query, nct=nct, status="failed", error=type(exc).__name__ + ": " + str(exc)[:2000])
             failures.append(report)
         print(json.dumps(report, ensure_ascii=False), flush=True)
-    print(json.dumps({"summary": "live conditional finance QA", "passed": len(CASES)-len(failures),
-                      "total": len(CASES), "failed": failures, "notice": QA}, ensure_ascii=False), flush=True)
+    print(json.dumps({"summary": "live conditional finance QA", "passed": len(selected_cases)-len(failures),
+                      "total": len(selected_cases), "failed": failures, "notice": QA}, ensure_ascii=False), flush=True)
     if failures:
         raise SystemExit(1)
 
