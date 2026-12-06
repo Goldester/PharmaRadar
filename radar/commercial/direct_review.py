@@ -97,8 +97,18 @@ def _replay_discovery(client, nct, previous, terms, indication, page_size):
     config = previous.get("replay_config")
     if not isinstance(config, dict):
         raise ValueError("Selected discovery has no immutable replay configuration; regenerate the draft")
-    if config.get("molecule_terms") != terms:
-        raise ValueError("Molecule search terms differ from the original discovery")
+    original_terms = config.get("molecule_terms")
+    if (
+        not isinstance(original_terms, list) or not original_terms
+        or any(not isinstance(value, str) or not value.strip() for value in original_terms)
+    ):
+        raise ValueError("Original clinical discovery molecule terms are missing or invalid")
+    current_terms = {str(value).strip().casefold() for value in terms if isinstance(value, str)}
+    if (
+        not terms or str(terms[0]).strip().casefold() != str(original_terms[0]).strip().casefold()
+        or any(str(value).strip().casefold() not in current_terms for value in original_terms)
+    ):
+        raise ValueError("Primary molecule or original search terms differ from the discovery")
     if config.get("focus_condition") != indication:
         raise ValueError("Selected indication differs from the original discovery focus")
     if config.get("page_size") != page_size:
@@ -112,7 +122,7 @@ def _replay_discovery(client, nct, previous, terms, indication, page_size):
     ):
         raise ValueError("Original clinical discovery aliases are missing or invalid")
     return discover(
-        client, nct, page_size, max_queries, molecule_terms=terms,
+        client, nct, page_size, max_queries, molecule_terms=original_terms,
         focus_condition=indication, focus_aliases=focus_aliases,
     )
 
