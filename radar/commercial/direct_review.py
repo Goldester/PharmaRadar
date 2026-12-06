@@ -103,14 +103,14 @@ def _replay_discovery(client, nct, previous, terms, indication, page_size):
         or any(not isinstance(value, str) or not value.strip() for value in original_terms)
     ):
         raise ValueError("Original clinical discovery molecule terms are missing or invalid")
-    current_terms = {str(value).strip().casefold() for value in terms if isinstance(value, str)}
     if (
-        not terms or str(terms[0]).strip().casefold() != str(original_terms[0]).strip().casefold()
-        or any(str(value).strip().casefold() not in current_terms for value in original_terms)
+        not terms or not isinstance(terms[0], str)
+        or str(terms[0]).strip().casefold() != str(original_terms[0]).strip().casefold()
     ):
         raise ValueError(
-            "Primary molecule or original search terms differ from the discovery "
-            + "(stored=" + repr(original_terms[:8]) + "; selected=" + repr(terms[:8]) + ")"
+            "Primary molecule differs from the original discovery "
+            + "(stored=" + repr(original_terms[0]) + "; selected="
+            + repr(terms[0] if terms else None) + ")"
         )
     if config.get("focus_condition") != indication:
         raise ValueError("Selected indication differs from the original discovery focus")
