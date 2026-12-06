@@ -32,13 +32,13 @@ As of 2026-12-06, the following is a traceable preliminary case, not an investme
 | Input | Scenario handling | Basis and limitation |
 |---|---|---|
 | Russian eligible cohort | Missing in all three scenarios | Russian PAH registry counts are context only. The 2024 Russian guideline cites 740 newly diagnosed PAH patients in the registry; this is not a national prevalence denominator or an eligible ralinepag cohort. |
-| Access | Comparable-analogue range, low confidence | In a 2012–2017 Russian PAH registry, 69.9% of 470 PAH patients received PAH-specific therapy. This is not ralinepag access; it can only inform a wide same-indication analogue. |
-| Prescribing share | Missing | No ralinepag Russian prescribing share was identified. A different PAH drug's share is not silently transferred. |
-| Treatment duration | Missing | NCT03626688 is event-driven with follow-up up to three years. Trial follow-up is not an observed individual treatment duration. |
+| Access | 0.454 / 0.699 / 0.944, comparable analogue, low confidence | In a 2012–2017 Russian PAH registry, 69.9% of 470 PAH patients received any PAH-specific therapy. A ±35% analogue spread is applied; this is not ralinepag access. |
+| Prescribing share | 0.03 / 0.15 / 0.35, stress-only, very low confidence | No ralinepag Russian prescribing share was identified. These are explicit sensitivity coordinates from the existing route stress grid, not market share estimates. |
+| Treatment duration | 6 / 12 / 24 months, stress-only, very low confidence | NCT03626688 is event-driven with follow-up up to three years. Trial follow-up is not an observed individual treatment duration; stress months are accounting sensitivities only. |
 | Regimen/exposure | Direct clinical reference; no Russian pack coefficient | NCT03626688 used once-daily extended-release ralinepag at 50/250/400 mcg, titrated to the highest tolerated dose. This does not establish a Russian SKU or annual pack coefficient. |
 | Manufacturer net price | Missing | No Russian ralinepag net price or exact target presentation was found. |
-| Comparable price reference | Reference only | FAS decision of 2026-09-14 lists a 109,101.97 RUB manufacturer ceiling for selexipag 200/800 mcg packs of 60 tablets. It is an analogue ceiling, not ralinepag net price. |
-| Development/licensing/localization/rights costs | Missing or stress-only | No verified ralinepag rights, license terms, transfer agreement, qualified manufacturing site, capex or route-specific cost ledger. |
+| Comparable price reference | 860,450.87 / 1,323,770.57 / 1,787,090.27 RUB per 52-week patient, analogue, low confidence | FAS ceiling 109,101.97 RUB per 60-tablet selexipag pack × 728 tablets / 52 weeks ÷ 60. Comparator annual ceiling only; not ralinepag net price or a target pack coefficient. |
+| Development/licensing/localization/rights costs | Stress-only, very low confidence | Existing route grid supplies hypothetical costs: development clinical 50/120/300m RUB, regulatory 8/20/50m; licensing upfront 20/80/200m, milestone 10/40/100m, royalty 3/8/15%; localization transfer 10/40/100m, capex 15/60/150m; rights acquisition 50/200/500m, milestone 15/60/150m. No rights, terms, site or capacity is verified. |
 
 The NCT record reports 687 trial participants, once-daily extended-release dosing titrated to the highest tolerated dose, and event-driven follow-up up to three years. Trial enrollment is not a Russian population denominator. The 2019 Russian PAH registry paper reports 470 adults in 15 expert centres during 2012–2017; 69.9% received any PAH-specific therapy. A separate 2020 Russian PH registry paper reports 1,105 PAH/CTEPH patients across 52 regions through 2019, including 727 newly diagnosed patients. These registry counts are not interchangeable and neither is national prevalence. The 2024 Russian PAH guideline separately cites 740 newly diagnosed PAH patients in the registry. The 2026 FAS decision is a registered ceiling for selexipag, not manufacturer net for ralinepag.
 
@@ -47,14 +47,14 @@ The NCT record reports 687 trial participants, once-daily extended-release dosin
 | Input | Scenario handling | Basis and limitation |
 |---|---|---|
 | Russian eligible cohort | Missing in all three scenarios | Russian guideline reports 384.7 recorded AD cases per 100,000 population in 2022, all ages. This is disease context, not adult severe/systemic-treatment-eligible patients. |
-| Access | Missing or stress-only | No same-denominator Russian access transition was identified. |
-| Prescribing share | Missing | No target-market dupilumab share with an explicit eligible/access denominator was identified. |
-| Treatment duration | Missing | NCT02755649 is a 16-week trial in adults with severe AD inadequately controlled by or unsuitable for ciclosporin. A study period is not a patient-level treatment duration. |
+| Access | 0.10 / 0.35 / 0.70, stress-only, very low confidence | No same-denominator Russian access transition was identified; coordinates are sensitivity only. |
+| Prescribing share | 0.03 / 0.15 / 0.35, stress-only, very low confidence | No target-market dupilumab share with an explicit eligible/access denominator was identified; coordinates are sensitivity only. |
+| Treatment duration | 6 / 12 / 24 months, stress-only, very low confidence | NCT02755649 is a 16-week trial in adults with severe AD inadequately controlled by or unsuitable for ciclosporin. A study period is not a patient-level treatment duration. |
 | Regimen | Direct clinical reference, not a Russian pack fact | NCT02755649 used a 600 mg loading dose, then 300 mg weekly or every two weeks with topical corticosteroids for 16 weeks. This does not establish the Russian pack coefficient or patient treatment duration. |
 | Manufacturer net price | Missing | The FAS decision of 2026-10-19 did not approve the requested 71,597.65 RUB ceiling for a two-syringe pack; the rejected proposal is not an approved ceiling or net price. |
-| Route costs | Missing or stress-only | No reviewed deal terms, rights, manufacturing capacity, localization capex or route-specific owner ledger. |
+| Route costs | Stress-only, very low confidence | Same explicit hypothetical route grid as above; no reviewed deal terms, rights, manufacturing capacity, localization capex or route-specific owner ledger. |
 
-The 2024 Russian AD guideline's 2022 all-age rate is retained as population context only. The 2026 FAS price request was rejected and must not be used as a target price. Neither trial enrollment nor all-age disease prevalence is promoted to eligible Russian patients.
+The 2024 Russian AD guideline's 2022 all-age rate is retained as population context only. The 16-week trial period is not treatment duration. The 2026 FAS price request was rejected and must not be used as a target price. Access, share, duration and route-cost coordinates come from the explicit stress grid and are not empirical industry benchmarks. Neither trial enrollment nor all-age disease prevalence is promoted to eligible Russian patients.
 
 ## Integration boundary
 
