@@ -841,9 +841,56 @@ def forecast_prefill(intake, scenario_name):
     kind = suggestions.get("suggested_demand_kind")
     fields = ("access_fraction", "share_fraction")
     if kind == "chronic":
-        fields += ("existing_eligible", "units_per_month", "net_price_per_unit")
+        fields += ("existing_eligible", "units_per_month", "duration_months", "net_price_per_unit")
     output = {}
+
+    # Only evidence-tiered ranges are copied into the forecast prefill. Stress
+    # grid coordinates remain visible in scenario_ranges but the route engine
+    # retains its separately labelled conditional grid for those missing fields.
+    range_scenario = _mapping(_mapping(intake.get("scenario_ranges")).get("scenarios"))
+    range_inputs = _mapping(_mapping(range_scenario.get(scenario_name)).get("inputs"))
+    range_fields = {
+        "existing_eligible": ("eligible_patients", "patients"),
+        "access_fraction": ("access_fraction", "fraction"),
+        "share_fraction": ("share_fraction", "fraction"),
+        "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
+        "duration_months": ("duration_months", "months"),
+        "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
+    }
+    for target, (source_field, unit) in range_fields.items():
+        if target not in fields:
+            continue
+        raw = _mapping(range_inputs.get(source_field))
+        value = _number(raw.get("value"))
+        tier = raw.get("provenance_tier")
+        if (
+            value is None or value < 0 or raw.get("status") != "scenario"
+            or tier not in {"direct", "analog", "benchmark"}
+        ):
+            continue
+        if target.endswith("_fraction") and value > 1:
+            continue
+        if target in {"units_per_month", "duration_months", "net_price_per_unit"} and value <= 0:
+            continue
+        record = deepcopy(raw)
+        method = str(raw.get("method") or "Evidence-tiered scenario range.")
+        assumption = str(raw.get("assumption") or "")
+        if target == "units_per_month":
+            value /= 12
+            method += " 52-week pack equivalents divided by 12 months."
+            assumption += " Constant monthly dispensing; expert confirmation required."
+        record.update(
+            value=value, unit=unit, status="scenario", method=method,
+            assumption="Evidence-tiered preliminary scenario; expert review required. " + assumption,
+            original_status=raw.get("original_status"),
+            provenance_tier=tier, intake_scenario=scenario_name,
+            prefill_basis="scenario_ranges",
+        )
+        output[target] = record
+
     for key in fields:
+        if key in output:
+            continue
         raw = _mapping(source.get(key))
         value = _number(raw.get("value"))
         if value is None or value < 0 or (key.endswith("_fraction") and value > 1):
