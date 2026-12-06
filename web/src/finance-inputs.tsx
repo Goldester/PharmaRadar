@@ -119,18 +119,31 @@ function AutoFinanceIntake({packet}:{packet:Obj}){
   const intake=record(record(record(packet.candidate).research_context).auto_finance_intake)
   if(!intake.schema)return null
   const scenarios=record(intake.scenarios), facts=record(intake.source_inputs)
+  const rangeSet=record(intake.scenario_ranges), ranges=record(rangeSet.input_ranges)
+  const routeConditions=record(rangeSet.route_conditions), readiness=record(rangeSet.readiness)
   const titles:Record<string,string>={eligible_patients:"Подходящая когорта РФ",access_fraction:"Доступ",share_fraction:"Доля назначений",packs_per_treated_patient_year:"Упаковок на пациента за 52 недели",manufacturer_net_rub_per_pack:"Цена нетто производителя",net_rub_per_pack:"Сценарная цена нетто",registered_ceiling:"Зарегистрированная предельная цена",manufacturer_revenue:"Выручка производителя за 52 недели"}
   const statusLabels:Record<string,string>={verified:"Проверено",estimate:"Оценка",derived_estimate:"Расчётная оценка",scenario:"Сценарное допущение",scenario_range:"Сценарный диапазон",estimate_range:"Диапазон оценки",missing:"Нет данных",reference_only:"Справочно",observed_not_net:"Наблюдаемая цена, не нетто",benchmark:"Ориентир"}
   const renderValue=(v:unknown)=>string(v)||(v==null?"":JSON.stringify(v))
   const factRows=(entries:Obj)=>Object.entries(entries).map(([key,value])=>{
-    const row=record(value), valueText=row.value==null?(row.low!=null&&row.high!=null?renderValue(row.low)+"–"+renderValue(row.high):"Нет данных"):renderValue(row.value)
-    return <tr key={key}><th scope="row">{titles[key]||key}</th><td>{valueText} {renderValue(row.unit)}</td><td>{statusLabels[string(row.status)]||string(row.status)||"Не указано"}</td><td>{renderValue(row.confidence)||"Не указана"}</td><td>{[row.method,row.assumption,row.missing_reason].map(renderValue).filter(Boolean).join(" · ")||"—"}{row.source!=null&&<details><summary>Источник {renderValue(row.source_date)}</summary><p style={{overflowWrap:"anywhere"}}>{renderValue(row.source)}</p></details>}</td></tr>
+    const row=record(value), valueText=row.value==null?(row.low!=null&&row.high!=null?[row.low,row.base,row.high].map(renderValue).join(" / "):"Нет данных"):renderValue(row.value)
+    const basis=[row.provenance_tier&&("Происхождение: "+renderValue(row.provenance_tier)),row.original_status&&("Исходный статус: "+renderValue(row.original_status)),row.method,row.assumption,row.missing_reason].map(renderValue).filter(Boolean).join(" · ")
+    return <tr key={key}><th scope="row">{titles[key]||key}</th><td>{valueText} {renderValue(row.unit)}</td><td>{statusLabels[string(row.status)]||string(row.status)||"Не указано"}</td><td>{renderValue(row.confidence)||"Не указана"}</td><td>{basis||"—"}{row.source!=null&&<details><summary>Источник {renderValue(row.source_date)}</summary><p style={{overflowWrap:"anywhere"}}>{renderValue(row.source)}</p></details>}</td></tr>
   })
   const table=(entries:Obj)=><table><thead><tr><th>Параметр</th><th>Значение</th><th>Статус</th><th>Уверенность</th><th>Основание и источник</th></tr></thead><tbody>{factRows(entries)}</tbody></table>
   return <section aria-label="Автоматические предпосылки из досье" className="my-4">
     <h2>Автоматические предпосылки из досье</h2>
     <p>Предварительные сведения и сценарные предложения. Не являются подтверждённым финансовым расчётом. Требуются два экспертных подтверждения.</p>
     <details open><summary>Фактические входы и пробелы</summary>{table(facts)}</details>
+    {Object.keys(ranges).length>0&&<details open><summary>Диапазоны помощника: источники, уверенность и три сценария</summary>
+      <p>Готовность: {renderValue(readiness.status)||"не указана"} · минимальная уверенность: {renderValue(readiness.confidence_floor)||"не указана"}. Диапазоны не подтверждают факты и сами по себе не разрешают NPV: {renderValue(readiness.reason)||"требуется экспертная проверка"}.</p>
+      {table(ranges)}
+      <h3>Осуществимость маршрутов</h3>
+      {Object.entries(routeConditions).map(([route,value])=>{
+        const feasibility=record(record(value).feasibility), conditions=record(feasibility.conditions)
+        const blockers=Object.entries(conditions).filter(([,condition])=>record(condition).status!=="verified").map(([name,condition])=>name+": "+(renderValue(record(condition).missing_reason)||"требуется подтверждение"))
+        return <p key={route}>{route}: {renderValue(feasibility.status)||"не указано"}; блокеры: {blockers.join("; ")||"нет заявленных блокеров"}</p>
+      })}
+    </details>}
     {([["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]] as Option[]).map(([key,label])=>{
       const scenario=record(scenarios[key])
       return <details key={key}><summary>{label} сценарий (52 недели)</summary>{table({...record(scenario.inputs),manufacturer_revenue:scenario.manufacturer_revenue})}<h3>Предложения для финансового редактора</h3>{table(record(record(scenario.forecast_prefill).inputs))}<p>Не заменяет многолетний прогноз и NPV.</p></details>
