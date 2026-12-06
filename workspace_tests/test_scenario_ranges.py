@@ -308,6 +308,44 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(result["input_ranges"]["eligible_patients"]["status"], "missing")
         self.assertIn("protocol", result["input_ranges"]["eligible_patients"]["missing_reason"].casefold())
 
+
+    def test_direct_cohort_rejects_missing_or_mismatched_population_definition(self):
+        for population_definition in (None, "all PAH registry patients"):
+            scope = {
+                "territory": "RU",
+                "indication": "pulmonary arterial hypertension",
+            }
+            if population_definition:
+                scope["population_definition"] = population_definition
+            fact = _fact(
+                1500, "patients_RU", status="verified", scope=scope,
+            )
+            result = build_scenario_ranges(SCOPE, {"eligible_patients": fact})
+            self.assertEqual(result["input_ranges"]["eligible_patients"]["status"], "missing")
+
+    def test_trial_specific_duration_accepts_exact_nct(self):
+        duration = _fact(
+            12, "months_per_patient_course", status="verified",
+            metric="treatment_duration", evidence_basis="trial",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "molecule": "ralinepag", "nct": "NCT03626688"},
+        )
+        result = build_scenario_ranges(SCOPE, {"duration_months": duration})
+        self.assertEqual(result["input_ranges"]["duration_months"]["provenance_tier"], "direct")
+        self.assertEqual(result["input_ranges"]["duration_months"]["base"], 12)
+
+    def test_trial_specific_pack_coefficient_accepts_exact_nct_and_presentation(self):
+        coefficient = _fact(
+            12, "pack_equivalents_per_patient_52_weeks", status="verified",
+            metric="trial_regimen", evidence_basis="trial",
+            scope={"territory": "RU", "indication": "pulmonary arterial hypertension",
+                   "molecule": "ralinepag", "nct": "NCT03626688",
+                   "presentation_id": "ralinepag-er-50-250-400-mcg"},
+        )
+        result = build_scenario_ranges(SCOPE, {"packs_per_treated_patient_year": coefficient})
+        self.assertEqual(result["input_ranges"]["packs_per_treated_patient_year"]["provenance_tier"], "direct")
+        self.assertEqual(result["input_ranges"]["packs_per_treated_patient_year"]["base"], 12)
+
     def test_trial_follow_up_is_not_accepted_as_treatment_duration(self):
         duration = _fact(
             36, "months_per_patient_course", status="verified",
