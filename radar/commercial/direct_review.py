@@ -108,7 +108,10 @@ def _replay_discovery(client, nct, previous, terms, indication, page_size):
         not terms or str(terms[0]).strip().casefold() != str(original_terms[0]).strip().casefold()
         or any(str(value).strip().casefold() not in current_terms for value in original_terms)
     ):
-        raise ValueError("Primary molecule or original search terms differ from the discovery")
+        raise ValueError(
+            "Primary molecule or original search terms differ from the discovery "
+            + "(stored=" + repr(original_terms[:8]) + "; selected=" + repr(terms[:8]) + ")"
+        )
     if config.get("focus_condition") != indication:
         raise ValueError("Selected indication differs from the original discovery focus")
     if config.get("page_size") != page_size:
