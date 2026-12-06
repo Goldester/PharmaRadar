@@ -23,6 +23,7 @@ from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))
+CASE_MAP = {"osimertinib": CASES[0], "ralinepag": CASES[1]}
 QA = "QA ONLY — not a clinical or commercial expert approval"
 
 
@@ -136,7 +137,7 @@ def assert_parity(client, ident, result):
 def check_case(query, nct, output):
     with TemporaryDirectory(prefix="pharmaradar-live-finance-qa-") as profile:
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
-            _, dossier = require_job(client, "dossier", 240, kind="commercial", query=query, nct=nct, live=True)
+            _, dossier = require_job(client, "dossier", 360, kind="commercial", query=query, nct=nct, live=True)
             choices = [row for row in dossier.get("indication_dossiers", []) if row.get("anchor_nct") == nct and not row.get("error")]
             if len(choices) != 1:
                 raise RuntimeError("Preselected NCT missing or ambiguous: " + str([(row.get("indication"), row.get("anchor_nct")) for row in dossier.get("indication_dossiers", [])]))
@@ -216,17 +217,21 @@ def check_case(query, nct, output):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Optional isolated QA-only report directory")
+    parser.add_argument("--case", choices=tuple(CASE_MAP), help="Run one case independently for staged acceptance")
     args = parser.parse_args()
+    selected_cases = (CASE_MAP[args.case],) if args.case else CASES
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
     failures = []
-    for query, nct in CASES:
+    for query, nct in selected_cases:
         try:
             report = check_case(query, nct, args.output)
         except Exception as exc:
             report = dict(query=query, nct=nct, status="failed", error=type(exc).__name__ + ": " + str(exc)[:2000])
             failures.append(report)
         print(json.dumps(report, ensure_ascii=False), flush=True)
-    print(json.dumps({"summary": "live conditional finance QA", "passed": len(CASES)-len(failures),
-                      "total": len(CASES), "failed": failures, "notice": QA}, ensure_ascii=False), flush=True)
+    print(json.dumps({"summary": "live conditional finance QA", "passed": len(selected_cases)-len(failures),
+                      "total": len(selected_cases), "failed": failures, "notice": QA}, ensure_ascii=False), flush=True)
     if failures:
         raise SystemExit(1)
 
