@@ -35,7 +35,7 @@ As of 2026-12-06, the following is a traceable preliminary case, not an investme
 | Access | Comparable-analogue range, low confidence | In a 2012–2017 Russian PAH registry, 69.9% of 470 PAH patients received PAH-specific therapy. This is not ralinepag access; it can only inform a wide same-indication analogue. |
 | Prescribing share | Missing | No ralinepag Russian prescribing share was identified. A different PAH drug's share is not silently transferred. |
 | Treatment duration | Missing | NCT03626688 is event-driven with follow-up up to three years. Trial follow-up is not an observed individual treatment duration. |
-| Regimen/exposure | Reference only until regimen is verified | NCT03626688 used once-daily extended-release ralinepag at 50/250/400 mcg, titrated to the highest tolerated dose. This does not establish a Russian SKU or annual pack coefficient. |
+| Regimen/exposure | Direct clinical reference; no Russian pack coefficient | NCT03626688 used once-daily extended-release ralinepag at 50/250/400 mcg, titrated to the highest tolerated dose. This does not establish a Russian SKU or annual pack coefficient. |
 | Manufacturer net price | Missing | No Russian ralinepag net price or exact target presentation was found. |
 | Comparable price reference | Reference only | FAS decision of 2026-09-14 lists a 109,101.97 RUB manufacturer ceiling for selexipag 200/800 mcg packs of 60 tablets. It is an analogue ceiling, not ralinepag net price. |
 | Development/licensing/localization/rights costs | Missing or stress-only | No verified ralinepag rights, license terms, transfer agreement, qualified manufacturing site, capex or route-specific cost ledger. |
@@ -50,7 +50,7 @@ The NCT record reports 687 trial participants, once-daily extended-release dosin
 | Access | Missing or stress-only | No same-denominator Russian access transition was identified. |
 | Prescribing share | Missing | No target-market dupilumab share with an explicit eligible/access denominator was identified. |
 | Treatment duration | Missing | NCT02755649 is a 16-week trial in adults with severe AD inadequately controlled by or unsuitable for ciclosporin. A study period is not a patient-level treatment duration. |
-| Regimen | Direct clinical reference, not a Russian pack fact | NCT02755649 evaluates 300 mg weekly or every two weeks with topical corticosteroids. Use the selected regimen only after exact arm and target population review. |
+| Regimen | Direct clinical reference, not a Russian pack fact | NCT02755649 used a 600 mg loading dose, then 300 mg weekly or every two weeks with topical corticosteroids for 16 weeks. This does not establish the Russian pack coefficient or patient treatment duration. |
 | Manufacturer net price | Missing | The FAS decision of 2026-10-19 did not approve the requested 71,597.65 RUB ceiling for a two-syringe pack; the rejected proposal is not an approved ceiling or net price. |
 | Route costs | Missing or stress-only | No reviewed deal terms, rights, manufacturing capacity, localization capex or route-specific owner ledger. |
 
