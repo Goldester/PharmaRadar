@@ -285,8 +285,10 @@ class AutoFinanceIntakeTest(unittest.TestCase):
              ranges["input_ranges"]["access_fraction"]["high"]),
             (0.25, 0.50, 0.75),
         )
-        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["status"], "missing")
-        self.assertIn("eligible_patients", ranges["readiness"]["missing_inputs"])
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["provenance_tier"], "direct")
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["original_status"], "estimate")
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["confidence"], "medium")
+        self.assertNotIn("eligible_patients", ranges["readiness"]["missing_inputs"])
         self.assertEqual(ranges["route_conditions"]["localization"]["feasibility"]["status"], "unverified")
         self.assertEqual(
             draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["actual_estimate"],
