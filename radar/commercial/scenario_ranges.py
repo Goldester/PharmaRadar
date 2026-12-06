@@ -435,7 +435,7 @@ def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stre
     for tier, raw in tiers:
         if tier == "benchmark" and field in NO_GENERIC_BENCHMARK:
             continue
-        if tier == "stress" and field in {"eligible_patients", "manufacturer_net_rub_per_pack"}:
+        if tier == "stress" and field in {"eligible_patients", "manufacturer_net_rub_per_pack", "comparator_annual_cost_rub"}:
             continue
         records = raw if isinstance(raw, list) else [raw]
         valid = []
