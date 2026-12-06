@@ -103,15 +103,8 @@ def _replay_discovery(client, nct, previous, terms, indication, page_size):
         or any(not isinstance(value, str) or not value.strip() for value in original_terms)
     ):
         raise ValueError("Original clinical discovery molecule terms are missing or invalid")
-    if (
-        not terms or not isinstance(terms[0], str)
-        or str(terms[0]).strip().casefold() != str(original_terms[0]).strip().casefold()
-    ):
-        raise ValueError(
-            "Primary molecule differs from the original discovery "
-            + "(stored=" + repr(original_terms[0]) + "; selected="
-            + repr(terms[0] if terms else None) + ")"
-        )
+    if not isinstance(terms, list) or not terms or original_terms != terms:
+        raise ValueError("Original clinical discovery terms differ from the resolved molecule identity")
     if config.get("focus_condition") != indication:
         raise ValueError("Selected indication differs from the original discovery focus")
     if config.get("page_size") != page_size:
@@ -189,7 +182,8 @@ def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
                  "replayed exact registry match")
     if match != stored_match or not _replayed_searches(stored_registry.get("searches"), registry["searches"]):
         raise ValueError("Registry evidence changed; use the original cache or regenerate the draft")
-    evidence = _replay_discovery(client, nct, previous, terms, indication, page_size)
+    identity_terms = identity.get("clinical_search_terms")
+    evidence = _replay_discovery(client, nct, previous, identity_terms, indication, page_size)
     if not _replayed_discovery(previous, evidence):
         changed = _changed_paths(previous, evidence)
         detail = ", ".join(changed) if changed else "unclassified evidence fields"
