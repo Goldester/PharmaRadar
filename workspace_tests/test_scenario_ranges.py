@@ -772,8 +772,7 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(result["route_conditions"]["localization"]["feasibility"]["status"], "unverified")
 
     def test_sourced_dupilumab_fixture_rejects_all_age_prevalence_trial_period_and_rejected_price(self):
-        path = Path(__file__).resolve().with_name("scenario_range_examples.json")
-        fixture = json.loads(path.read_text(encoding="utf-8"))
+        fixture = FIXTURE
         case = fixture["examples"]["dupilumab_atopic_dermatitis"]
         result = build_scenario_ranges(
             case["scope"], case["direct_inputs"],
