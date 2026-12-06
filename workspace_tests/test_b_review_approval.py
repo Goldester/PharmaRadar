@@ -65,7 +65,7 @@ class ReviewApprovalTests(unittest.TestCase):
         client = object()
         with patch.object(direct_review, "discover", return_value={"status": "ok"}) as replay:
             result = direct_review._replay_discovery(
-                client, "NCT03626688", previous, ["ralinepag"],
+                client, "NCT03626688", previous, ["ralinepag", "ralinepag hydrochloride"],
                 "pulmonary arterial hypertension", 20,
             )
         self.assertEqual(result["status"], "ok")
