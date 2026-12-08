@@ -154,7 +154,17 @@ def main():
         action="store_true",
         help="Run ICD therapy-map cases without the linked INN commercial probes",
     )
+    parser.add_argument(
+        "--case",
+        choices=[code for code, _ in THERAPY_CASES],
+        help="Run exactly one ICD therapy-map case, without text, ambiguity or INN checks",
+    )
     args = parser.parse_args()
+    therapy_cases = tuple(
+        (code, role) for code, role in THERAPY_CASES
+        if args.case is None or code == args.case
+    )
+    text_cases = TEXT_CASES if args.case is None else ()
     failed_cases = []
     with TemporaryDirectory(prefix="pharmaradar-therapy-matrix-") as profile:
         assert all(
@@ -163,7 +173,7 @@ def main():
         )
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
             with patch("pharmaradar.network.retry", one_attempt):
-                for code, role in THERAPY_CASES:
+                for code, role in therapy_cases:
                     if code in FULL_TEXT_CASES:
                         with patch("pharmaradar.network.retry", DEFAULT_NETWORK_RETRY):
                             result = run(
@@ -185,7 +195,9 @@ def main():
                             "reason": "job_failed_or_timeout",
                             "job": summary["job"],
                             "error": summary["error"],
-                            "last_progress": history[-3:],
+                            "last_progress": diagnostics.get("progress") or history[-3:],
+                            "job_state": diagnostics.get("status"),
+                            "partial_stages": list((diagnostics.get("partial") or {}).keys()),
                         })
                         continue
                     if summary["selected"] != code:
@@ -234,7 +246,7 @@ def main():
                                 "reason": "cohort_or_unknown_line_semantics_not_preserved",
                                 "rows": n18_rows,
                             })
-                for query, expected in TEXT_CASES:
+                for query, expected in text_cases:
                     result = run(
                         client, kind="therapy", query=query, live=True,
                         icd_consent=True, timeout=150,
@@ -251,76 +263,78 @@ def main():
                             "expected": expected,
                             "source_diagnostics": summary.get("source_diagnostics"),
                         })
-                result = run(
-                    client, kind="therapy", query=AMBIGUOUS_QUERY, live=True,
-                    icd_consent=True, timeout=150,
-                )
-                summary = therapy_detail(result)
-                report(f"{AMBIGUOUS_QUERY} · ambiguous text", summary)
-                ambiguous_ok = (
-                    summary["job"] == "done"
-                    and not summary["error"]
-                    and summary.get("resolution") == "ambiguous"
-                    and len(summary.get("candidates") or []) >= 2
-                    and summary.get("selected") is None
-                )
-                if not ambiguous_ok:
-                    failed_cases.append({
-                        "scenario": f"{AMBIGUOUS_QUERY} · ambiguous text",
-                        "reason": "ambiguous_query_did_not_preserve_candidates",
-                        "job": summary["job"],
-                        "error": summary["error"],
-                        "resolution": summary.get("resolution"),
-                        "selected": summary.get("selected"),
-                        "candidate_count": len(summary.get("candidates") or []),
-                    })
-                else:
-                    # The UI's candidate buttons resubmit the same query with the
-                    # selected disease ID. Verify that this follow-up resolves the
-                    # ambiguity instead of merely hiding the candidate list.
-                    selected_code = "C34"
-                    candidate = next(
-                        (row for row in (result.get("resolution", {}).get("candidates") or [])
-                         if row.get("code") == selected_code),
-                        None,
+                if args.case is None:
+                    result = run(
+                        client, kind="therapy", query=AMBIGUOUS_QUERY, live=True,
+                        icd_consent=True, timeout=150,
                     )
-                    if not candidate or not candidate.get("id"):
+                    summary = therapy_detail(result)
+                    report(f"{AMBIGUOUS_QUERY} · ambiguous text", summary)
+                    ambiguous_ok = (
+                        summary["job"] == "done"
+                        and not summary["error"]
+                        and summary.get("resolution") == "ambiguous"
+                        and len(summary.get("candidates") or []) >= 2
+                        and summary.get("selected") is None
+                    )
+                    if not ambiguous_ok:
                         failed_cases.append({
-                            "scenario": f"{AMBIGUOUS_QUERY} · user selection {selected_code}",
-                            "reason": "selectable_candidate_missing",
-                            "candidate_code": selected_code,
+                            "scenario": f"{AMBIGUOUS_QUERY} · ambiguous text",
+                            "reason": "ambiguous_query_did_not_preserve_candidates",
+                            "job": summary["job"],
+                            "error": summary["error"],
+                            "resolution": summary.get("resolution"),
+                            "selected": summary.get("selected"),
+                            "candidate_count": len(summary.get("candidates") or []),
                         })
                     else:
-                        selected_id = candidate["id"]
-                        selected_result = run(
-                            client, kind="therapy", query=AMBIGUOUS_QUERY,
-                            selection=selected_id, live=True,
-                            icd_consent=True, timeout=150,
+                        # The UI's candidate buttons resubmit the same query with the
+                        # selected disease ID. Verify that this follow-up resolves the
+                        # ambiguity instead of merely hiding the candidate list.
+                        selected_code = "C34"
+                        candidate = next(
+                            (row for row in (result.get("resolution", {}).get("candidates") or [])
+                             if row.get("code") == selected_code),
+                            None,
                         )
-                        selected_summary = therapy_detail(selected_result)
-                        report(f"{AMBIGUOUS_QUERY} · user selection {selected_code}", selected_summary)
-                        if (selected_summary["job"] != "done" or selected_summary["error"]
-                                or selected_summary.get("resolution") != "resolved"
-                                or selected_summary.get("selected") != selected_code):
+                        if not candidate or not candidate.get("id"):
                             failed_cases.append({
                                 "scenario": f"{AMBIGUOUS_QUERY} · user selection {selected_code}",
-                                "reason": "explicit_candidate_selection_failed",
-                                "job": selected_summary["job"],
-                                "error": selected_summary["error"],
-                                "resolution": selected_summary.get("resolution"),
-                                "selected": selected_summary.get("selected"),
+                                "reason": "selectable_candidate_missing",
+                                "candidate_code": selected_code,
                             })
+                        else:
+                            selected_id = candidate["id"]
+                            selected_result = run(
+                                client, kind="therapy", query=AMBIGUOUS_QUERY,
+                                selection=selected_id, live=True,
+                                icd_consent=True, timeout=150,
+                            )
+                            selected_summary = therapy_detail(selected_result)
+                            report(f"{AMBIGUOUS_QUERY} · user selection {selected_code}", selected_summary)
+                            if (selected_summary["job"] != "done" or selected_summary["error"]
+                                    or selected_summary.get("resolution") != "resolved"
+                                    or selected_summary.get("selected") != selected_code):
+                                failed_cases.append({
+                                    "scenario": f"{AMBIGUOUS_QUERY} · user selection {selected_code}",
+                                    "reason": "explicit_candidate_selection_failed",
+                                    "job": selected_summary["job"],
+                                    "error": selected_summary["error"],
+                                    "resolution": selected_summary.get("resolution"),
+                                    "selected": selected_summary.get("selected"),
+                                })
                 report("therapy-map acceptance summary", {
-                    "therapy_cases": [code for code, _ in THERAPY_CASES],
-                    "text_cases": [query for query, _ in TEXT_CASES],
-                    "ambiguous_query": AMBIGUOUS_QUERY,
-                    "explicit_selection": "C34",
+                    "therapy_cases": [code for code, _ in therapy_cases],
+                    "text_cases": [query for query, _ in text_cases],
+                    "focused_case": args.case,
+                    "ambiguous_query": AMBIGUOUS_QUERY if args.case is None else None,
+                    "explicit_selection": "C34" if args.case is None else None,
                     "failed_cases": failed_cases,
                 })
                 if failed_cases:
                     raise SystemExit(1)
 
-                if not args.therapy_only:
+                if not args.therapy_only and args.case is None:
                     for inn in MOLECULE_CASES:
                         result = run(
                             client, kind="commercial", query=inn, live=True, timeout=150,
