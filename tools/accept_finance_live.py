@@ -20,7 +20,7 @@ from openpyxl import load_workbook
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
 from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
-from radar.commercial.xlsx_export import ROUTE_NAMES
+from radar.commercial.xlsx_export import ROUTE_NAMES, _cell
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))
@@ -259,17 +259,17 @@ def assert_parity(client, ident, result, source_facts=None):
                 for field, ranged in intake["scenario_ranges"]["scenarios"][scenario]["inputs"].items():
                     if ranged.get("value") is None:
                         continue
-                    marker = "scenario_ranges.scenarios." + scenario + ".inputs." + field
+                    marker = _cell("scenario_ranges.scenarios." + scenario + ".inputs." + field)
                     rows = [row for row in evidence_rows[1:] if marker in str(row[0])]
                     assert rows, "XLSX omitted scenario-range input: " + marker
                     row = rows[0]
                     close(row[1], ranged["value"])
-                    assert row[2] == ranged.get("unit")
-                    assert row[3] == ranged.get("status")
-                    assert row[9] == ranged.get("method")
-                    assert row[10] == ranged.get("assumption")
-                    assert row[13] == ranged.get("provenance_tier")
-                    assert row[14] == ranged.get("confidence")
+                    assert row[2] == _cell(ranged.get("unit"))
+                    assert row[3] == _cell(ranged.get("status"))
+                    assert row[9] == _cell(ranged.get("method"))
+                    assert row[10] == _cell(ranged.get("assumption"))
+                    assert row[13] == _cell(ranged.get("provenance_tier"))
+                    assert row[14] == _cell(ranged.get("confidence"))
         cashflow_rows = list(book["Денежные потоки"].values)
         cashflow_headers = cashflow_rows[0]
         assert cashflow_headers[-2:] == ("Происхождение", "Уверенность")
