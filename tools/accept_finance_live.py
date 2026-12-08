@@ -278,7 +278,15 @@ def assert_parity(client, ident, result, source_facts=None):
                 assert _cell(blocker) in blocker_cell, (
                     "XLSX omitted route feasibility blocker: " + str((route, blocker, blocker_cell))
                 )
-            route_action = (route_decisions.get(route) or {}).get("next_action")
+            route_decision = route_decisions.get(route) or {}
+            if route_decision.get("status"):
+                decision_status = _cell(
+                    "Статус полного допуска маршрута: " + _label_token(str(route_decision["status"]))
+                )
+                assert decision_status in blocker_cell, (
+                    "XLSX omitted overall route admission status: " + route
+                )
+            route_action = route_decision.get("next_action")
             if route_action:
                 assert route_action in str(threshold_rows[0][14]), (
                     "XLSX omitted route feasibility next action: " + str((route, route_action))
