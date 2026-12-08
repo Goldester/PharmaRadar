@@ -94,6 +94,9 @@ def _replayed_identity(original, replayed):
             and old.get("source") == new.get("source") == "ChEMBL"
             and old.get("query") == new.get("query")
             and isinstance(old.get("error"), str) and old.get("error").strip()
+            # A semantic crosswalk conflict is identity evidence, not a failed
+            # transport request; it must never be normalized to an offline miss.
+            and not old.get("error").startswith("ChEMBL ID did not confirm the crosswalk")
             and _is_chembl_offline_cache_miss(new.get("error"))
             and {key: value for key, value in old.items() if key != "error"}
                 == {key: value for key, value in new.items() if key != "error"}

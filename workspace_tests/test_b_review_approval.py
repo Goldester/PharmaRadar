@@ -158,6 +158,12 @@ class ReviewApprovalTests(unittest.TestCase):
             row["error"] = "www.ebi.ac.uk · No cached response; offline mode"
         self.assertTrue(direct_review._replayed_identity(original, prefixed_offline))
 
+        semantic_conflict = deepcopy(original)
+        semantic_conflict["errors"][0]["error"] = "ChEMBL ID did not confirm the crosswalk's international INN"
+        semantic_replay = deepcopy(semantic_conflict)
+        semantic_replay["errors"][0]["error"] = "No cached response; offline mode"
+        self.assertFalse(direct_review._replayed_identity(semantic_conflict, semantic_replay))
+
         changed_query = deepcopy(replayed)
         changed_query["errors"][0]["query"] = "other molecule"
         self.assertFalse(direct_review._replayed_identity(original, changed_query))
