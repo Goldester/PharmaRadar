@@ -76,6 +76,7 @@ CATEGORY_LABELS = {
 UNIT_LABELS = {
     "RUB": "руб.", "USD": "долл. США", "EUR": "евро", "RUB/year": "руб./год",
     "RUB/pack": "руб./упаковку", "RUB_per_pack": "руб./упаковку",
+    "RUB/scenario_pack_equivalent": "руб./эквивалент сценарной упаковки",
     "RUB_per_pack_manufacturer_net": "руб./упаковку (нетто производителя)",
     "RUB_per_52_week_equivalent_year": "руб./52-недельный эквивалент года",
     "RUB_per_patient_month": "руб./пациенто-месяц", "patients_RU": "пациентов (Россия)",
@@ -748,7 +749,8 @@ def _decision_rows(result):
                 ROUTE_NAMES[route], item.get("status"), route == first_route,
                 item.get("expected_npv"), currency,
                 item.get("current_net_price_per_unit"), item.get("break_even_net_price_per_unit"),
-                item.get("price_unit"), population.get("field"), population.get("current_value"),
+                item.get("price_unit"), item.get("basis"), item.get("limitation"), item.get("npv_basis"),
+                population.get("field"), population.get("current_value"),
                 population.get("break_even_value"), population.get("unit"),
                 item.get("cohort_scale_factor"), route_blockers, next_action,
                 decision.get("scenario_priority"), sensitivity.get(route),
@@ -1029,8 +1031,8 @@ def _format_workbook(book, summary):
     if "Приоритет и пороги" in book.sheetnames:
         sheet = book["Приоритет и пороги"]
         _format_columns(sheet, [4, 6, 7], MONEY_FORMAT)
-        _format_columns(sheet, [10, 11], COUNT_FORMAT)
-        _format_columns(sheet, [13], MULTIPLE_FORMAT)
+        _format_columns(sheet, [13, 14], COUNT_FORMAT)
+        _format_columns(sheet, [16], MULTIPLE_FORMAT)
     if "Воронка" in book.sheetnames:
         _format_by_unit(book["Воронка"], 2, 3)
     if "Сценарии" in book.sheetnames:
@@ -1122,6 +1124,7 @@ def render(result):
         _sheet(book, "Приоритет и пороги", [
             "Маршрут", "Статус порога", "Первым изучать", "NPV Изварино", "Валюта",
             "Текущая цена нетто", "Цена безубыточности", "Единица цены",
+            "Базис порога", "Ограничение порога", "Основа NPV",
             "Поле когорты", "Текущая когорта", "Когорта безубыточности", "Единица когорты",
             "Множитель когорты", "Блокеры", "Следующее действие",
             "Приоритет по сценариям", "Параметры чувствительности",
