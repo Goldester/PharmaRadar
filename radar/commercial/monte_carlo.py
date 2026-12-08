@@ -161,6 +161,13 @@ def _validate_spec(spec):
                     or not row["name"].strip() or not isinstance(row.get("rationale"), str)
                     or not row["rationale"].strip()):
                 raise ValueError(name + "[" + str(index) + "]: name and rationale are required")
+            if name == "dependencies":
+                _distribution_bounds(row, name + "[" + str(index) + "]")
+                if (not isinstance(row.get("unit"), str) or not row["unit"].strip()
+                        or not isinstance(row.get("assumption"), str) or not row["assumption"].strip()
+                        or not isinstance(row.get("source"), dict)
+                        or row["source"].get("kind") != "synthetic_analyst_assumption"):
+                    raise ValueError(name + "[" + str(index) + "]: unit, bounds, synthetic source and assumption are required")
     return model, shared, route_distributions
 
 
@@ -528,18 +535,24 @@ def run_monte_carlo(spec):
     for route in ROUTES:
         company = _aggregate(accumulators[route]["izvarino"])
         partner = _aggregate(accumulators[route]["manufacturing_partner"])
+        partner_output = (
+            partner if partner["successful_simulations"] or partner["failed_simulations"] else
+            {"status": "not_modelled", "successful_simulations": 0}
+        )
+        route_status = company["status"]
+        if route == "localization" and partner_output["status"] != "complete":
+            route_status = "partial" if partner_output["successful_simulations"] else "failed"
         routes_output[route] = {
-            **company,
+            **company, "status": route_status,
             "perspectives": {
                 "izvarino": company,
-                "manufacturing_partner": (
-                    partner if partner["successful_simulations"] else
-                    {"status": "not_modelled", "successful_simulations": 0}
-                ),
+                "manufacturing_partner": partner_output,
             },
         }
     all_complete = all(
-        routes_output[route]["status"] == "complete" for route in ROUTES
+        routes_output[route]["status"] == "complete" and
+        (route != "localization" or routes_output[route]["perspectives"]["manufacturing_partner"]["status"] == "complete")
+        for route in ROUTES
     )
     any_success = any(
         routes_output[route]["successful_simulations"] > 0 for route in ROUTES
@@ -550,7 +563,8 @@ def run_monte_carlo(spec):
         "mode": "synthetic", "label": spec.get("label"),
         "seed": spec["seed"], "iterations_requested": spec["iterations"],
         "successful_simulations": min(
-            routes_output[route]["successful_simulations"] for route in ROUTES
+            [routes_output[route]["successful_simulations"] for route in ROUTES] +
+            [routes_output["localization"]["perspectives"]["manufacturing_partner"]["successful_simulations"]]
         ),
         "runtime_ms": round(elapsed_ms, 3),
         "iterations_per_second": round(spec["iterations"] / (elapsed_ms / 1000), 2) if elapsed_ms else None,
@@ -752,21 +766,37 @@ def synthetic_example_spec(*, seed=20261208, iterations=500):
         "shared_distributions": shared, "route_distributions": routes,
         "dependencies": [
             {"name": "new_eligible_annual", "formula": "existing_eligible × new_cohort_ratio",
+             "unit": "patients_per_year", "bounds": [0, 3000],
+             "source": {"kind": "synthetic_analyst_assumption", "reference": "MC-SYNTH-2026-01"},
+             "assumption": "Derived annual disjoint cohort; not measured incidence.",
              "rationale": "Annual new cohorts are modelled as disjoint from the opening cohort and scale with the same synthetic population size."},
             {"name": "units_per_month", "formula": "packs_per_treated_patient_year ÷ 12",
+             "unit": "packs_per_active_patient_month", "bounds": [0.5, 2.0],
+             "source": {"kind": "synthetic_analyst_assumption", "reference": "MC-SYNTH-2026-01"},
+             "assumption": "Accounting conversion from annual pack-equivalents; not a verified regimen.",
              "rationale": "Converts annual pack-equivalents to the monthly dispensing rate expected by patient_forecast."},
             {"name": "route variable costs", "formula": "net_price_per_pack × route-specific cost ratio",
+             "unit": "RUB_per_treatment_unit", "bounds": [50, 80000],
+             "source": {"kind": "synthetic_analyst_assumption", "reference": "MC-SYNTH-2026-01"},
+             "assumption": "Derived absolute costs inherit price uncertainty and a synthetic route-specific ratio.",
              "rationale": "Absolute unit COGS/service costs move with the shared price draw; the cost ratio is the independent route-specific uncertainty."},
             {"name": "commercial launch", "formula": "one event with sampled conditional_probability",
+             "unit": "probability", "bounds": [0.05, 0.95],
+             "source": {"kind": "synthetic_analyst_assumption", "reference": "MC-SYNTH-2026-01"},
+             "assumption": "Synthetic analyst-assigned probability; not a clinical or regulatory estimate.",
              "rationale": "The cashflow engine evaluates success and failure paths exactly; Monte Carlo does not draw a second Bernoulli outcome."},
         ],
         "independence_assumptions": [
+            {"name": "new_cohort_ratio ⟂ existing_eligible",
+             "rationale": "The ratio is a synthetic annual flow rate while existing_eligible is an opening stock; no joint calibration data exists."},
             {"name": "access_fraction ⟂ share_fraction",
              "rationale": "Access reflects availability/reimbursement while share reflects prescriber uptake; no joint calibration data exists in this synthetic prototype."},
             {"name": "duration_months ⟂ monthly_discontinuation_fraction",
              "rationale": "The accounting duration cap and persistence loss are distinct model drivers; their empirical dependence is unknown and is not invented."},
             {"name": "launch_probability ⟂ route costs",
              "rationale": "No calibrated link between launch probability and route budgets is available; this is a simplifying conditional-model assumption."},
+            {"name": "discount_rate_izvarino ⟂ discount_rate_partner",
+             "rationale": "The two economic owners have separate capital perspectives; independent rates are a transparent synthetic assumption, while each owner's rate is held common across routes."},
             {"name": "route-specific cost ratios are independent across routes",
              "rationale": "Routes are mutually exclusive alternatives with separate synthetic cost assumptions; shared price, cohort, access, share, launch probability and discount rates are held common."},
         ],
