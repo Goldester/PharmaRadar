@@ -22,6 +22,8 @@ const labels: Record<string, string> = {
   full_text_license: "Лицензия полного текста",
   full_text_rights_status: "Проверка прав полного текста",
   full_text_source: "Сведения о загрузке полного текста",
+  full_text_source_outcome: "Результат обращения к источнику полного текста",
+  source_outcome: "Результат обращения к источнику",
   full_text_error: "Ошибка полного текста",
   line_status: "Статус линии терапии",
   place_in_therapy: "Место в терапии",
@@ -133,6 +135,10 @@ const labels: Record<string, string> = {
 }
 export const terms: Record<string, string> = {
   source_unavailable: "Источник недоступен",
+  downloaded: "Загружен из сети",
+  cache: "Проверенный кеш",
+  stale: "Проверенный кеш · обновление не удалось",
+  source_budget_exhausted: "Бюджет обращений к источнику исчерпан",
   no_results: "Нет результатов",
   needs_manual_review: "Требуется проверка",
   found: "Найдены сведения",
