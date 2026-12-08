@@ -82,3 +82,6 @@ Before sampling, the prototype validates event ID uniqueness, parent references,
 Dependence declarations are schema-checked. `independent_of` must reference distinct declared variables and cannot include the variable itself. Shared-uniform groups must contain at least two variables. The route owner map must use the cash-flow engine's supported economic owners and route types; paired comparisons are emitted only for owners common to both routes.
 
 The expected-NPV confidence interval is a normal approximation based on the sample standard error. It may be less reliable for very small samples or highly skewed/heavy-tailed NPV distributions; increase the simulation count and inspect the distribution/quantiles before using it. The Wilson interval is used for the Bernoulli estimate `P(NPV > 0)`.
+
+
+The caller's input model is treated as immutable: each simulation mutates only the copied cash-flow model returned by the patient-sales adapter. Event validation also enforces the engine's maximum event count and requires event years to fall inside the cash-flow horizon.
