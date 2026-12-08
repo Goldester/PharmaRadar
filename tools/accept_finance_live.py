@@ -20,6 +20,7 @@ from openpyxl import load_workbook
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
 from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
+from radar.commercial.xlsx_export import ROUTE_NAMES
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))
@@ -221,12 +222,20 @@ def assert_parity(client, ident, result, source_facts=None):
                 first_year_units=rows[0]["treatment_units"])
         threshold_record = result["decision"]["break_even"][route]
         threshold = threshold_record.get("break_even_net_price_per_unit")
+        threshold_status = threshold_record.get("status")
+        threshold_blockers = threshold_record.get("blockers") or []
         if threshold is None:
-            raise AssertionError(
-                "Break-even net-price threshold missing for " + route + ": "
-                + json.dumps(threshold_record, ensure_ascii=False)
-            )
+            # A threshold is not calculable when no supported unit contribution
+            # or cohort scale exists. Accept only the explicit partial outcome
+            # with a concrete blocker; never synthesize a break-even number.
+            if threshold_status not in {"partial", "not_calculated"} or not threshold_blockers:
+                raise AssertionError(
+                    "Break-even net-price threshold missing without a safe blocker for " + route + ": "
+                    + json.dumps(threshold_record, ensure_ascii=False)
+                )
         summary[route]["threshold"] = threshold
+        summary[route]["threshold_status"] = threshold_status
+        summary[route]["threshold_blockers"] = threshold_blockers
     assert len(set(scenario_signatures.values())) == 3, "Pessimistic/base/optimistic inputs collapsed to identical coordinates"
     assert result["decision"]["first_route_to_study"] is None
     assert result["refusal"]["expected_npv"] == 0
@@ -246,10 +255,16 @@ def assert_parity(client, ident, result, source_facts=None):
         threshold_sheet = book["Приоритет и пороги"]
         for route in ROUTES:
             threshold_rows = [row for row in threshold_sheet.iter_rows(min_row=2, values_only=True)
-                              if row[0] == route]
+                              if row[0] == ROUTE_NAMES[route]]
             assert threshold_rows, "XLSX omitted route threshold: " + route
-            close(threshold_rows[0][6], summary[route]["threshold"])
-            assert threshold_rows[0][13], "XLSX omitted concrete route blocker: " + route
+            threshold_row = threshold_rows[0]
+            if summary[route]["threshold"] is None:
+                assert threshold_row[6] is None, "XLSX invented a numeric threshold for " + route
+                assert threshold_row[13], "XLSX omitted the not-calculated threshold blocker: " + route
+                assert summary[route]["threshold_status"] in {"partial", "not_calculated"}
+            else:
+                close(threshold_row[6], summary[route]["threshold"])
+                assert threshold_row[13], "XLSX omitted concrete route blocker: " + route
         evidence_rows = list(book["Доказательства"].values)
         for route in ROUTES:
             for scenario in SCENARIOS:
