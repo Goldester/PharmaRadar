@@ -88,6 +88,15 @@ def assert_parity(client, ident, result):
                 close(row["gross_net_price_revenue"], row["treatment_units"] * price)
             intake = case["candidate"]["research_context"]["auto_finance_intake"]
             range_inputs = intake["scenario_ranges"]["scenarios"][scenario]["inputs"]
+            for required_field in (
+                "eligible_patients", "access_fraction", "share_fraction",
+                "packs_per_treated_patient_year", "duration_months",
+                "manufacturer_net_rub_per_pack",
+            ):
+                ranged = range_inputs.get(required_field) or {}
+                assert ranged.get("value") is not None, "Missing numeric scenario range: " + required_field
+                assert ranged.get("provenance_tier") in {"direct", "analog", "benchmark", "stress"}
+                assert ranged.get("confidence")
             forecast_map = {
                 "eligible_patients": "existing_eligible",
                 "access_fraction": "access_fraction",
@@ -130,7 +139,7 @@ def assert_parity(client, ident, result):
                 if ranged_royalty.get("value") is not None:
                     close(forecast["input_evidence"]["royalty_fraction"]["value"], ranged_royalty["value"])
             upfront_ranges = {
-                "regulatory": "regulatory",
+                "regulatory": ("development.regulatory" if route == "development" else "regulatory"),
                 "clinical_development": "development.clinical_development",
                 "license_upfront": "licensing.license_upfront",
                 "license_milestone": "licensing.license_milestone",
@@ -145,6 +154,26 @@ def assert_parity(client, ident, result):
                 if ranged and ranged.get("value") is not None:
                     close(flow["amount"]["value"], ranged["value"])
                     assert flow["amount"].get("provenance_tier") == ranged.get("provenance_tier")
+            for flow in model["cash_flows"]:
+                if flow["year"] <= 0:
+                    continue
+                row = annual[flow["year"] - 1]
+                category = flow["category"]
+                if category in ("product_cogs", "manufacturing_service"):
+                    expected = row["variable_manufacturing_cost"]
+                    source = forecast["input_evidence"]["variable_cost_per_unit"]
+                    close(flow["amount"]["value"], expected)
+                    assert flow["amount"].get("provenance_tier") == source.get("provenance_tier")
+                elif category == "commercialization":
+                    close(flow["amount"]["value"], row["fixed_annual_cost"])
+                    assert flow["amount"].get("provenance_tier") == forecast["input_evidence"]["fixed_annual_cost"].get("provenance_tier")
+                elif category == "royalty":
+                    close(flow["amount"]["value"], row["royalty"])
+                    assert flow["amount"].get("provenance_tier") == forecast["input_evidence"]["royalty_fraction"].get("provenance_tier")
+                elif category == "production_cogs" and route == "localization":
+                    partner_cost = range_inputs["localization.production_cogs"]
+                    close(flow["amount"]["value"], row["treatment_units"] * partner_cost["value"])
+                    assert flow["amount"].get("provenance_tier") == partner_cost.get("provenance_tier")
             owners = result["routes"][route]["scenarios"][scenario]["perspectives"]
             for owner in ("izvarino", "manufacturing_partner"):
                 if owner == "manufacturing_partner" and route != "localization":
@@ -209,8 +238,20 @@ def assert_parity(client, ident, result):
                     assert row[10] == ranged.get("assumption")
                     assert row[13] == ranged.get("provenance_tier")
                     assert row[14] == ranged.get("confidence")
-        cashflow_headers = list(book["Денежные потоки"].values)[0]
+        cashflow_rows = list(book["Денежные потоки"].values)
+        cashflow_headers = cashflow_rows[0]
         assert cashflow_headers[-2:] == ("Происхождение", "Уверенность")
+        for route in ROUTES:
+            for scenario in SCENARIOS:
+                case = result["calculations"][route]["cases"][scenario]
+                for flow in case["cashflow_model"]["cash_flows"]:
+                    rows = [row for row in cashflow_rows[1:]
+                            if row[0] == route and row[1] == scenario and row[2] == flow["id"]]
+                    assert len(rows) == 1, "XLSX cashflow row mismatch: " + str((route, scenario, flow["id"]))
+                    row = rows[0]
+                    close(row[7], flow["amount"]["value"])
+                    assert row[20] == flow["amount"].get("provenance_tier")
+                    assert row[21] == flow["amount"].get("confidence")
         approvals = [row for row in book["Подтверждения"].values if row[3] == "Подтверждено"]
         assert len(approvals) == 24
         assert all(QA in row[4] for row in approvals)
