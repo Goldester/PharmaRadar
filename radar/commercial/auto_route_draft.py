@@ -141,15 +141,17 @@ def _manual_inputs(packet):
     selected = intake.get("selected_forecast_scenario") or "base"
     prior = _mapping(_mapping(_mapping(intake.get("scenarios")).get(selected)).get("forecast_prefill"))
     prior_inputs = _mapping(prior.get("inputs"))
-    # Preserve edits even when the editor retained the prefill provenance metadata.
-    return {k: deepcopy(v) for k, v in source.items()
-            if isinstance(v, dict) and v.get("value") is not None and v != prior_inputs.get(k)}
+    # Manual overrides belong only to the scenario selected in the editor.
+    manual = {k: deepcopy(v) for k, v in source.items()
+              if isinstance(v, dict) and v.get("value") is not None and v != prior_inputs.get(k)}
+    return selected, manual
 
 
 def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     scenario = _mapping(_mapping(intake.get("scenarios")).get(name))
     preferred = _mapping(_mapping(scenario.get("forecast_prefill")).get("inputs"))
-    manual = _manual_inputs(packet)
+    selected, all_manual = _manual_inputs(packet)
+    manual = all_manual if name == selected else {}
     fields = (*REQUIRED[kind], *COMMON, *COSTS)
     if kind in ("chronic", "staged"):
         fields += ("monthly_discontinuation_fraction",)
@@ -185,8 +187,8 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
             raw = deepcopy(manual[field])
             if raw.get("status") not in ("verified", "estimate", "scenario"):
                 raise ValueError("Unsupported manual forecast evidence: " + field)
-            if raw.get("usable_in_financial_model") is False:
-                raise ValueError("Conditional forecast input is explicitly marked unusable: " + field)
+            if raw.get("usable_in_financial_model") is not True:
+                raise ValueError("Conditional forecast input is not explicitly admitted: " + field)
             raw.setdefault("unit", unit_by_field.get(field))
             raw.setdefault("confidence", "low")
             raw.setdefault("provenance_tier", "manual_scenario" if raw.get("status") == "scenario" else (
@@ -194,7 +196,8 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
             ))
             if raw.get("status") == "scenario":
                 raw.setdefault("method", "User-entered scenario assumption.")
-            raw.setdefault("usable_in_financial_model", True)
+            if raw.get("usable_in_financial_model") is not True:
+                raise ValueError("Conditional forecast input is not explicitly admitted: " + field)
             raw.setdefault("scenario_id", name)
             raw.setdefault("intake_scenario", name)
             inputs[field] = raw
@@ -223,8 +226,8 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
             raw["unit"] = "months"
         if not isinstance(raw, dict) or _number(raw.get("value")) is None:
             raise ValueError("Conditional scenario blocked: missing required input " + field)
-        if raw.get("usable_in_financial_model") is False:
-            raise ValueError("Conditional scenario blocked: input is explicitly marked unusable " + field)
+        if raw.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional scenario blocked: input is not explicitly admitted " + field)
         inputs[field] = raw
 
     inputs.update(
@@ -242,8 +245,8 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     variable = deepcopy(manual.get("variable_cost_per_unit")) if manual.get("variable_cost_per_unit") else _scenario_range_input(intake, name, variable_field)
     if variable is None:
         raise ValueError("Conditional scenario blocked: missing required route cost " + variable_field)
-    if variable.get("usable_in_financial_model") is False:
-        raise ValueError("Conditional scenario blocked: route cost is explicitly marked unusable " + variable_field)
+    if variable.get("usable_in_financial_model") is not True:
+        raise ValueError("Conditional scenario blocked: route cost is not explicitly admitted " + variable_field)
     variable.update(
         unit="RUB_per_treatment_unit", status=variable.get("status") or "scenario",
         prefill_basis="scenario_ranges" if variable.get("scenario_id") else variable.get("prefill_basis"),
@@ -265,8 +268,8 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         royalty = deepcopy(manual.get("royalty_fraction")) if manual.get("royalty_fraction") else _scenario_range_input(intake, name, royalty_field)
         if royalty is None:
             raise ValueError("Conditional scenario blocked: missing required route cost " + royalty_field)
-        if royalty.get("usable_in_financial_model") is False:
-            raise ValueError("Conditional scenario blocked: route cost is explicitly marked unusable " + royalty_field)
+        if royalty.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional scenario blocked: route cost is not explicitly admitted " + royalty_field)
         royalty.update(
             unit="fraction", status=royalty.get("status") or "scenario", intake_scenario=name,
             usable_in_financial_model=royalty.get("usable_in_financial_model", True),
@@ -292,8 +295,8 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     fixed = deepcopy(manual.get("fixed_annual_cost")) if manual.get("fixed_annual_cost") else _scenario_range_input(intake, name, fixed_field)
     if fixed is None:
         raise ValueError("Conditional scenario blocked: missing required route cost " + fixed_field)
-    if fixed.get("usable_in_financial_model") is False:
-        raise ValueError("Conditional scenario blocked: route cost is explicitly marked unusable " + fixed_field)
+    if fixed.get("usable_in_financial_model") is not True:
+        raise ValueError("Conditional scenario blocked: route cost is not explicitly admitted " + fixed_field)
     fixed.update(
         unit="RUB_per_year", status=fixed.get("status") or "scenario", intake_scenario=name,
         usable_in_financial_model=fixed.get("usable_in_financial_model", True),
@@ -447,7 +450,7 @@ def build_route_draft(packet, *, as_of=None):
             "molecule": candidate.get("label"), "indication": candidate.get("indication"),
             "readiness": deepcopy(readiness), "blockers": blockers, "routes": {},
         }
-    manual = _manual_inputs(packet)
+    selected, manual = _manual_inputs(packet)
     start = manual.get("base_year", {}).get("value")
     years = manual.get("horizon_years", {}).get("value")
     base_year = int(start) - 1 if start is not None and isinstance(start, (int, float)) and int(start) == start else (date.fromisoformat(as_of).year + 1 if as_of else date.today().year + 1)
@@ -518,8 +521,8 @@ def validate_conditional_ledger(case, route, scenario):
         value = _number(record.get("value"))
         if value is None:
             raise ValueError("Conditional route NPV blocked: missing required forecast input " + field)
-        if record.get("usable_in_financial_model") is False:
-            raise ValueError("Conditional route NPV blocked: forecast input is explicitly unusable " + field)
+        if record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional route NPV blocked: forecast input is not explicitly admitted " + field)
         if record.get("status") not in {"verified", "estimate", "scenario"}:
             raise ValueError("Conditional route NPV blocked: unsupported forecast input status " + field)
         expected_unit = unit_by_field.get(field)
