@@ -357,6 +357,11 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
     # The molecule can be researched even when no exact eligible NCT is found.
     # This search is global, and deliberately never mapped to an indication.
     emit({"stage": "global_literature", "status": "started"})
+    # The single bounded budget starts here, after indication/cohort searches.
+    # The separately labelled fallback in commerce.run reuses this same Network.
+    network = getattr(client, "net", None)
+    if network is not None and getattr(network, "live", False):
+        network.limit_optional_literature(seconds=45, attempt_timeout=8)
     global_search = {"status": "not_run", "evidence_candidates": [], "publications": []}
     task = plan({"conditions": []}, molecule_terms=terms)[0]
     try:
