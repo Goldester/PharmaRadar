@@ -39,6 +39,7 @@ STATUS_LABELS = {
     "estimate": "Оценка", "verified": "Подтверждено источником", "reviewed": "Проверено", "observed": "Наблюдаемое значение",
     "benchmark": "Ориентир · не подтверждённый факт", "missing": "Нет данных",
     "not_modelled": "Не моделируется", "not_calculated": "Не рассчитано", "calculated": "Рассчитано",
+    "conditional_calculated": "Условно рассчитано · стресс-допущения",
     "blocked": "Заблокировано", "modelled": "Смоделировано", "available": "Доступно для сравнения",
     "needs_evidence": "Нужны доказательства", "reviewed_positive": "Проверено · блокеров не выявлено",
     "pending": "Ожидает подтверждения", "approved": "Подтверждено", "lower_bound": "Нижняя оценка",
@@ -699,6 +700,7 @@ def _summary_rows(result, cases):
 def _decision_rows(result):
     decision = result.get("decision") or {}
     break_even = decision.get("break_even") or {}
+    decision_route_blockers = decision.get("route_blockers") or {}
     first_route = decision.get("first_route_to_study")
     currency = (result.get("basis") or {}).get("currency")
     sensitivity = decision.get("sensitivity_drivers") or {}
@@ -708,14 +710,32 @@ def _decision_rows(result):
         route_record = (result.get("routes") or {}).get(route) or {}
         route_scenarios = route_record.get("scenarios") or {}
         base_feasibility = ((route_scenarios.get("base") or {}).get("feasibility") or {})
+        route_decision = decision_route_blockers.get(route) or {}
         raw_blockers = item.get("blockers") or []
         route_blockers = list(raw_blockers) if isinstance(raw_blockers, list) else [raw_blockers]
-        for evidence in (
+        evidence_blockers = (
             list(base_feasibility.get("missing_evidence") or [])
             + list(base_feasibility.get("blocking_evidence") or [])
-        ):
+        )
+        if base_feasibility.get("status"):
+            route_blockers.append(
+                "Статус осуществимости маршрута: " + _label_token(str(base_feasibility["status"]))
+            )
+        for evidence in evidence_blockers:
             if evidence not in route_blockers:
                 route_blockers.append(evidence)
+        for evidence in route_decision.get("blockers") or []:
+            if isinstance(evidence, str) and evidence.startswith("route_evidence."):
+                if evidence.removeprefix("route_evidence.") in evidence_blockers:
+                    continue
+            if evidence not in route_blockers:
+                route_blockers.append(evidence)
+        route_blockers = list(dict.fromkeys(route_blockers))
+        actions = [item.get("next_action"), route_decision.get("next_action")]
+        next_action = "; ".join(dict.fromkeys(
+            str(action).strip() for action in actions
+            if isinstance(action, str) and action.strip()
+        ))
         populations = item.get("break_even_population_inputs") or [{}]
         for population in populations:
             if not isinstance(population, dict):
@@ -726,7 +746,7 @@ def _decision_rows(result):
                 item.get("current_net_price_per_unit"), item.get("break_even_net_price_per_unit"),
                 item.get("price_unit"), population.get("field"), population.get("current_value"),
                 population.get("break_even_value"), population.get("unit"),
-                item.get("cohort_scale_factor"), route_blockers, item.get("next_action"),
+                item.get("cohort_scale_factor"), route_blockers, next_action,
                 decision.get("scenario_priority"), sensitivity.get(route),
             ))
     return rows
