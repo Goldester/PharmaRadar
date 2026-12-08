@@ -448,7 +448,15 @@ def build_route_draft(packet, *, as_of=None):
             "schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY,
             "conditional_notice": NOTICE, "status": "blocked",
             "molecule": candidate.get("label"), "indication": candidate.get("indication"),
-            "readiness": deepcopy(readiness), "blockers": blockers, "routes": {},
+            "readiness": deepcopy(readiness),
+            "financial_admission": {
+                "status": "blocked",
+                "can_calculate_npv": False,
+                "scenario_inputs_complete": False,
+                "both_independent_gates_approved": False,
+                "source_facts_promoted": False,
+            },
+            "blockers": blockers, "routes": {},
         }
     selected, manual = _manual_inputs(packet)
     start = manual.get("base_year", {}).get("value")
@@ -470,6 +478,13 @@ def build_route_draft(packet, *, as_of=None):
             "conditional_notice": NOTICE, "status": "blocked",
             "molecule": candidate.get("label"), "indication": candidate.get("indication"),
             "readiness": deepcopy(readiness),
+            "financial_admission": {
+                "status": "blocked",
+                "can_calculate_npv": False,
+                "scenario_inputs_complete": False,
+                "both_independent_gates_approved": False,
+                "source_facts_promoted": False,
+            },
             "blockers": [{"route": route, "scenario": name, "field": "conditional_model",
                           "reason": str(exc)}],
             "routes": {},
@@ -478,7 +493,17 @@ def build_route_draft(packet, *, as_of=None):
         "schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY,
         "conditional_notice": NOTICE, "status": "ready",
         "molecule": candidate.get("label"), "indication": candidate.get("indication"),
-        "readiness": deepcopy(readiness), "routes": routes,
+        "readiness": deepcopy(readiness),
+        "financial_admission": {
+            "status": "ready_for_two_independent_approvals",
+            "can_calculate_npv": False,
+            "scenario_inputs_complete": True,
+            "both_independent_gates_approved": False,
+            "mode": "explicit_conditional_sensitivity",
+            "source_facts_promoted": False,
+            "note": "The scenario range helper confirms numeric scenario completeness only. NPV remains gated until both independent approvals and a fresh conditional-ledger validation.",
+        },
+        "routes": routes,
     }
 
 
