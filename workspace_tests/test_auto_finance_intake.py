@@ -289,7 +289,9 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         ranges = intake["scenario_ranges"]
         self.assertEqual(ranges["schema"], "pharmaradar.commercial.scenario_ranges.v1")
         self.assertEqual(ranges["readiness"]["scenario_count"], 3)
-        self.assertFalse(ranges["readiness"]["can_calculate_npv"])
+        self.assertTrue(ranges["readiness"]["can_calculate_npv"])
+        self.assertEqual(ranges["readiness"]["status"], "conditional_scenario_ready")
+        self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
         self.assertEqual(ranges["input_ranges"]["access_fraction"]["provenance_tier"], "stress")
         self.assertEqual(
             (ranges["input_ranges"]["access_fraction"]["low"],
@@ -320,7 +322,9 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual(cohort["confidence"], "very_low")
         self.assertNotIn("eligible_patients", intake["scenario_ranges"]["readiness"]["missing_inputs"])
         self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
-        self.assertFalse(intake["scenario_ranges"]["readiness"]["can_calculate_npv"])
+        self.assertTrue(intake["scenario_ranges"]["readiness"]["can_calculate_npv"])
+        self.assertEqual(intake["scenario_ranges"]["readiness"]["status"], "conditional_scenario_ready")
+        self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
 
     def test_analogue_range_is_prefilled_as_scenario_with_provenance(self):
         draft = _draft()
@@ -401,7 +405,11 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual(inputs["duration_months"]["unit"], "months")
         self.assertEqual(inputs["duration_months"]["provenance_tier"], "stress")
         self.assertEqual(inputs["duration_months"]["confidence"], "very_low")
-        self.assertNotIn("new_eligible_annual", inputs)
+        self.assertIn("new_eligible_annual", inputs)
+        self.assertIsNotNone(inputs["new_eligible_annual"]["value"])
+        self.assertEqual(inputs["new_eligible_annual"]["status"], "scenario")
+        self.assertEqual(inputs["new_eligible_annual"]["provenance_tier"], "stress")
+        self.assertTrue(inputs["new_eligible_annual"]["usable_in_financial_model"])
         self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
         self.assertEqual(candidate["identity_review"]["status"], "pending")
         self.assertEqual(candidate["review"]["status"], "pending")
@@ -465,6 +473,38 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         packet["candidate"]["identity_review"]["status"] = "approved"
         with self.assertRaisesRegex(ValueError, "before either expert approval"):
             attach_auto_finance_intake(packet, _draft(), INDICATION, NCT)
+
+    def test_source_availability_preserves_literature_failures_and_missing_reasons(self):
+        draft = _draft(cohort=False, scenarios=False, price=False)
+        draft["global_literature"] = {
+            "status": "partial",
+            "error": "Provider timeout",
+            "recovery_error": "Saved-copy lookup unavailable",
+        }
+        draft["global_literature_detail"] = {
+            "source_outcome": "unavailable",
+            "recovery_error": "Saved-copy lookup unavailable",
+        }
+        draft["registration"] = {
+            "status": "not_supplied",
+            "missing_reason": "No current registration record was supplied.",
+        }
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        availability = intake["source_availability"]
+        self.assertEqual(availability["global_literature"], draft["global_literature"])
+        self.assertEqual(availability["global_literature_detail"], draft["global_literature_detail"])
+        self.assertEqual(availability["registration"], draft["registration"])
+        self.assertEqual(
+            availability["cohort"]["protocol_applicability"],
+            intake["scope"]["protocol_applicability"],
+        )
+        self.assertEqual(availability["access"], intake["source_inputs"]["access_fraction"])
+        self.assertEqual(availability["regimen"], intake["source_inputs"]["packs_per_treated_patient_year"])
+        self.assertEqual(availability["price"], intake["source_inputs"]["manufacturer_net_rub_per_pack"])
+        self.assertTrue(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["missing_reason"])
+        self.assertEqual(intake["generated_from"]["global_literature_status"], "partial")
+        self.assertEqual(intake["generated_from"]["global_literature_error"], "Provider timeout")
+        self.assertEqual(intake["generated_from"]["global_literature_source_outcome"], "unavailable")
 
     def test_numeric_cost_change_changes_route_study_priority(self):
         package = build_demo_package()

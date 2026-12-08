@@ -506,6 +506,8 @@ FIXTURE = json.loads(r'''{
 
 from radar.commercial.scenario_ranges import (
     FIELD_UNITS,
+    MARKET_MODEL_FIELDS,
+    ROUTE_FINANCE_FIELDS,
     SCHEMA,
     build_scenario_ranges,
 )
@@ -1012,6 +1014,100 @@ class ScenarioRangeTests(unittest.TestCase):
              for name in ("pessimistic", "base", "optimistic")],
             [100, 1000, 10000],
         )
+
+
+class ScenarioReadinessTests(unittest.TestCase):
+    def _complete_stress(self):
+        values = {
+            "eligible_patients": (100, 1000, 10000),
+            "new_eligible_annual": (10, 100, 1000),
+            "access_fraction": (0.10, 0.35, 0.70),
+            "share_fraction": (0.03, 0.15, 0.35),
+            "duration_months": (6, 12, 24),
+            "packs_per_treated_patient_year": (6, 12, 24),
+            "manufacturer_net_rub_per_pack": (1000, 10000, 100000),
+            "monthly_discontinuation_fraction": (0.01, 0.04, 0.08),
+            "regulatory": (8000000, 20000000, 50000000),
+            "development.clinical_development": (50000000, 120000000, 300000000),
+            "development.product_cogs": (600, 3500, 20000),
+            "development.commercialization": (5000000, 15000000, 30000000),
+            "licensing.license_upfront": (20000000, 80000000, 200000000),
+            "licensing.license_milestone": (10000000, 40000000, 100000000),
+            "licensing.royalty": (0.03, 0.08, 0.15),
+            "variable_cost_per_unit": (600, 3500, 20000),
+            "fixed_annual_cost": (5000000, 15000000, 30000000),
+            "localization.technology_transfer_fee": (10000000, 40000000, 100000000),
+            "localization.capex": (15000000, 60000000, 150000000),
+            "localization.manufacturing_service": (650, 4500, 30000),
+            "localization.production_cogs": (552.5, 3150, 16500),
+            "rights_acquisition.rights_acquisition": (50000000, 200000000, 500000000),
+            "rights_acquisition.acquisition_milestone": (15000000, 60000000, 150000000),
+            "rights_acquisition.royalty": (0.03, 0.08, 0.15),
+            "rights_acquisition.product_cogs": (600, 3500, 20000),
+            "rights_acquisition.commercialization": (5000000, 15000000, 30000000),
+        }
+        required = set(MARKET_MODEL_FIELDS["chronic"])
+        for route_fields in ROUTE_FINANCE_FIELDS.values():
+            required.update(route_fields)
+        stress = {}
+        for field in required:
+            low, base, high = values[field]
+            stress[field] = {
+                "low": low, "base": base, "high": high,
+                "unit": FIELD_UNITS[field], "status": "scenario_range",
+                "method": "Synthetic test-only stress coordinate; not a source observation.",
+                "assumption": "Synthetic conditional sensitivity only; not an empirical market estimate.",
+            }
+        return stress, required
+
+    def test_complete_explicit_scenarios_are_calculable_but_remain_scenario_only(self):
+        stress, required = self._complete_stress()
+        scope = dict(SCOPE, demand_kind="chronic", protocol_applicability={
+            "status": "partial", "missing_criteria": ["RU eligible denominator"],
+        })
+        result = build_scenario_ranges(scope, {}, stress_inputs=stress)
+        self.assertTrue(result["readiness"]["can_calculate_npv"])
+        self.assertEqual(result["readiness"]["status"], "conditional_scenario_ready")
+        self.assertEqual(result["readiness"]["calculation_mode"], "conditional_scenario_only")
+        self.assertEqual(result["readiness"]["calculation_blockers"], [])
+        for scenario in ("pessimistic", "base", "optimistic"):
+            record = result["scenarios"][scenario]
+            self.assertTrue(record["usable_in_financial_model"])
+            for field in required:
+                item = record["inputs"][field]
+                self.assertIsNotNone(item["value"], field)
+                self.assertEqual(item["status"], "scenario")
+                self.assertTrue(item["usable_in_financial_model"])
+                self.assertEqual(item["scenario_id"], scenario)
+                self.assertTrue(item["unit"])
+                self.assertTrue(item["method"])
+                self.assertTrue(item["assumption"])
+                self.assertTrue(item["confidence"])
+                self.assertEqual(item["provenance_tier"], "stress")
+        self.assertEqual(
+            [result["scenarios"][name]["inputs"]["manufacturer_net_rub_per_pack"]["value"]
+             for name in ("pessimistic", "base", "optimistic")],
+            [1000, 10000, 100000],
+        )
+
+    def test_missing_net_price_blocks_conditional_npv_even_if_other_stress_ranges_exist(self):
+        stress, _ = self._complete_stress()
+        stress.pop("manufacturer_net_rub_per_pack")
+        scope = dict(SCOPE, demand_kind="chronic", protocol_applicability={
+            "status": "partial", "missing_criteria": ["manufacturer net price"],
+        })
+        result = build_scenario_ranges(scope, {}, stress_inputs=stress)
+        self.assertFalse(result["readiness"]["can_calculate_npv"])
+        self.assertEqual(result["readiness"]["status"], "partial")
+        self.assertTrue(any(
+            row["field"] == "manufacturer_net_rub_per_pack"
+            for row in result["readiness"]["calculation_blockers"]
+        ))
+        for scenario in ("pessimistic", "base", "optimistic"):
+            price = result["scenarios"][scenario]["inputs"]["manufacturer_net_rub_per_pack"]
+            self.assertIsNone(price["value"])
+            self.assertFalse(price["usable_in_financial_model"])
+            self.assertFalse(result["scenarios"][scenario]["usable_in_financial_model"])
 
 
 if __name__ == "__main__":
