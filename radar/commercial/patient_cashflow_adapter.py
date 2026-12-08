@@ -78,7 +78,7 @@ def _revenue_trace(forecast, year_index):
         if status not in {"verified", "estimate", "scenario", "missing"}:
             raise ValueError(f"forecast input evidence {name}: unsupported status {status!r}")
         item = {"field": name, "status": status, "value": value}
-        for key in ("source", "method", "assumption", "missing_reason", "provenance_tier", "confidence"):
+        for key in ("unit", "source", "method", "assumption", "missing_reason", "provenance_tier", "confidence"):
             if key in raw:
                 item[key] = raw[key]
         trace.append(item)
