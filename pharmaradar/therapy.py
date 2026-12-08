@@ -67,8 +67,13 @@ def reference(store, net):
             data[lang] = parse(raw)
             import hashlib
             info[lang] = dict(ref, url=url, sha256=hashlib.sha256(raw).hexdigest(), status="found")
-        except (OSError, ValueError, BadZipFile, ParseError) as exc:
-            info[lang] = dict(status="source_unavailable", error=str(exc)[:180])
+        except (SourceError, OSError, ValueError, BadZipFile, ParseError) as exc:
+            from radar.commercial.sources import source_failure_kind
+            info[lang] = dict(
+                status="source_unavailable",
+                source_outcome=source_failure_kind(exc),
+                error=str(exc)[:180],
+            )
     return data["en"], data["ru"], info
 
 
@@ -810,6 +815,16 @@ def population_context(store, net, selected):
             search = cohort_discovery.discover(Client(store, net), names[0], aliases=names[1:])
         except ValueError:
             search["status"] = "needs_manual_review"
+        except (SourceError, OSError) as exc:
+            from radar.commercial.sources import source_failure_kind
+            search = dict(
+                status="source_unavailable",
+                documents=[],
+                searches=[],
+                source_outcome=source_failure_kind(exc),
+                reason=str(exc)[:180],
+                usable_in_financial_model=False,
+            )
     return dict(
         literature=search,
         reference_observations=cohort_reference.matching(evidence["reference_records"], code, icd.key),
@@ -817,8 +832,15 @@ def population_context(store, net, selected):
     )
 
 
+def configure_therapy_literature_budget(net):
+    """Bound all Europe PMC work in one therapy-map build to a shared deadline."""
+    if net.live:
+        net.limit_optional_literature(seconds=45, attempt_timeout=8)
+
+
 def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
+    configure_therapy_literature_budget(net)
     authorized_root = store.home / "authorized_guidelines"
     has_authorized = (authorized_root / "manifest.json").exists()
     version = cache_version(store)
@@ -980,6 +1002,18 @@ def build(store, request, job):
             page = pages[country]
             try:
                 found = f.result()
+            except SourceError as exc:
+                from radar.commercial.sources import source_failure_kind
+                found = dict(
+                    discovery=dict(
+                        sources=[dict(
+                            source=label,
+                            status="source_unavailable",
+                            source_outcome=source_failure_kind(exc),
+                            error=str(exc)[:180],
+                        )]
+                    )
+                )
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 found = dict(
                     discovery=dict(
@@ -999,14 +1033,17 @@ def build(store, request, job):
     for p in pages.values():
         attach(p, store)
     context = population_context(store, net, s)
+    job.preview("Когортные публикации · " + code, context["literature"])
     result.update(
         mode="local_and_discovery",
         catalog=links.series(store),
         version=version,
         updated=now(),
         sources=list(net.log.values()),
+        population_context=context,
+        literature_budget=net.literature_budget_report(),
     )
     personal_index.update(index)
     personal_index.setdefault("maps", {})[code] = result
     job.commit(lambda: atomic(store.home / "therapy_map_index.json", personal_index))
-    return dict(result, population_context=context)
+    return result
