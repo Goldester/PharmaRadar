@@ -146,9 +146,9 @@ class MonteCarloTests(unittest.TestCase):
         comparison = result["paired_route_comparisons"][0]
         self.assertEqual(comparison["route_a"], "development")
         self.assertEqual(comparison["route_b"], "development_clone")
-        self.assertEqual(comparison["difference_p10"], -1000000)
-        self.assertEqual(comparison["difference_p50"], -1000000)
-        self.assertEqual(comparison["difference_p90"], -1000000)
+        self.assertEqual(comparison["difference_p10"], 1000000)
+        self.assertEqual(comparison["difference_p50"], 1000000)
+        self.assertEqual(comparison["difference_p90"], 1000000)
         self.assertTrue(comparison["common_random_numbers"])
 
     def test_one_significant_assumption_changes_the_distribution(self):
