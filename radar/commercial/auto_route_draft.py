@@ -190,6 +190,9 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
             continue
         if field in manual:
             raw = deepcopy(manual[field])
+            if raw.get("status") == "missing" or _number(raw.get("value")) is None:
+                raise ValueError("Conditional forecast input explicitly marked missing: " + field
+                                 + " — " + str(raw.get("missing_reason") or "No numeric value supplied."))
             if raw.get("status") not in ("verified", "estimate", "scenario"):
                 raise ValueError("Unsupported manual forecast evidence: " + field)
             if raw.get("usable_in_financial_model") is not True:
