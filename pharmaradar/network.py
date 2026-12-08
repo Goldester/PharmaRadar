@@ -73,22 +73,41 @@ class Network:
         self.europe_pmc_attempts = 0
         self.europe_pmc_skips = 0
         self.missed_outcomes = {}
+        self.europe_pmc_full_text_budget = None
+        self.europe_pmc_full_text_deadline = None
+        self.europe_pmc_full_text_attempts = 0
+        self.europe_pmc_full_text_skips = 0
 
-    def limit_optional_literature(self, seconds=45, attempt_timeout=8):
-        """Bound new optional Europe PMC reads while leaving validated cache usable."""
-        if seconds <= 0 or attempt_timeout <= 0:
-            raise ValueError("Positive literature budget required")
+    def limit_optional_literature(
+        self, seconds=45, attempt_timeout=8, *, full_text_seconds=45, full_text_attempt_timeout=12
+    ):
+        """Bound Europe PMC searches and fullTextXML independently; validated cache remains usable."""
+        if min(seconds, attempt_timeout, full_text_seconds, full_text_attempt_timeout) <= 0:
+            raise ValueError("Positive literature budgets required")
         self.europe_pmc_budget = (seconds, attempt_timeout)
+        self.europe_pmc_full_text_budget = (full_text_seconds, full_text_attempt_timeout)
 
     def literature_budget_report(self):
         with self.lock:
-            return dict(
+            report = dict(
                 provider="Europe PMC",
                 budget_seconds=self.europe_pmc_budget[0] if self.europe_pmc_budget else None,
                 per_attempt_timeout_seconds=self.europe_pmc_budget[1] if self.europe_pmc_budget else None,
                 attempts=self.europe_pmc_attempts,
                 skipped_budget=self.europe_pmc_skips,
-                policy="One network attempt per query; all Europe PMC searches share one deadline; validated cache is checked first.",
+                policy="One network attempt per search URL; all Europe PMC searches share one deadline; validated cache is checked first.",
+            )
+        report["full_text"] = self.full_text_budget_report()
+        return report
+
+    def full_text_budget_report(self):
+        with self.lock:
+            return dict(
+                budget_seconds=self.europe_pmc_full_text_budget[0] if self.europe_pmc_full_text_budget else None,
+                per_attempt_timeout_seconds=self.europe_pmc_full_text_budget[1] if self.europe_pmc_full_text_budget else None,
+                attempts=self.europe_pmc_full_text_attempts,
+                skipped_budget=self.europe_pmc_full_text_skips,
+                policy="One network attempt per fullTextXML URL; all Europe PMC full texts share one deadline; validated cache is checked first.",
             )
 
     def _limited_literature(self, url):
@@ -117,6 +136,30 @@ class Network:
                 raise exc
             self.europe_pmc_attempts += 1
             return min(timeout, self.europe_pmc_budget[1], remaining)
+
+    def _limited_full_text(self, url):
+        parsed = urlsplit(url)
+        return bool(
+            self.europe_pmc_full_text_budget
+            and parsed.hostname == "www.ebi.ac.uk"
+            and parsed.path.rstrip("/").endswith("/fullTextXML")
+        )
+
+    def _full_text_timeout(self, url, timeout):
+        if not self._limited_full_text(url):
+            return timeout
+        with self.lock:
+            clock = time.monotonic()
+            if self.europe_pmc_full_text_deadline is None:
+                self.europe_pmc_full_text_deadline = clock + self.europe_pmc_full_text_budget[0]
+            remaining = self.europe_pmc_full_text_deadline - clock
+            if remaining <= 0:
+                self.europe_pmc_full_text_skips += 1
+                exc = SourceError("Europe PMC fullTextXML: source_budget_exhausted; optional full-text deadline reached")
+                exc.source_outcome = "source_budget_exhausted"
+                raise exc
+            self.europe_pmc_full_text_attempts += 1
+            return min(timeout, self.europe_pmc_full_text_budget[1], remaining)
 
     def stage(self, text):
         self.context.stage = text
@@ -164,7 +207,12 @@ class Network:
             raise OSError("Нет проверенной локальной копии " + host)
 
         def fetch():
-            effective_timeout = self._literature_timeout(url, timeout)
+            if self._limited_literature(url):
+                effective_timeout = self._literature_timeout(url, timeout)
+            elif self._limited_full_text(url):
+                effective_timeout = self._full_text_timeout(url, timeout)
+            else:
+                effective_timeout = timeout
             if load:
                 raw, final = load()
             else:
@@ -182,11 +230,12 @@ class Network:
             return raw, meta
 
         limited_literature = self._limited_literature(url)
+        limited_full_text = self._limited_full_text(url)
         try:
             # A route-wide breaker incorrectly suppresses distinct Europe PMC queries
             # (including the separately labelled fallback) after unrelated 503s.
             # In bounded literature mode, stop only a repeated exact URL or the shared deadline.
-            if key in self.missed or (not limited_literature and self.failures.get(route, 0) >= 2):
+            if key in self.missed or (not limited_literature and not limited_full_text and self.failures.get(route, 0) >= 2):
                 exc = SourceError(self.missed.get(key, "Повторные сбои поставщика. Повтори этап позднее."))
                 exc.source_outcome = self.missed_outcomes.get(key, "source_unavailable")
                 raise exc
@@ -203,8 +252,8 @@ class Network:
                 "stage": stage,
                 "url": url,
             })
-            if limited_literature:
-                # No per-query retry: each request consumes the same provider deadline.
+            if limited_literature or limited_full_text:
+                # No per-URL retry: each request consumes its shared provider deadline.
                 self.job.progress(label)
                 raw, meta = fetch()
             else:
@@ -219,7 +268,7 @@ class Network:
             self.note(key, dict(meta, status="downloaded"))
             return raw, meta
         except (OSError, HTTPException, SourceError, ValueError) as exc:
-            if not limited_literature and isinstance(exc, (OSError, HTTPException)) and (
+            if not limited_literature and not limited_full_text and isinstance(exc, (OSError, HTTPException)) and (
                 not isinstance(exc, HTTPError) or exc.code in TEMPORARY
             ):
                 self.failures[route] = self.failures.get(route, 0) + 1

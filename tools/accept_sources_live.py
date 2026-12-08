@@ -161,6 +161,7 @@ def therapy_summary(result):
         candidates=[r["code"] for r in resolution.get("candidates", [])],
         classifiers=source_states(resolution.get("classification", {}).get("sources", {}).values()),
         source_receipts=source_states(result.get("sources", [])),
+        literature_budget=result.get("literature_budget"),
         countries=[dict(country=p["country"], status=p["status"], documents=len(p["documents"]),
                         document_sources=[compact(d, ("id", "title", "url", "status", "edition",
                             "publication_date", "access", "full_text_status", "full_text_rights_status",

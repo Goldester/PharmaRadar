@@ -67,9 +67,45 @@ class CommercialSourceBudgetTests(unittest.TestCase):
             self.assertEqual(self.net._literature_timeout(CHEMBL, 15), 15)
             self.assertFalse(self.net._limited_literature(FULL_TEXT))
             self.assertEqual(self.net._literature_timeout(FULL_TEXT, 40), 40)
+            self.assertTrue(self.net._limited_full_text(FULL_TEXT))
+            self.assertEqual(self.net._full_text_timeout(FULL_TEXT, 40), 12)
         report = self.net.literature_budget_report()
         self.assertEqual(report["attempts"], 2)
         self.assertEqual(report["skipped_budget"], 1)
+
+    def test_full_text_timeout_is_one_attempt_and_has_exact_outcome(self):
+        with patch("pharmaradar.network.urlopen", side_effect=URLError(TimeoutError())) as request:
+            with self.assertRaises(OSError) as raised:
+                self.net.read(FULL_TEXT)
+        self.assertEqual(request.call_count, 1)
+        self.assertEqual(getattr(raised.exception, "source_outcome", None), "timeout")
+        receipt = next(iter(self.net.log.values()))
+        self.assertEqual(receipt["status"], "error")
+        self.assertEqual(receipt["source_outcome"], "timeout")
+
+    def test_full_text_budget_is_shared_and_cache_first(self):
+        first = FULL_TEXT
+        second = "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC9810467/fullTextXML"
+        self.net.europe_pmc_full_text_deadline = 101
+        with patch("pharmaradar.network.time.monotonic", side_effect=[100.1, 101.1]):
+            with patch("pharmaradar.network.urlopen", side_effect=http_503(first)) as request:
+                with self.assertRaises(OSError) as first_error:
+                    self.net.read(first)
+                self.assertEqual(getattr(first_error.exception, "source_outcome", None), "source_unavailable")
+                with self.assertRaises(OSError) as second_error:
+                    self.net.read(second)
+                self.assertEqual(getattr(second_error.exception, "source_outcome", None), "source_budget_exhausted")
+                self.assertEqual(request.call_count, 1)
+        self.assertEqual(self.net.europe_pmc_full_text_attempts, 1)
+        self.assertEqual(self.net.europe_pmc_full_text_skips, 1)
+        raw = b"<article/>"
+        self.net.read(FULL_TEXT + "?cached=1", load=lambda: (raw, FULL_TEXT + "?cached=1"))
+        self.net.europe_pmc_full_text_deadline = 0
+        with patch("pharmaradar.network.urlopen") as request:
+            cached, meta = self.net.read(FULL_TEXT + "?cached=1")
+        request.assert_not_called()
+        self.assertEqual(cached, raw)
+        self.assertEqual(self.net.log[hashlib.sha256((FULL_TEXT + "?cached=1").encode()).hexdigest()]["status"], "cache")
 
     def test_http_503_is_source_unavailable_and_distinct_fallback_can_run(self):
         primary = BASE + "primary"

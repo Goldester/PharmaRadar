@@ -445,6 +445,9 @@ def regional(country, selected, net, store, full=False):
                     sections = [("Full text body", " ".join(xml.find("./body").itertext()), None)]
             except (OSError, ValueError, ET.ParseError) as exc:
                 doc["full_text_status"] = "source_unavailable" if isinstance(exc, OSError) else "needs_manual_review"
+                if isinstance(exc, OSError):
+                    from radar.commercial.sources import source_failure_kind
+                    doc["full_text_source_outcome"] = source_failure_kind(exc)
                 doc["full_text_error"] = str(exc)[:160]
                 doc["full_text_rights_status"] = "not_confirmed"
         mentioned = set()
@@ -833,9 +836,11 @@ def population_context(store, net, selected):
 
 
 def configure_therapy_literature_budget(net):
-    """Bound all Europe PMC work in one therapy-map build to a shared deadline."""
+    """Bound Europe PMC search and fullTextXML work while preserving cache-first reads."""
     if net.live:
-        net.limit_optional_literature(seconds=45, attempt_timeout=8)
+        net.limit_optional_literature(
+            seconds=45, attempt_timeout=8, full_text_seconds=45, full_text_attempt_timeout=12
+        )
 
 
 def build(store, request, job):
