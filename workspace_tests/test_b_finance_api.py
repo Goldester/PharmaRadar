@@ -131,7 +131,8 @@ class FinanceApiTests(unittest.TestCase):
                     self.assertEqual(case["candidate"]["review"]["status"],"pending")
                     original=case["candidate"]["research_context"]["auto_finance_intake"]["source_inputs"]
                     self.assertIsNone(original["eligible_patients"]["value"])
-                    self.assertEqual(case["patient_forecast"]["inputs"]["existing_eligible"]["confidence"],"low")
+                    self.assertEqual(case["patient_forecast"]["inputs"]["existing_eligible"]["confidence"],"very_low")
+                    self.assertEqual(case["patient_forecast"]["inputs"]["existing_eligible"]["provenance_tier"],"stress")
                     self.assertEqual(case["route_evidence"],{})
 
             def calculate_envelope(value):

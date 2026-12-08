@@ -435,7 +435,10 @@ def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stre
     if field in COHORT_FIELDS and not cohort_verified:
         # Keep source-defined eligible patients missing until protocol fit is verified.
         # An explicitly labelled stress coordinate may still drive a conditional model.
-        tiers = (("stress", stress_inputs.get(field)),)
+        stress = stress_inputs.get(field)
+        if not stress:
+            return _missing(field, "Selected trial protocol applicability and target cohort are not verified; no source-defined Russian eligible cohort.")
+        tiers = (("stress", stress),)
     if _key(target.get("territory")) not in {"ru", "russia", "россия"}:
         tiers = tuple((tier, raw) for tier, raw in tiers if tier != "stress")
     for tier, raw in tiers:

@@ -58,7 +58,7 @@ GRID_UNITS = {
     "eligible_episodes_annual": "episodes_per_year", "eligible_due_annual": "courses_per_year",
     "access_fraction": "fraction", "share_fraction": "fraction",
     "units_per_month": "packs_per_active_patient_month", "duration_months": "months",
-    "monthly_discontinuation_fraction": "fraction", "net_price_per_unit": "RUB_per_treatment_unit",
+    "monthly_discontinuation_fraction": "fraction", "net_price_per_unit": "RUB_per_pack",
     "cogs_fraction": "fraction", "partner_fee_fraction": "fraction", "partner_cost_fraction": "fraction",
     "royalty_fraction": "fraction_of_net_sales", "fixed_annual_cost": "RUB_per_year",
     "discount_rate": "fraction", "launch_probability": "fraction",
@@ -154,7 +154,7 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         "share_fraction": ("share_fraction", "fraction"),
         "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
         "duration_months": ("duration_months", "months"),
-        "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_treatment_unit"),
+        "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
     }
     inputs = {}
     for field in fields:
@@ -215,7 +215,7 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
                     source=comparable, tier="comparable_reference",
                 )
                 inputs["net_price_per_unit"].update(
-                    unit="RUB_per_treatment_unit", confidence="very_low",
+                    unit="RUB_per_pack", confidence="very_low",
                     provenance_tier="comparable_reference",
                 )
     inputs.update(
@@ -305,7 +305,7 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
     def upfront(field, category=None, owner="izvarino", year=0, conditional=False, range_field=None):
         amount = _scenario_range_input(intake, name, range_field) if range_field else None
         flows.append(_flow(field, owner, category or field, year, amount or _grid(field, index), conditional=conditional))
-    upfront("regulatory", range_field="regulatory")
+    upfront("regulatory", range_field=("development.regulatory" if route == "development" else "regulatory"))
     if route == "development":
         upfront("clinical_development", range_field="development.clinical_development")
     elif route == "licensing":

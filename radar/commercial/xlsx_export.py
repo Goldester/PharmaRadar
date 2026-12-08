@@ -831,7 +831,7 @@ def _cashflow_rows(cases):
                          amount.get("assumption"), amount.get("missing_reason"),
                          flow.get("conditional_on"), flow.get("internal_transfer"),
                          flow.get("transaction_id"), amount.get("input_trace"),
-                          amount.get("provenance_tier"), amount.get("confidence"))
+                          amount.get("provenance_tier"), amount.get("confidence")))
     return rows
 
 
@@ -871,7 +871,7 @@ def _evidence_rows(result):
                     value.get("source_date") or value.get("date") or value.get("observed_on"),
                     value.get("country"), value.get("date_precision"), value.get("source"), value.get("locator"),
                     value.get("method"), value.get("assumption"), value.get("missing_reason") or value.get("reason"),
-                    value.get("sha256"), value.get("provenance_tier"), value.get("confidence"))
+                    value.get("sha256"), value.get("provenance_tier"), value.get("confidence")))
             url = value.get("url") or value.get("source_url")
             if isinstance(url, str) and url.startswith("https://"):
                 signature = (path, url, value.get("sha256"), value.get("observed_on"))

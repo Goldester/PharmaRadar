@@ -183,6 +183,13 @@ def assert_parity(client, ident, result):
                     close(partner, summary[route][scenario]["partner_npv"])
                 else:
                     assert partner is None
+        threshold_sheet = book["Приоритет и пороги"]
+        for route in ROUTES:
+            threshold_rows = [row for row in threshold_sheet.iter_rows(min_row=2, values_only=True)
+                              if row[0] == route]
+            assert threshold_rows, "XLSX omitted route threshold: " + route
+            close(threshold_rows[0][6], summary[route]["threshold"])
+            assert threshold_rows[0][13], "XLSX omitted concrete route blocker: " + route
         evidence_rows = list(book["Доказательства"].values)
         for route in ROUTES:
             for scenario in SCENARIOS:
@@ -283,9 +290,13 @@ def check_case(query, nct, output):
             assert calculate(edited)[1]["status"] == "failed"
             result = dict(query=query, nct=nct, indication=indication, status="passed_conditional_QA",
                            notice=QA, source_facts={key: {field: value.get(field) for field in
-                               ("value", "unit", "status", "source", "method", "assumption", "source_date", "reason")}
-                               for key, value in facts.items() if isinstance(value, dict)},
+                                ("value", "unit", "status", "source", "method", "assumption", "source_date", "reason")}
+                                for key, value in facts.items() if isinstance(value, dict)},
                            scenario_ranges=ranges, scenarios=summary, xlsx_parity=True,
+                           commercial_decision=deepcopy(state["result"]["decision"]),
+                           route_feasibility={route: deepcopy(state["result"]["routes"][route]["scenarios"]["base"]["feasibility"])
+                                              for route in ROUTES},
+                           refusal=deepcopy(state["result"]["refusal"]),
                            approval_rows=24, stale_rejected=True)
             if output:
                 output.mkdir(parents=True, exist_ok=True)
