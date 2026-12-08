@@ -222,7 +222,9 @@ def discover_guidelines(selected,loader,xml_loader=get_xml,*,checked_xml_loader=
             candidates.append((item,org))
     if not candidates:
         return [],[],receipts+[dict(source="primary US title/author filter",status="no_matches" if items_by_id else "source_unavailable" if any(x["status"]=="source_unavailable" for x in receipts) else "no_matches")]
-    receipt=dict(source="primary US guideline extraction",primary_candidates=len(candidates))
+    receipt=dict(source="primary US guideline extraction",status="needs_manual_review",
+                  reason="Primary candidates require source and clinical review.",
+                  primary_candidates=len(candidates))
     receipts.append(receipt)
     # RxNorm vocabulary is independent of indication and label hits.
     try:

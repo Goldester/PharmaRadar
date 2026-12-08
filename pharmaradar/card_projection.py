@@ -95,7 +95,16 @@ def diagnostic_card(dossier, ranking_context=None):
     for i,source in enumerate(arr(dossier.get('sources'))):
         source=obj(source)
         meta={k:source[k] for k in ('name','source','url','status','error','retrieved_at','checked_at') if k in source}
-        add('Источники','Проверка',meta.get('name') or meta.get('url'),meta.get('status') or 'unknown','/sources/'+str(i),meta)
+        add('Источники','Проверка',meta.get('name') or meta.get('url'),meta.get('status') or 'unknown','/sources/'+str(i),meta,
+            meta.get('error') or meta.get('reason'))
+    literature=obj(dossier.get('global_literature'))
+    if literature:
+        reason=literature.get('error') or literature.get('recovery_error') or literature.get('reason')
+        outcome=literature.get('source_outcome') or literature.get('recovery_source_outcome')
+        if outcome:
+            reason=(str(reason)+' · '+str(outcome)) if reason else str(outcome)
+        add('Публикации о молекуле','Статус общего поиска',literature.get('status') or 'unknown',
+            literature.get('status') or 'unknown','/global_literature',literature,reason)
     for key,title in STAGES.items():
         add('Воронка не построена',title,None,'blocked_by_identity' if unresolved else 'blocked_by_indication','/financial_inputs',
             reason='Отсутствует подтверждённая область показания и когорты; не ноль.')
@@ -157,7 +166,10 @@ def project(dossier, ranking_context=None):
                 range_rows(group+' · входы / диапазон',key,fact,path+'/inputs/'+key,scope)
             for key,fact in obj(case.get('independent_coefficients')).items(): add(group+' · коэффициенты',key,fact,path+'/independent_coefficients/'+key,scope)
         p=obj(row.get('preliminary_potential')); f=obj(p.get('indication_funnel')); scope=obj(f.get('scope'))
-        valid=(f.get('schema')==SCHEMA and f.get('usable_in_financial_model') is False and scope.get('indication')==indication and scope.get('anchor_nct')==nct)
+        valid=(f.get('schema')==SCHEMA and f.get('usable_in_financial_model') is False
+               and concept(scope.get('indication')) == concept(indication)
+               and bool(scope.get('anchor_nct')) and bool(nct)
+               and str(scope.get('anchor_nct')).strip().upper() == str(nct).strip().upper())
         fp=root+'/preliminary_potential/indication_funnel'
         chain('Фактическая / предварительная воронка',f.get('actual') if valid else {},fp+'/actual',scope if valid else {})
         if valid:
@@ -255,6 +267,36 @@ def project(dossier, ranking_context=None):
                         add('Расчёт когорты · источники',field,fact,path,step)
                         if step.get('low')!=step.get('high'):
                             range_rows('Расчёт когорты · источники',field,{**fact,'low':step.get('low'),'high':step.get('high')},path,step)
+            protocol_candidate = obj(cohort.get('protocol_unverified_candidate'))
+            if protocol_candidate:
+                candidate_reason = (protocol_candidate.get('reason')
+                                    or 'Протокольная применимость не подтверждена; кандидат не является eligible.')
+                add('Экспертный разбор когорты',
+                    'Непроверенный кандидат когорты — benchmark, не eligible',
+                    {'value': protocol_candidate.get('value'), 'unit': protocol_candidate.get('unit'),
+                     'status': 'benchmark', 'reason': candidate_reason},
+                    cp+'/protocol_unverified_candidate',
+                    {'scope': cohort.get('scope'),
+                     'protocol_applicability': cohort.get('protocol_applicability'),
+                     'candidate': protocol_candidate})
+                source_key = 'steps' if arr(protocol_candidate.get('steps')) else 'source'
+                protocol_steps = arr(protocol_candidate.get(source_key))
+                for j, step in enumerate(protocol_steps):
+                    step = obj(step)
+                    unit = step.get('unit')
+                    value = step.get('value')
+                    if unit == 'fraction' and value is None and step.get('low') == step.get('high'):
+                        value = step.get('low')
+                    field = ('Исходный знаменатель (benchmark)' if j == 0
+                             else 'Условная клиническая доля (benchmark) '+str(j))
+                    fact = {'value': value, 'unit': unit, 'status': 'benchmark',
+                            'reason': 'Протокольная применимость не подтверждена; не использовать как eligible или финансовый вход.'}
+                    path = cp+'/protocol_unverified_candidate/'+source_key+'/'+str(j)
+                    add('Расчёт когорты · источники', field, fact, path, step)
+                    if step.get('low') != step.get('high'):
+                        range_rows('Расчёт когорты · источники', field,
+                                   {**fact, 'low': step.get('low'), 'high': step.get('high')},
+                                   path, step)
             scoped_scope=obj(scoped.get('scope'))
             cohort_scope=obj(cohort.get('scope'))
             sp=fp+'/scoped_market_funnel'
@@ -322,6 +364,20 @@ def project(dossier, ranking_context=None):
                      else 'missing' if network_status in ('error','not_queried')
                      else 'needs_review','reason':'Сетевой статус поставщика; не подтверждение клинической пригодности.'},
                     fp+'/cohort_estimate/source_coverage/official_statistics_index/live_searches/'+str(j)+'/network_status',search)
+        literature=obj(dossier.get('global_literature'))
+        if literature:
+            literature_status=literature.get('status') or 'unknown'
+            literature_reason=literature.get('error') or literature.get('recovery_error') or literature.get('reason')
+            literature_outcome=literature.get('source_outcome') or literature.get('recovery_source_outcome')
+            if literature_outcome:
+                literature_reason=(str(literature_reason)+' · '+str(literature_outcome)) if literature_reason else str(literature_outcome)
+            add('Публикации о молекуле','Статус общего поиска',
+                {'value':literature_status,'status':literature_status,'reason':literature_reason},
+                '/global_literature',literature)
+            if literature_outcome:
+                add('Публикации о молекуле','Результат обращения к источнику',
+                    {'value':literature_outcome,'status':literature_outcome,'reason':literature_reason},
+                    '/global_literature/source_outcome',literature)
         research=obj(row.get('cohort_discovery'))
         if research:
             add('Поиск публикаций','Статус',{'value':research.get('status'),'status':'context_only','reason':research.get('gap_reason')},root+'/cohort_discovery/status',research.get('coverage_summary'))

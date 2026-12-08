@@ -23,7 +23,7 @@ ROUTE_CATEGORIES = {
         "license_upfront", "license_milestone", "royalty",
     },
     "rights_acquisition": BASE_IZVARINO_CATEGORIES | {
-        "rights_acquisition", "acquisition_milestone",
+        "rights_acquisition", "acquisition_milestone", "royalty",
     },
 }
 PARTNER_CATEGORIES = {
@@ -62,6 +62,8 @@ def _evidence(item, name, *, allow_missing=False, fraction=False, discount=False
         return None
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
         raise ValueError(f"{name}: value must be a finite number")
+    if item.get("usable_in_financial_model") is False:
+        raise ValueError(f"{name}: input is explicitly marked unusable in the financial model")
     if fraction and not 0 <= value <= 1:
         raise ValueError(f"{name}: probability must be between 0 and 1")
     if discount and value <= -1:
@@ -498,9 +500,18 @@ def _perspective_result(model, perspective, event_summary):
         "expected_npv": None, "expected_inflows_pv": None, "expected_outflows_pv": None,
         "irr": None, "irr_note": None, "simple_payback_year": None,
         "discounted_payback_year": None, "peak_funding_expected": None,
+        "probabilistic_model_specified": False, "npv_basis": None,
         "probability_positive_npv": None, "npv_p10": None, "npv_p50": None,
         "npv_p90": None, "peak_funding_p90": None, "scenario_count": None,
     }
+    probabilistic_model_specified = bool(relevant) and all(
+        events[event_id]["conditional_probability"] is not None for event_id in relevant
+    )
+    metrics["probabilistic_model_specified"] = probabilistic_model_specified
+    metrics["npv_basis"] = (
+        "probability_weighted_event_paths" if probabilistic_model_specified else
+        "incomplete_probability_model" if relevant else "deterministic_cash_flows"
+    )
     if missing:
         return {
             "status": "incomplete", "route": route, "missing_inputs": missing,
@@ -512,21 +523,25 @@ def _perspective_result(model, perspective, event_summary):
         for key in relevant
     }
     relevant_roots = [root for root in model["roots"] if root in relevant]
-    paths = _event_outcomes(relevant_events, relevant_children, relevant_roots)
-    scenario_npvs, scenario_funding = [], []
-    for probability, successes, attempted in paths:
-        yearly = [0.0] * (horizon + 1)
-        for flow in flows:
-            if _condition_matches(flow["conditional_on"], successes, attempted):
-                sign = 1 if flow["direction"] == "inflow" else -1
-                yearly[flow["year"]] += sign * flow["amount"]
-        scenario_npvs.append((_npv(rate, yearly), probability))
-        scenario_funding.append((_peak_funding(yearly), probability))
-    expected_npv = fsum(value * probability for value, probability in scenario_npvs)
+    scenario_npvs, scenario_funding, paths = [], [], []
+    if probabilistic_model_specified:
+        paths = _event_outcomes(relevant_events, relevant_children, relevant_roots)
+        for probability, successes, attempted in paths:
+            yearly = [0.0] * (horizon + 1)
+            for flow in flows:
+                if _condition_matches(flow["conditional_on"], successes, attempted):
+                    sign = 1 if flow["direction"] == "inflow" else -1
+                    yearly[flow["year"]] += sign * flow["amount"]
+            scenario_npvs.append((_npv(rate, yearly), probability))
+            scenario_funding.append((_peak_funding(yearly), probability))
     discounted_inflows = fsum(inflows[year] / ((1 + rate) ** year) for year in range(horizon + 1))
     discounted_outflows = fsum(outflows[year] / ((1 + rate) ** year) for year in range(horizon + 1))
     expected_net = [row["expected_net_cash_flow"] for row in schedule]
     discounted_net = [row["discounted_expected_net_cash_flow"] for row in schedule]
+    expected_npv = (
+        fsum(value * probability for value, probability in scenario_npvs)
+        if probabilistic_model_specified else fsum(discounted_net)
+    )
     irr, irr_note = _irr(expected_net)
     metrics = {
         "expected_npv": expected_npv,
@@ -536,14 +551,17 @@ def _perspective_result(model, perspective, event_summary):
         "simple_payback_year": _payback(expected_net),
         "discounted_payback_year": _payback(discounted_net),
         "peak_funding_expected": _peak_funding(expected_net),
-        "probability_positive_npv": fsum(
-            probability for value, probability in scenario_npvs if value > 0
+        "probabilistic_model_specified": probabilistic_model_specified,
+        "npv_basis": "probability_weighted_event_paths" if probabilistic_model_specified else "deterministic_cash_flows",
+        "probability_positive_npv": (
+            fsum(probability for value, probability in scenario_npvs if value > 0)
+            if probabilistic_model_specified else None
         ),
-        "npv_p10": _weighted_quantile(scenario_npvs, 0.10),
-        "npv_p50": _weighted_quantile(scenario_npvs, 0.50),
-        "npv_p90": _weighted_quantile(scenario_npvs, 0.90),
-        "peak_funding_p90": _weighted_quantile(scenario_funding, 0.90),
-        "scenario_count": len(paths),
+        "npv_p10": _weighted_quantile(scenario_npvs, 0.10) if probabilistic_model_specified else None,
+        "npv_p50": _weighted_quantile(scenario_npvs, 0.50) if probabilistic_model_specified else None,
+        "npv_p90": _weighted_quantile(scenario_npvs, 0.90) if probabilistic_model_specified else None,
+        "peak_funding_p90": _weighted_quantile(scenario_funding, 0.90) if probabilistic_model_specified else None,
+        "scenario_count": len(paths) if probabilistic_model_specified else None,
     }
     return {
         "status": "complete", "route": route, "missing_inputs": [],
@@ -587,7 +605,8 @@ def calculate(data):
             "Year 0 is the valuation date; cash flows in year t are discounted by (1 + rate)^t.",
             "Root events are treated as independent; sibling events are conditionally independent given parent-event success.",
             "A cash flow conditioned on an event occurs only if that event is attempted and its stated outcome occurs.",
-            "Expected NPV is the probability-weighted mean over enumerated event paths; P10/P50/P90 and P(NPV>0) use the same path distribution.",
+            "Expected NPV is probability-weighted only when every cash-flow-relevant event has an explicit conditional probability; otherwise NPV is deterministic or unavailable.",
+            "P(NPV>0), NPV quantiles and P90 funding are emitted only for a complete relevant event-probability model.",
             "IRR is reported only for conventional expected cash flows with one sign change from outflow to inflow.",
             "Peak funding is the maximum cumulative deficit in expected cash flows; P90 is the 90th percentile of path-level peak deficits.",
             "Taxes are not calculated. Include explicit tax cash flows and select tax_cash_flows_included, or label the result pre_tax.",

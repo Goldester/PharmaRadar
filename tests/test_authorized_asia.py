@@ -78,6 +78,62 @@ class AuthorizedAsiaTest(unittest.TestCase):
         self.assertIn('nhc.gov.cn', urls[0])
         self.assertTrue(any(x.get('reason') == 'rights_permission_required' for x in r['source_receipts']))
 
+    def test_completed_empty_catalogue_search_is_not_found(self):
+        def loader(url, hosts):
+            if "wp-json" in url:
+                return b"[]", "application/json", url
+            return b"<html><body>No results found</body></html>", "text/html", url
+
+        result = discover_asia(
+            dict(family_name_en="synthetic disease", family_name_ja="合成疾患"),
+            "JP",
+            loader=loader,
+            catalogue_permissions=("minds.jcqhc.or.jp",),
+        )
+
+        self.assertEqual(result["status"], "not_found_in_checked_search")
+        self.assertEqual(result["documents"], [])
+        self.assertTrue(result["source_receipts"])
+        self.assertTrue(all(
+            row["status"] == "not_found_in_checked_search"
+            for row in result["source_receipts"]
+        ))
+
+    def test_mixed_completed_and_unavailable_catalogues_are_partial(self):
+        def loader(url, hosts):
+            self.assertTrue(any(host.endswith("nhc.gov.cn") for host in hosts))
+            return b"<html><body>No results found</body></html>", "text/html", url
+
+        result = discover_asia(
+            dict(family_name_en="synthetic disease", family_name_zh="合成疾病"),
+            "CN",
+            loader=loader,
+        )
+
+        statuses = {row["status"] for row in result["source_receipts"]}
+        self.assertIn("not_found_in_checked_search", statuses)
+        self.assertIn("source_unavailable", statuses)
+        self.assertEqual(result["status"], "partial")
+
+    def test_unparseable_catalogue_response_requires_manual_review(self):
+        def loader(url, hosts):
+            if "wp-json" in url:
+                return b'{"results":[]}', "application/json", url
+            return b"<html><body>No results found</body></html>", "text/html", url
+
+        result = discover_asia(
+            dict(family_name_en="synthetic disease", family_name_ja="合成疾患"),
+            "JP",
+            loader=loader,
+            catalogue_permissions=("minds.jcqhc.or.jp",),
+        )
+
+        self.assertEqual(result["status"], "needs_manual_review")
+        self.assertTrue(any(
+            row["status"] == "needs_manual_review"
+            for row in result["source_receipts"]
+        ))
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -43,6 +43,19 @@ test("therapy view presents population evidence separately from the four countri
           { country: "US", status: "found",
             guideline_gap_reason: "Клиническая проверка требуется",
             guideline_coverage: { indexed_reviewed: 0, regulatory_label_evidence: 1 },
+            source_status_counts: {
+              not_found_in_checked_search: 1,
+              needs_manual_review: 1,
+              source_unavailable: 1,
+              found_metadata_only: 1,
+            },
+            discovery: { sources: [
+              { source: "VA guideline search", status: "not_found_in_checked_search", checked: 4, matched: 0 },
+              { source: "DailyMed", status: "needs_manual_review", checked: 0, matched: 0,
+                reason: "Source receipt had no explicit status." },
+              { source: "Minds public search", status: "source_unavailable", reason: "rights_permission_required" },
+              { source: "AAN guideline metadata", status: "found_metadata_only", checked: 1, matched: 0 },
+            ] },
             guideline_evidence: [{ original: "Synthetic VA class", section: "Synthetic recommendation", locator: { pdf_page: 6 },
               statement: "Synthetic source statement", strength: "Strong for", review_status: "source_checked_needs_clinical_review" }],
             therapy_evidence: [{ original: "Synthetic FDA label" }],
@@ -70,6 +83,13 @@ test("therapy view presents population evidence separately from the four countri
   await expect(page.getByRole("heading", { name: /Сверено с источником/ })).toBeVisible()
   await expect(page.getByRole("heading", { name: /Показания из инструкций/ })).toBeVisible()
   await expect(page.getByText("Проверенные записи · 0")).toBeVisible()
+  await expect(page.getByText("В проверенном поиске совпадений нет · 1")).toBeVisible()
+  await expect(page.getByText("Требуется проверка · 1")).toBeVisible()
+  await expect(page.getByText("Источник недоступен · 1")).toBeVisible()
+  await expect(page.getByText("Найдены только метаданные · 1")).toBeVisible()
+  await page.getByText("Проверки источников · 4").click()
+  await expect(page.getByText("VA guideline search", { exact: true })).toBeVisible()
+  await expect(page.getByText("rights_permission_required")).toBeVisible()
   await expect(page.getByText("Инструкции · 1", { exact: true })).toBeVisible()
   await expect(page.getByText("Клиническая проверка требуется")).toBeVisible()
   await expect(page.getByText("Synthetic source statement")).toBeVisible()
@@ -222,6 +242,48 @@ test("therapy stays offline until consent and labels evidence separately", async
     await expect(page.getByText("Найденные документы").first()).toBeVisible()
   }
 })
+test("ambiguous therapy search lets the user choose a candidate ID", async ({ page }) => {
+  const submitted: Record<string, unknown>[] = []
+  const candidate = {
+    id: "c34-lung-cancer",
+    code: "C34",
+    name_ru: "Злокачественное новообразование бронхов и лёгкого",
+    name_en: "Malignant neoplasm of bronchus and lung",
+  }
+  const countries = ["RU", "US", "JP", "CN"].map((country) => ({
+    country, status: "needs_manual_review", documents: [], recommendations: [],
+  }))
+  await page.route("**/api/v1/jobs", async (route) => {
+    if (route.request().method() !== "POST") return route.continue()
+    const body = route.request().postDataJSON() as Record<string, unknown>
+    submitted.push(body)
+    const result = body.selection
+      ? { resolution: { status: "resolved", selected: candidate, candidates: [candidate] }, countries }
+      : { resolution: { status: "ambiguous", selected: null, candidates: [
+          candidate,
+          { id: "c50-breast-cancer", code: "C50", name_ru: "Злокачественное новообразование молочной железы" },
+        ] }, countries: [] }
+    await route.fulfill({ json: {
+      id: "synthetic-therapy-" + submitted.length,
+      status: "done",
+      progress: "Готово",
+      result,
+      error: null,
+    } })
+  })
+
+  await page.goto("/#therapy?q=malignant%20neoplasm")
+  await page.getByRole("button", { name: "Открыть карту" }).click()
+  await expect(page.getByText("Есть несколько совпадений. Выбери заболевание.")).toBeVisible()
+  await expect(page.getByRole("button", { name: /C34 · Злокачественное новообразование бронхов/ })).toBeVisible()
+  await page.getByRole("button", { name: /C34 · Злокачественное новообразование бронхов/ }).click()
+  await expect(page.getByRole("heading", { name: /C34 · Злокачественное новообразование бронхов/ })).toBeVisible()
+  expect(submitted).toHaveLength(2)
+  expect(submitted[0]).toMatchObject({ kind: "therapy", query: "malignant neoplasm" })
+  expect(submitted[0].selection).toBeUndefined()
+  expect(submitted[1]).toMatchObject({ kind: "therapy", query: "malignant neoplasm", selection: "c34-lung-cancer" })
+})
+
 test("scenario envelopes are routed to the reviewed scenario engine", async ({ page }) => {
   await page.goto("/#commercial?tab=1")
   let submitted: Record<string, unknown> | undefined
@@ -250,12 +312,38 @@ test("route comparison envelopes are routed to the reviewed route engine", async
     await route.fulfill({ json: { id: "route-job", status: "queued", progress: "Ожидание", result: null, error: null } })
   })
   await page.route("**/api/v1/jobs/route-job", async (route) => route.fulfill({
-    json: { id: "route-job", status: "done", progress: "Готово", result: { schema: "pharmaradar.commercial.route_comparison.v1", routes: {}, calculations: {} }, error: null },
+    json: { id: "route-job", status: "done", progress: "Готово", result: {
+      schema: "pharmaradar.commercial.route_comparison.v1",
+      basis: { currency: "RUB" },
+      routes: { development: { status: "modelled", scenarios: {
+        pessimistic: { feasibility: { status: "reviewed_positive", missing_evidence: [], blocking_evidence: [] }, perspectives: { izvarino: { expected_npv: 900 }, manufacturing_partner: { status: "not_modelled" } } },
+        base: { feasibility: { status: "reviewed_positive", missing_evidence: [], blocking_evidence: [] }, perspectives: { izvarino: { expected_npv: 1000 }, manufacturing_partner: { status: "not_modelled" } } },
+        optimistic: { feasibility: { status: "reviewed_positive", missing_evidence: [], blocking_evidence: [] }, perspectives: { izvarino: { expected_npv: 1100 }, manufacturing_partner: { status: "not_modelled" } } },
+      } } },
+      refusal: { status: "not_modelled" },
+      decision: {
+        first_route_to_study: "development", first_route_expected_npv: 1000,
+        first_route_reason: "Highest base-case Izvarino NPV among reviewed-positive routes.",
+        scenario_priority: { pessimistic: "development", base: "development", optimistic: "development" },
+        break_even: { development: {
+          status: "lower_bound", break_even_net_price_per_unit: 80, price_unit: "RUB/patient_month",
+          break_even_population_inputs: [{ field: "existing_eligible", current_value: 100, break_even_value: 40, unit: "patients" }],
+          blockers: ["patient_forecast.inputs.variable_cost_per_unit"], next_action: "Add missing costs.",
+        } },
+        sensitivity_drivers: { development: ["patient_forecast.inputs.net_price_per_unit"] },
+        route_blockers: { development: { status: "available", blockers: [], next_action: "Keep reviewed evidence current." } },
+      },
+      calculations: {},
+    }, error: null },
   }))
   const envelope = { schema: "pharmaradar.commercial.route_comparison.v1", routes: { development: { cases: {} } } }
   await page.getByRole("textbox", { name: "Пакет проверки" }).fill(JSON.stringify(envelope))
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
   await expect.poll(() => submitted).toMatchObject({ kind: "finance", operation: "route-comparison", payload: JSON.stringify(envelope), demo_profile: false })
+  await expect(page.getByRole("heading", { name: "Какой маршрут изучать первым" })).toBeVisible()
+  await expect(page.getByRole("heading", { name: "Цена и когорта безубыточности" })).toBeVisible()
+  await expect(page.getByText("existing_eligible: 40 patients")).toBeVisible()
+  await expect(page.getByText("Параметры, меняющиеся между сценариями")).toBeVisible()
 })
 
 test("financial submission cannot bypass review", async ({ page }) => {
@@ -265,9 +353,63 @@ test("financial submission cannot bypass review", async ({ page }) => {
     .fill('{"schema_version":1,"candidate":{"label":"incomplete"}}')
   await page.getByRole("button", { name: "Проверить и рассчитать" }).click()
   await expect(page.getByRole("alert")).toBeVisible()
-  await expect(page.getByText("Пациенты и выручка")).toHaveCount(0)
+  await expect(page.getByRole("heading", { name: /Пациенты и сценарная выручка/ })).toHaveCount(0)
 })
 
+
+test("finance assumption editor preserves annual evidence profiles and invalidates the old approval", async ({ page }) => {
+  await page.goto("/#commercial?tab=1")
+  const packet = {
+    schema_version: 1,
+    candidate: {
+      label: "Synthetic only",
+      indication: "Synthetic condition",
+      nct: "NCT00000001",
+      review_decisions: { kind: "chronic", nct: "NCT00000001", reviews: {}, assumptions: {} },
+      review: { status: "approved", reviewer: "Synthetic", reviewed_at: "2026-01-01", rationale: "Synthetic", approved_input_sha256: "stale" },
+    },
+    patient_forecast: { inputs: {
+      base_year: { status: "verified", value: 2027, source: "Synthetic", method: "Synthetic" },
+      horizon_years: { status: "verified", value: 2, source: "Synthetic", method: "Synthetic" },
+      access_fraction_by_year: [
+        { status: "scenario", value: 0.2, assumption: "Synthetic year 0" },
+        { status: "scenario", value: 0.3, assumption: "Synthetic year 1" },
+        { status: "scenario", value: 0.4, assumption: "Synthetic year 2" },
+      ],
+      share_fraction_by_year: [
+        { status: "scenario", value: 0.5, assumption: "Synthetic share year 0" },
+        { status: "scenario", value: 0.5, assumption: "Synthetic share year 1" },
+        { status: "scenario", value: 0.5, assumption: "Synthetic share year 2" },
+      ],
+    } },
+    integration: { currency: "RUB", treatment_unit: "pack", price_basis: "per_treatment_unit", launch_event_id: "launch" },
+    cashflow_model: {
+      currency: "RUB", base_year: 2027, horizon_years: 2, money_basis: "nominal", discount_rate_basis: "nominal",
+      tax_treatment: { izvarino: "pre_tax", manufacturing_partner: "pre_tax" },
+      routes: { izvarino: "license_in", manufacturing_partner: null },
+      discount_rate: {
+        izvarino: { status: "missing", value: null, missing_reason: "Synthetic missing" },
+        manufacturing_partner: { status: "missing", value: null, missing_reason: "Synthetic missing" },
+      },
+      events: [{ id: "launch", parent_event_id: null, year: 0, conditional_probability: { status: "missing", value: null, missing_reason: "Synthetic missing" } }],
+      cash_flows: [],
+    },
+    cashflow_coverage: {
+      izvarino: { status: "incomplete", reviewer: "", reviewed_at: "", rationale: "Synthetic" },
+      manufacturing_partner: { status: "not_modelled", reviewer: "", reviewed_at: "", rationale: "Synthetic" },
+    },
+  }
+  const editor = page.getByRole("textbox", { name: "Пакет проверки" })
+  await editor.fill(JSON.stringify(packet, null, 2))
+  await expect(page.getByRole("region", { name: "Финансовые предпосылки" })).toBeVisible()
+  await page.getByLabel("Доступ, доля 0–1 · год 1 · значение").fill("0.45")
+  await page.getByRole("button", { name: "Применить финансовые предпосылки" }).click()
+  const applied = JSON.parse(await editor.inputValue())
+  expect(applied.patient_forecast.inputs.access_fraction_by_year.map((x: any) => x.value)).toEqual([0.2, 0.45, 0.4])
+  expect(applied.patient_forecast.inputs.share_fraction_by_year).toHaveLength(3)
+  expect(applied.candidate.review).toEqual({ status: "pending" })
+  await expect(editor).toBeEnabled()
+})
 
 test("financial JSON upload preserves the exact original text for server validation", async ({ page }) => {
   await page.goto("/#commercial?tab=1")

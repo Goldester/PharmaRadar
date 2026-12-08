@@ -37,6 +37,19 @@ def _input_evidence(forecast, field, year_index):
     return field, evidence.get(field)
 
 
+_PROVENANCE_RANK = {
+    "direct": 0, "analog": 1, "benchmark": 2, "stress": 3, "manual_scenario": 4,
+}
+_CONFIDENCE_RANK = {"high": 0, "medium": 1, "low": 2, "very_low": 3}
+
+
+def _weakest_evidence_label(trace, field, ranking):
+    values = [item.get(field) for item in trace]
+    if not values or any(not isinstance(value, str) or value not in ranking for value in values):
+        return None
+    return max(values, key=ranking.__getitem__)
+
+
 def _revenue_trace(forecast, year_index):
     kind = forecast.get("kind")
     if kind not in _REVENUE_INPUTS:
@@ -65,7 +78,7 @@ def _revenue_trace(forecast, year_index):
         if status not in {"verified", "estimate", "scenario", "missing"}:
             raise ValueError(f"forecast input evidence {name}: unsupported status {status!r}")
         item = {"field": name, "status": status, "value": value}
-        for key in ("source", "method", "assumption", "missing_reason"):
+        for key in ("unit", "source", "method", "assumption", "missing_reason", "provenance_tier", "confidence"):
             if key in raw:
                 item[key] = raw[key]
         trace.append(item)
@@ -221,6 +234,13 @@ def attach_patient_forecast_sales(
                     "method": method,
                     "input_trace": trace,
                 }
+
+        provenance_tier = _weakest_evidence_label(trace, "provenance_tier", _PROVENANCE_RANK)
+        confidence = _weakest_evidence_label(trace, "confidence", _CONFIDENCE_RANK)
+        if provenance_tier is not None:
+            amount["provenance_tier"] = provenance_tier
+        if confidence is not None:
+            amount["confidence"] = confidence
 
         generated.append({
             "id": flow_id,

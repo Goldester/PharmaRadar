@@ -211,7 +211,12 @@ export function Progress({
   if (job.status === "failed")
     return (
       <Problem>
-        {task.title} · {job.error || "Сервер не вернул результат."}
+        <div>
+          {task.title} · {job.error || "Сервер не вернул результат."}
+          {Object.entries(job.partial || {}).map(([key,value])=><details key={key} className="mt-2">
+            <summary>{key}</summary><Tree value={value}/>
+          </details>)}
+        </div>
       </Problem>
     )
   if (job.status === "cancelled") return <p className="muted my-3">Задание отменено · {task.title}</p>

@@ -1,6 +1,7 @@
 """Acceptance of RC3 adapters; no actual external requests."""
 import hashlib
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch
 from pharmaradar import therapy
 
@@ -50,6 +51,71 @@ class GuidelineFollowup(unittest.TestCase):
         failure = therapy.va_catalogue(selected, Net(raw, 'https://example.invalid/'))
         self.assertEqual(failure['documents'], [])
         self.assertEqual(failure['discovery']['sources'][0]['status'], 'source_unavailable')
+
+
+    def test_regional_full_text_requires_identity_license_and_records_hash_and_locator(self):
+        raw = ARTICLE.replace(
+            b'<body><p>Synthetic text</p></body>',
+            b'<body><sec id="sec-recs"><title>Recommendations</title>'
+            b'<p>The guideline panel recommends metformin for adults with chronic kidney disease.</p>'
+            b'</sec></body>',
+        )
+        curated_doc = {
+            "id": "JP:JSN:CKD:2023:2024-english-digest",
+            "pmid": "123", "pmcid": "PMC123",
+            "title": "Chronic kidney disease clinical practice guideline",
+            "authors": "Japanese Society of Nephrology", "edition": "2023",
+            "publication_date": "2024-06", "source_date": "2024-05-07",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        }
+        selected = {"code": "N18", "family_name_en": "Chronic kidney disease"}
+        store = SimpleNamespace(active=lambda: None)
+        with patch("pharmaradar.therapy.us.source_call", return_value=(None, {"status": "source_unavailable", "reason": "simulated search outage"})), \
+             patch("pharmaradar.therapy.jp_guideline_facts.checked_facts", return_value=([curated_doc], [])), \
+             patch("pharmaradar.therapy.links.records", return_value=[]), \
+             patch("pharmaradar.therapy.links._search_terms", return_value={"metformin": "CHEMBL123"}):
+            result = therapy.regional("JP", selected, Net(raw), store, full=True)
+        doc = result["documents"][0]
+        self.assertEqual(doc["full_text_status"], "found")
+        self.assertEqual(doc["full_text_license"], "https://creativecommons.org/licenses/by/4.0/")
+        self.assertEqual(doc["full_text_rights_status"], "article_license_verified")
+        self.assertEqual(doc["access"], "public_full_text_xml")
+        self.assertEqual(doc["full_text_sha256"], hashlib.sha256(raw).hexdigest())
+        row = result["guideline_candidates"][0]
+        self.assertEqual(row["review_status"], "machine_extracted_needs_clinical_review")
+        self.assertIsNone(row["polarity"])
+        self.assertIsNone(row["line"])
+        self.assertEqual(row["locator"]["pmid"], "123")
+        self.assertEqual(row["locator"]["pmcid"], "PMC123")
+        self.assertEqual(row["locator"]["full_text_sha256"], hashlib.sha256(raw).hexdigest())
+        self.assertEqual(row["fragment_status"], "short_excerpt_attribution_required")
+        self.assertEqual(row["source_status"], "found")
+
+    def test_regional_full_text_rejects_noncommercial_license_and_unexpected_redirect(self):
+        curated_doc = {
+            "id": "JP:JSN:CKD:2023:2024-english-digest",
+            "pmid": "123", "pmcid": "PMC123",
+            "title": "Chronic kidney disease clinical practice guideline",
+            "authors": "Japanese Society of Nephrology", "edition": "2023",
+            "publication_date": "2024-06", "source_date": "2024-05-07",
+            "license_url": "https://creativecommons.org/licenses/by/4.0/",
+        }
+        selected = {"code": "N18", "family_name_en": "Chronic kidney disease"}
+        store = SimpleNamespace(active=lambda: None)
+        bad_license = ARTICLE.replace(b"/by/4.0/", b"/by-nc/4.0/")
+        with patch("pharmaradar.therapy.us.source_call", return_value=(None, {"status": "source_unavailable"})), \
+             patch("pharmaradar.therapy.jp_guideline_facts.checked_facts", return_value=([curated_doc], [])), \
+             patch("pharmaradar.therapy.links.records", return_value=[]), \
+             patch("pharmaradar.therapy.links._search_terms", return_value={}):
+            denied = therapy.regional("JP", selected, Net(bad_license), store, full=True)
+            redirected = therapy.regional(
+                "JP", selected, Net(ARTICLE, "https://example.invalid/"), store, full=True
+            )
+        self.assertEqual(denied["documents"][0]["full_text_status"], "needs_manual_review")
+        self.assertEqual(denied["documents"][0]["full_text_rights_status"], "not_confirmed")
+        self.assertEqual(denied["guideline_candidates"], [])
+        self.assertEqual(redirected["documents"][0]["full_text_status"], "needs_manual_review")
+        self.assertEqual(redirected["documents"][0]["full_text_rights_status"], "not_confirmed")
 
 
 if __name__ == '__main__': unittest.main()

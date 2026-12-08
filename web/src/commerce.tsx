@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react"
 import { PreliminaryCard } from "./preliminary-card"
 import { ReviewForms } from "./review-forms"
+import { FinanceInputs } from "./finance-inputs"
 import { ArrowRight, Upload, ShieldCheck, Download } from "lucide-react"
 import { Facts, CopyButton, Tabs, update, api, request, str, number, params, object, array, Problem, External } from "./shared"
 import { Evidence, Fold, Tree, term } from "./evidence"
@@ -16,6 +17,10 @@ function diagnostics(report: unknown, result = new Set<string>()): Set<string> {
   }
   return result
 }
+const confidenceLabel = (value: unknown) => ({
+  very_low: "Очень низкая", low: "Низкая", medium: "Средняя", high: "Высокая",
+} as Record<string, string>)[str(value)] || str(value)
+
 export function Warnings({ report }: { report: Obj }) {
   const messages = Array.from(diagnostics(report))
   return messages.length ? (
@@ -457,7 +462,7 @@ function Draft({
           </div>
         </div>
       )}
-      {!choice && <PreliminaryCard id={id} index={row ? index : 0} />}
+      <PreliminaryCard id={id} index={row ? index : 0} />
       <Evidence label="Полное досье и источники" value={r} />
     </>
   )
@@ -648,11 +653,19 @@ function FinanceCase({ r }: { r: Obj }) {
             <h3>{owner === "izvarino" ? "Изварино Фарма" : owner === "manufacturing_partner" ? "Контрактный производитель" : owner}</h3>
             <Facts entries={{
               "Статус": str(object(val).status),
-              "Ожидаемый NPV": formatted(m.expected_npv),
+              "NPV": formatted(m.expected_npv),
+              "Основа NPV": m.npv_basis === "probability_weighted_event_paths"
+                ? "Ожидаемый NPV по заданным вероятностям событий"
+                : m.npv_basis === "deterministic_cash_flows" ? "Детерминированные денежные потоки"
+                  : "Вероятностная модель неполна",
               "Валюта": currency,
               "Поступления (PV)": formatted(m.expected_inflows_pv),
-              "Результат P10 / P50 / P90": [m.npv_p10, m.npv_p50, m.npv_p90].map(formatted).join(" / "),
-              "Число сценариев": formatted(m.scenario_count),
+              "Расходы (PV)": formatted(m.expected_outflows_pv),
+              ...(m.probabilistic_model_specified === true ? {
+                "P(NPV > 0)": formatted(m.probability_positive_npv),
+                "P10 / P50 / P90": [m.npv_p10, m.npv_p50, m.npv_p90].map(formatted).join(" / "),
+                "Число вероятностных сценариев": formatted(m.scenario_count),
+              } : {}),
             }} />
             <Evidence label="Показатели и допущения" value={val} />
           </div>
@@ -724,6 +737,7 @@ function FinanceReport({ r }: { r: Obj }) {
       licensing: "Лицензирование",
       localization: "Локализация",
       rights_acquisition: "Покупка прав",
+      no_project: "Отказ / no-project",
     }
     const scenarioNames = ["pessimistic", "base", "optimistic"]
     const scenarioLabels: Record<string, string> = {
@@ -743,6 +757,12 @@ function FinanceReport({ r }: { r: Obj }) {
         scenario, object(value).feasibility,
       ]))]
     }))
+    const decision = object(r.decision)
+    const firstRoute = str(decision.first_route_to_study, "")
+    const breakEven = object(decision.break_even)
+    const scenarioPriority = object(decision.scenario_priority)
+    const sensitivityDrivers = object(decision.sensitivity_drivers)
+    const routeBlockers = object(decision.route_blockers)
     return (
       <section>
         <h2>NPV финансовых маршрутов · {currency}</h2>
@@ -780,6 +800,59 @@ function FinanceReport({ r }: { r: Obj }) {
           </tbody>
         </table></div>
         <p className="caption mt-2">Отказ показывается как отдельная база, только если явно подтверждено отсутствие дополнительных обязательств. Нулевая база не предполагается автоматически.</p>
+        <section className="line mt-4">
+          <h3>Какой маршрут изучать первым</h3>
+          {firstRoute ? (
+            <p><strong>{routeNames[firstRoute] || firstRoute}</strong> · {money(decision.first_route_expected_npv, currency)}. {str(decision.first_route_reason)}</p>
+          ) : (
+            <p>{str(decision.first_route_reason, "Недостаточно сопоставимых полных маршрутов для приоритета.")}</p>
+          )}
+          <p className="caption">Приоритет строится по NPV Изварино в базовом сценарии. Это порядок дальнейшей проверки, а не автоматический выбор инвестиции. Денежные потоки производителя остаются отдельными.</p>
+          <div className="scrollTable">
+            <table>
+              <thead><tr><th>Сценарий</th><th>Первый маршрут</th></tr></thead>
+              <tbody>{scenarioNames.map((name) => {
+                const route = str(scenarioPriority[name], "")
+                return <tr key={name}><td>{scenarioLabels[name]}</td><td>{routeNames[route] || "Не определён"}</td></tr>
+              })}</tbody>
+            </table>
+          </div>
+          {r.conditional_policy==="pharmaradar.conditional_stress_grid.v1"&&<section className="notice my-4">
+            <h3>Условный экономический приоритет · не подтверждение реализуемости</h3>
+            <p>{str(r.conditional_notice)}</p>
+            <div className="scrollTable"><table><thead><tr><th>Сценарий</th><th>Максимальный условный NPV</th><th>NPV Изварино</th><th>Блокеры</th></tr></thead><tbody>{scenarioNames.map(name=>{
+              const first=object(object(object(decision.conditional_scenario_priority)[name]).first)
+              return <tr key={name}><td>{scenarioLabels[name]}</td><td>{routeNames[str(first.route,"")]||"Не определён"}</td><td>{money(first.expected_npv,currency)}</td><td>{array(first.blockers).map(x=>String(x)).join("; ")||"—"}</td></tr>
+            })}</tbody></table></div>
+          </section>}
+          <h3 className="mt-4">Цена и когорта безубыточности</h3>
+          <p className="caption">Порог рассчитан по дисконтированным денежным потокам Изварино. Если COGS, роялти или постоянные затраты не внесены в ledger, порог является нижней оценкой, а не полной маржой.</p>
+          <div className="scrollTable">
+            <table>
+              <thead><tr><th>Маршрут</th><th>Статус</th><th>Цена нетто для NPV = 0</th><th>Когорта для NPV = 0</th><th>Блокер / действие</th></tr></thead>
+              <tbody>{Object.entries(breakEven).map(([route, raw]) => {
+                const item = object(raw)
+                const cohort = array(item.break_even_population_inputs).map((rawPopulation) => {
+                  const population = object(rawPopulation)
+                  return str(population.field) + ": " + formatted(population.break_even_value) + " " + str(population.unit)
+                }).join("; ")
+                const blockers = array(item.blockers).map((value) => String(value)).join("; ")
+                const price = item.break_even_net_price_per_unit == null
+                  ? "н/д"
+                  : money(item.break_even_net_price_per_unit, currency) + " / " + str(item.price_unit)
+                return <tr key={route}>
+                  <td>{routeNames[route] || route}</td>
+                  <td>{str(item.status)}</td>
+                  <td className="num">{price}</td>
+                  <td>{cohort || "н/д"}</td>
+                  <td>{blockers || str(item.next_action)}</td>
+                </tr>
+              })}</tbody>
+            </table>
+          </div>
+          <Evidence label="Параметры, меняющиеся между сценариями" value={sensitivityDrivers} />
+          <Evidence label="Блокеры и действия по маршрутам" value={routeBlockers} />
+        </section>
         {Object.entries(routes).some(([_, raw]) => Object.values(object(object(raw).scenarios)).some((scenario) => {
           const feasibility = object(object(scenario).feasibility)
           return array(feasibility.missing_evidence).length > 0 || array(feasibility.blocking_evidence).length > 0
@@ -819,6 +892,51 @@ function FinanceReport({ r }: { r: Obj }) {
   }
   return <FinanceCase r={r} />
 }
+function ConditionalRouteDraft({text}: {text:string}) {
+  let packet: Obj
+  try {packet=object(JSON.parse(text))} catch {return null}
+  const routes: Record<string,string>={development:"Разработка",licensing:"Лицензирование",localization:"Локализация",rights_acquisition:"Покупка прав"}
+  const scenarios: Record<string,string>={pessimistic:"Пессимистичный",base:"Базовый",optimistic:"Оптимистичный"}
+  if(packet.status==="blocked"){
+    const readiness=object(packet.readiness)
+    const blockers=array(packet.blockers).length?array(packet.blockers):array(readiness.calculation_blockers)
+    return <section aria-label="Блокировка финансового расчёта" role="alert" className="notice warn my-4">
+      <h2>Финансовый расчёт заблокирован</h2>
+      <p>{str(readiness.reason)||str(packet.conditional_notice)||"Не все обязательные сценарные входы пригодны для расчёта."}</p>
+      {blockers.length>0?<ul>{blockers.map((raw,index)=>{
+        const item=object(raw), route=str(item.route), scenario=str(item.scenario)
+        const label=[route?(routes[route]||route):"",scenario?(scenarios[scenario]||scenario):"",str(item.field),str(item.reason)].filter(Boolean).join(" · ")
+        return <li key={index}>{label}</li>
+      })}</ul>:<p>Проверь обязательные численные входы, их единицы, основания и статус пригодности.</p>}
+    </section>
+  }
+  if(packet.conditional_policy!=="pharmaradar.conditional_stress_grid.v1")return null
+  const labels: Record<string,string>={existing_eligible:"Исходная условная когорта",new_eligible_annual:"Новые пациенты в год",eligible_episodes_annual:"Эпизоды в год",eligible_due_annual:"Курсы в год",access_fraction:"Доступ",share_fraction:"Доля назначений",units_per_month:"Модельных упаковок в месяц / за курс",duration_months:"Месяцев",monthly_discontinuation_fraction:"Прекращение терапии в месяц",net_price_per_unit:"Цена нетто модельной упаковки, ₽",variable_cost_per_unit:"Переменные затраты на единицу, ₽",royalty_fraction:"Роялти",fixed_annual_cost:"Постоянные затраты в год, ₽",base_year:"Первый год лечения",horizon_years:"Горизонт (индексы 0…N)"}
+  return <section aria-label="Условный пакет четырёх маршрутов" className="my-4">
+    <h2>Условный пакет четырёх маршрутов · три сценария</h2>
+    <p className="notice warn">{str(packet.conditional_notice)}</p>
+    <p>Проверь входы всех 12 пакетов и перечни денежных потоков. Источники, исходные пробелы и условные числа не смешиваются. Для редактирования исходных финансовых входов вернись к последнему пакету досье и сформируй сценарии заново.</p>
+    {Object.entries(object(packet.routes)).map(([route,option])=><details className="line my-2" key={route}>
+      <summary><strong>{routes[route]||route}</strong></summary>
+      {Object.entries(object(object(option).cases)).map(([name,raw])=>{
+        const item=object(raw), candidate=object(item.candidate), model=object(item.cashflow_model)
+        const inputs=object(object(item.patient_forecast).inputs)
+        return <details key={name} className="line my-2"><summary>{scenarios[name]||name}</summary>
+          <p>Тип спроса: {str(object(candidate.review_decisions).kind)} · {str(object(item.integration).treatment_unit)}</p>
+          <div className="scrollTable"><table><thead><tr><th>Параметр</th><th>Значение</th><th>Статус</th><th>Уверенность</th><th>Основание</th></tr></thead><tbody>
+            {Object.entries(inputs).map(([field,value])=>{const row=object(value);return <tr key={field}><th scope="row">{labels[field]||field}</th><td>{formatted(row.value)}</td><td>{term(row.status)}</td><td>{confidenceLabel(row.confidence)}</td><td>{str(row.assumption||row.method)}{row.source!=null&&<Evidence label="Источник" value={row.source}/>}</td></tr>})}
+          </tbody></table></div>
+          <Evidence label="Дисконтирование и вероятность запуска (условные)" value={{discount_rate:model.discount_rate,events:model.events}}/>
+          <div className="scrollTable"><table><thead><tr><th>Год модели</th><th>Владелец</th><th>Категория</th><th>Направление</th><th>Сумма, ₽</th><th>Основание</th></tr></thead><tbody>
+            {array(model.cash_flows).map(rawFlow=>{const flow=object(rawFlow), amount=object(flow.amount);return <tr key={str(flow.id)}><td>{str(flow.year)}</td><td>{str(flow.owner)}</td><td>{str(flow.category)}</td><td>{str(flow.direction)}</td><td>{formatted(amount.value)}</td><td>{str(amount.assumption)}</td></tr>})}
+          </tbody></table></div>
+          <p className="caption">Денежные потоки продаж будут добавлены существующим движком из прогноза. Никакие права на маршрут не подтверждены этой сеткой.</p>
+        </details>
+      })}
+    </details>)}
+  </section>
+}
+
 function readPayload(text: string): { payload: string; operation: string; label: string } {
   let parsed: unknown
   try {
@@ -846,6 +964,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     demo = useJob("finance-demo")
   const [error, setError] = useState("")
   const [busy, setBusy] = useState(false)
+  const [financeDirty, setFinanceDirty] = useState(false)
+  const [submittedFinance, setSubmittedFinance] = useState<string>()
   const [hashes, setHashes] = useState<Obj>()
   const [demoProfile, setDemoProfile] = useState(false)
   useEffect(() => {
@@ -859,6 +979,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
   }, [])
   const edit = (s: string) => {
     setText(s)
+    setFinanceDirty(false)
     setHashes(undefined)
     setError("")
   }
@@ -888,6 +1009,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
     })
   const calculate = (hash: boolean) =>
     run(async () => {
+      if (financeDirty) throw new Error("Примени или отмени финансовые предпосылки.")
       const request = readPayload(text)
       if (hash) {
         if (request.operation) {
@@ -904,7 +1026,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         setHashes(await response.json())
         return
       }
-        finance.submit("Расчёт · " + request.label, {
+        setSubmittedFinance(text)
+      finance.submit("Расчёт · " + request.label, {
         kind: "finance",
         query: "",
         operation: request.operation,
@@ -912,6 +1035,16 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         demo_profile: demoProfile,
       })
     })
+  const generateRouteDraft = () => run(async () => {
+    if (financeDirty) throw new Error("Примени или отмени финансовые предпосылки.")
+    const packet = JSON.parse(text)
+    if (!confirm("Сформировать 12 условных пакетов? Непроверенные величины будут помечены как сценарная сетка низкой уверенности. Исходный пакет можно открыть заново.")) return
+    const result = await request<Obj>("finance-route-draft","POST",packet)
+    edit(JSON.stringify(result,null,2))
+  })
+  let editorPacket: Obj = {}
+  try {editorPacket=object(JSON.parse(text))} catch { /* server owns validation */ }
+  const canGenerateRouteDraft=!!object(object(object(editorPacket.candidate).research_context).auto_finance_intake).schema && !demoProfile
   function download() {
     const url = URL.createObjectURL(new Blob([text], { type: "application/json" }))
     const a = document.createElement("a")
@@ -927,6 +1060,8 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
         labels={["Предварительное досье", "Проверка и расчёт"]}
         active={tab}
         select={(tab) => {
+          if (financeDirty && !confirm("Отменить неприменённые финансовые правки?")) return
+          setFinanceDirty(false)
           update({ tab })
           setError("")
         }}
@@ -1043,7 +1178,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               пересчитай хеши. Хеш всех предпосылок и второе решение внеси в <code>candidate.review</code>.
             </li>
             <li>
-              Для трёх сценариев загрузи envelope <code>pharmaradar.commercial.scenarios.v1</code> с тремя полными
+              Для трёх сценариев используй автоматическую подготовку из досье или загрузи envelope <code>pharmaradar.commercial.scenarios.v1</code> с тремя полными
               независимо подтверждёнными пакетами. Для разработки, лицензирования, локализации и покупки прав используй
               <code> pharmaradar.commercial.route_comparison.v1</code>; отказ от проекта передаётся отдельным no-project baseline. Веса и автоматический выбор маршрута не назначаются.
             </li>
@@ -1062,7 +1197,7 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 aria-label="Открыть пакет для проверки"
                 className="sr-only"
                 accept=".json"
-                disabled={busy}
+                disabled={busy || financeDirty || finance.busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0]
                   e.target.value = ""
@@ -1074,12 +1209,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
               />
             </label>
             {review.job?.status === "done" && (
-              <button disabled={busy} className="btn" onClick={() => open(review.job!.id)}>
+              <button disabled={busy || financeDirty || finance.busy} className="btn" onClick={() => open(review.job!.id)}>
                 Открыть последний пакет
               </button>
             )}
             {text && (
-              <button className="btn" onClick={download}>
+              <button className="btn" disabled={financeDirty} onClick={download}>
                 <Download size={16} />
                 Сохранить JSON
               </button>
@@ -1091,10 +1226,13 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             placeholder="JSON пакета для проверки"
             spellCheck={false}
             value={text}
-            disabled={busy}
+            disabled={busy || financeDirty || finance.busy}
             onChange={(e) => edit(e.target.value)}
           />
-          <ReviewForms text={text} disabled={busy || finance.busy} submit={(gate, record) => void run(async () => {
+          <FinanceInputs text={text} disabled={busy || finance.busy} onDirty={setFinanceDirty} apply={packet => edit(JSON.stringify(packet, null, 2))} />
+          {canGenerateRouteDraft&&<div className="actions my-3"><button className="btn primary" disabled={busy||finance.busy||financeDirty} onClick={()=>void generateRouteDraft()}>Подготовить три сценария и четыре маршрута</button></div>}
+          <ConditionalRouteDraft text={text}/>
+          <ReviewForms text={text} disabled={busy || finance.busy || financeDirty} submit={(gate, record) => void run(async () => {
             const packet = JSON.parse(text)
             const result = await request<Obj>("review-approval", "POST", { packet, gate, record })
             edit(JSON.stringify(result, null, 2))
@@ -1104,12 +1242,12 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
             автоматически.
           </p>
           <div className="actions my-4">
-            <button className="btn" disabled={busy || !text} onClick={() => calculate(true)}>
+            <button className="btn" disabled={busy || !text || financeDirty} onClick={() => calculate(true)}>
               Вычислить SHA-256
             </button>
             <button
               className="btn primary"
-              disabled={busy || !text || finance.busy}
+              disabled={busy || !text || finance.busy || financeDirty}
               onClick={() => calculate(false)}
             >
               Проверить и рассчитать
@@ -1127,7 +1265,9 @@ export function Commerce({ text, setText }: { text: string; setText: (s: string)
                 </div>
               </div>
             ))}
-          <Progress state={finance}>{(r, id) => <><FinanceReport r={r} /><div className="actions my-3"><XlsxDownload id={id}/></div></>}</Progress>
+          {finance.job?.status === "done" && (financeDirty || submittedFinance !== text) ? (
+            <p className="notice warn" role="status">Предыдущий расчёт относится к прежним предпосылкам. Примени правки, получи подтверждение и рассчитай заново.</p>
+          ) : <Progress state={finance}>{(r, id) => <><FinanceReport r={r} /><div className="actions my-3"><XlsxDownload id={id}/></div></>}</Progress>}
         </>
       )}
     </section>

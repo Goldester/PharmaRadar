@@ -14,15 +14,13 @@ permissions:
 jobs:
   desktop:
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'pull_request' &&
-       github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name != 'pull_request' &&
-       github.event.repository.private == false)
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     strategy:
       fail-fast: false
       matrix:
-        os: ["ubuntu-24.04", "windows-2025", "macos-15"]
+        # Keep Apple Silicon and add a native Intel Mac build for x86_64 users.
+        os: ["ubuntu-24.04", "windows-2025", "macos-15", "macos-15-intel"]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     defaults:
@@ -120,6 +118,21 @@ jobs:
             source ../freeze/bin/activate
           fi
           python tools/package_workspace.py ../desktop
+      - name: Verify macOS Intel archive architecture
+        if: runner.os == 'macOS' && runner.arch == 'X64'
+        run: |
+          test "$(uname -m)" = "x86_64"
+          archive="$(find ../desktop -maxdepth 1 -type f -name 'PharmaRadar-*-darwin-x86_64.tar.gz' -print -quit)"
+          test -n "$archive"
+          verify="$RUNNER_TEMP/pharmaradar-intel-verify"
+          mkdir -p "$verify"
+          tar -xzf "$archive" -C "$verify"
+          binary="$verify/PharmaRadar/PharmaRadar"
+          test -x "$binary"
+          file "$binary"
+          lipo -archs "$binary" | tr ' ' '\n' | grep -Fxq x86_64
+          echo "Verified native Intel Mach-O executable: $binary"
+          echo "package_workspace.py smoke_archive already launched this clean extraction in ordinary and isolated demo profiles."
       - name: Inspect standalone archive for secrets
         if: runner.os == 'Linux'
         run: |
@@ -133,14 +146,16 @@ jobs:
           python -m pip install '.[test,explain]'
           python -m pip check
           python -m unittest discover -s workspace_tests
+          python workspace_tests/test_xlsx_visual_examples.py "$RUNNER_TEMP/xlsx-visual-review"
           export PHARMARADAR_HOME="$RUNNER_TEMP/empty-profile"
           python -m pharmaradar --port 8643 --no-browser &
           service=$!
+          normal_service=
           demo_service=
-          trap 'kill "$service" 2>/dev/null || true; if test -n "$demo_service"; then kill "$demo_service" 2>/dev/null || true; fi' EXIT
+          trap 'kill "$service" 2>/dev/null || true; if test -n "$normal_service"; then kill "$normal_service" 2>/dev/null || true; fi; if test -n "$demo_service"; then kill "$demo_service" 2>/dev/null || true; fi' EXIT
           cd "$GITHUB_WORKSPACE/web"
           npx playwright install --with-deps chromium
-          npm run e2e
+          PHARMARADAR_RELEASE_ROOT="$GITHUB_WORKSPACE/../candidate" npm run e2e
           kill "$service" 2>/dev/null || true
           wait "$service" 2>/dev/null || true
           cd "$GITHUB_WORKSPACE/../desktop"
@@ -150,6 +165,24 @@ jobs:
           tar -xzf "$archive" -C extracted
           binary="$PWD/extracted/PharmaRadar/PharmaRadar"
           test -x "$binary"
+          # Exercise the installed standalone distribution in a fresh ordinary profile.
+          PHARMARADAR_HOME="$RUNNER_TEMP/installed-normal-home" \
+            "$binary" --port 8645 --no-browser &
+          normal_service=$!
+          for i in $(seq 1 120); do
+            if curl -fsS http://127.0.0.1:8645/api/v1/status >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8645/api/v1/status >/dev/null
+          cd "$GITHUB_WORKSPACE/web"
+          PHARMARADAR_RELEASE_ROOT="$GITHUB_WORKSPACE/../candidate" \
+          PHARMARADAR_ZIP_URL=http://127.0.0.1:8645 \
+            npx playwright test tests/b-card-e2e.spec.ts --grep "README launch from clean unpacked ZIP|ordinary README process"
+          kill "$normal_service" 2>/dev/null || true
+          wait "$normal_service" 2>/dev/null || true
+          normal_service=
+          cd "$GITHUB_WORKSPACE/../desktop"
+          # The demo runs in its own marked profile, separate from the ordinary one.
           PHARMARADAR_HOME="$RUNNER_TEMP/installed-demo-ordinary" \
           PHARMARADAR_DEMO_HOME="$RUNNER_TEMP/installed-demo-home" \
             "$binary" --demo --port 8644 --no-browser &
@@ -161,6 +194,14 @@ jobs:
           cd "$GITHUB_WORKSPACE/web"
           PHARMARADAR_INSTALLED_DEMO=1 PHARMARADAR_URL=http://127.0.0.1:8644 \
             npx playwright test tests/installed-demo.spec.ts
+      - name: Upload XLSX visual QA examples
+        if: always() && runner.os == 'Linux'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pharmaradar-xlsx-visual-review-${{ github.sha }}
+          path: ${{ runner.temp }}/xlsx-visual-review/*
+          if-no-files-found: warn
+          retention-days: 7
       - name: Check held-out live source coverage after offline acceptance
         if: >-
           runner.os == 'Linux' &&
@@ -178,3 +219,18 @@ jobs:
           else
             python tools/accept_sources_live.py
           fi
+      - name: Stage standalone candidate artifact
+        if: always()
+        run: |
+          mkdir -p release-artifacts
+          for file in ../desktop/*.tar.gz ../desktop/*.zip ../desktop/*.sha256; do
+            if test -f "$file"; then cp "$file" release-artifacts/; fi
+          done
+      - name: Upload QA-only standalone candidate and checksum
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: pharmaradar-candidate-${{ runner.os }}-${{ runner.arch }}-${{ github.sha }}
+          path: release-artifacts/*
+          if-no-files-found: warn
+          retention-days: 7

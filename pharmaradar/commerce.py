@@ -15,6 +15,7 @@ from radar.commercial import (
 )
 from . import catalog, connections as links, library_files, market, therapy, labels, ru_sources
 from .network import Client, Network, bind, SourceError, now
+from radar.commercial.sources import source_failure_kind
 from .packages import Problem
 
 
@@ -556,15 +557,24 @@ def run(store, op, job):
         def replay(c, p, s):
             return registry(c, p, s, packet.get("identity_resolution") or {}, packet.get("requested_nct"))
 
+        from radar.commercial.auto_finance import attach_auto_finance_intake
+
         try:
-            return bind(
+            review_packet = bind(
                 direct_review.prepare_direct_review,
                 resolve_molecule=resolve,
                 discover_program=replay,
                 search_alternatives=alternatives,
             )(packet, client, op.indication, op.nct)
-        except ValueError:
-            raise Problem("Досье не прошло повторную сверку. Проверь NCT, показание и версии данных.") from None
+        except ValueError as exc:
+            # Keep the exact failed replay invariant in the isolated QA job
+            # instead of conflating it with the subsequent finance adapter.
+            raise Problem("cached_review_direct_replay: " + str(exc)) from None
+
+        try:
+            return attach_auto_finance_intake(review_packet, packet, op.indication, op.nct)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise Problem("auto_finance_intake_attach: " + str(exc)) from None
     if not op.query.strip():
         raise Problem("Укажи молекулу.")
     job.progress("Сверяю молекулу с активным каталогом")
@@ -719,18 +729,6 @@ def run(store, op, job):
         price = pool.submit(market.market, store, net, grls, target, root / "prices", client.offline)
         related = pool.submit(links.related, store, hit.get("molecule_id"), job.progress)
 
-        def global_search():
-            net.stage("Публикации о " + terms[0])
-            try:
-                snap = client.literature(dossier.plan({"conditions": []}, molecule_terms=terms)[0]["query"], 20)
-                job.preview(
-                    "Публикации Europe PMC", dict(total=snap.payload.get("hitCount"), ref=snap.reference())
-                )
-            except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError):
-                pass
-
-        global_task = pool.submit(global_search)
-
         def get_market(name, cache, offline):
             if name == target:
                 return price.result()
@@ -749,7 +747,17 @@ def run(store, op, job):
             max_indications=getattr(op, "max_indications", 3),
             cohort_search=cohort_search,
         )
-        global_task.result()
+        global_literature = result.get("global_literature") or {}
+        job.preview(
+            "Публикации Europe PMC",
+            {
+                "status": global_literature.get("status"),
+                "total": global_literature.get("hit_count"),
+                "source": global_literature.get("source"),
+                "error": global_literature.get("error"),
+                "source_outcome": global_literature.get("source_outcome"),
+            },
+        )
         try:
             result["library"] = related.result()
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -757,8 +765,8 @@ def run(store, op, job):
     if result["global_literature"]["status"] == "error":
         # A narrower, separately labelled search. Do not assign its results to any indication.
         try:
-            short = Network(store, net.live, job)
-            snap = Client(store, short).literature(terms[0], 20)
+            # Reuse the same client and provider deadline as the primary molecule query.
+            snap = client.literature(terms[0], 20)
             articles = snap.payload.get("resultList", {}).get("result", [])
             result["global_literature"].update(
                 status="partial",
@@ -769,9 +777,9 @@ def run(store, op, job):
                 articles_scanned=len(articles),
                 publications=[{k: r.get(k) for k in ("title", "pmid", "doi", "pubYear")} for r in articles],
             )
-            net.log.update(short.log)
         except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
             result["global_literature"]["recovery_error"] = str(exc)[:180]
+            result["global_literature"]["recovery_source_outcome"] = source_failure_kind(exc)
     from radar.commercial.discovery import market_research
     # Supplemental metadata is separate from the checksummed clinical packet.
     # Reuse the therapy path's explicit consent for remote ICD/RU guideline reads.
@@ -828,6 +836,16 @@ def run(store, op, job):
     label_dossiers = build_label_dossiers(result, requested_indication=op.indication,
         requested_nct=requested_nct, max_topics=getattr(op, "max_indications", 3))
     result["label_indication_dossiers"] = label_dossiers
+    for item in result.get("indication_inventory", []) or []:
+        if isinstance(item, dict):
+            item["indication_evidence"] = labels.indication_mentions(
+                result["label_evidence"], item.get("condition") or item.get("indication"))
+    for row in result.get("indication_dossiers", []):
+        row["indication_evidence"] = labels.indication_mentions(
+            result["label_evidence"], row.get("indication"))
+    for row in label_dossiers.get("dossiers", []):
+        row["indication_evidence"] = labels.indication_mentions(
+            result["label_evidence"], row.get("indication"))
     # Separate bounded research path, not an NCT or a finance packet.
     target_market = next((x for x in result.get("russian_market_evidence", []) if x.get("role") == "target"), None)
     def label_supplement(row):
@@ -866,6 +884,8 @@ def run(store, op, job):
     result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
     result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})
     result["sources"] = list(net.log.values())
+    if net.europe_pmc_budget:
+        result["literature_budget"] = net.literature_budget_report()
     return result
 
 

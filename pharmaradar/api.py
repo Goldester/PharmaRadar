@@ -398,6 +398,14 @@ def create_app(home=None, bundle=None):
         except ValueError:
             raise Problem("Нужен полный документ с кандидатом.") from None
 
+    @app.post(API + "/finance-route-draft")
+    def finance_route_draft(packet: dict):
+        from radar.commercial.auto_route_draft import build_route_draft
+        try:
+            return build_route_draft(packet)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise Problem(str(exc)) from None
+
     @app.post(API + "/review-approval")
     def approval(body: dict):
         from .review_approval import record_approval

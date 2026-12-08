@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from radar.registries.regulatory_refresh import atomic
-from radar.commercial.sources import Snapshot, SourceClient, SourceError
+from radar.commercial.sources import Snapshot, SourceClient, SourceError, source_failure_kind
 
 TEMPORARY = {408, 425, 429, 500, 502, 503, 504}
 
@@ -68,6 +68,98 @@ class Network:
         self.missed = {}
         self.retry_missing = False
         self.context = local()
+        self.europe_pmc_budget = None
+        self.europe_pmc_deadline = None
+        self.europe_pmc_attempts = 0
+        self.europe_pmc_skips = 0
+        self.missed_outcomes = {}
+        self.europe_pmc_full_text_budget = None
+        self.europe_pmc_full_text_deadline = None
+        self.europe_pmc_full_text_attempts = 0
+        self.europe_pmc_full_text_skips = 0
+
+    def limit_optional_literature(
+        self, seconds=45, attempt_timeout=8, *, full_text_seconds=45, full_text_attempt_timeout=12
+    ):
+        """Bound Europe PMC searches and fullTextXML independently; validated cache remains usable."""
+        if min(seconds, attempt_timeout, full_text_seconds, full_text_attempt_timeout) <= 0:
+            raise ValueError("Positive literature budgets required")
+        self.europe_pmc_budget = (seconds, attempt_timeout)
+        self.europe_pmc_full_text_budget = (full_text_seconds, full_text_attempt_timeout)
+
+    def literature_budget_report(self):
+        with self.lock:
+            report = dict(
+                provider="Europe PMC",
+                budget_seconds=self.europe_pmc_budget[0] if self.europe_pmc_budget else None,
+                per_attempt_timeout_seconds=self.europe_pmc_budget[1] if self.europe_pmc_budget else None,
+                attempts=self.europe_pmc_attempts,
+                skipped_budget=self.europe_pmc_skips,
+                policy="One network attempt per search URL; all Europe PMC searches share one deadline; validated cache is checked first.",
+            )
+        report["full_text"] = self.full_text_budget_report()
+        return report
+
+    def full_text_budget_report(self):
+        with self.lock:
+            return dict(
+                budget_seconds=self.europe_pmc_full_text_budget[0] if self.europe_pmc_full_text_budget else None,
+                per_attempt_timeout_seconds=self.europe_pmc_full_text_budget[1] if self.europe_pmc_full_text_budget else None,
+                attempts=self.europe_pmc_full_text_attempts,
+                skipped_budget=self.europe_pmc_full_text_skips,
+                policy="One network attempt per fullTextXML URL; all Europe PMC full texts share one deadline; validated cache is checked first.",
+            )
+
+    def _limited_literature(self, url):
+        parsed = urlsplit(url)
+        return bool(
+            self.europe_pmc_budget
+            and parsed.hostname == "www.ebi.ac.uk"
+            # Bound optional search calls together. Curated fullTextXML is a
+            # separately identified, single-document retrieval with its own
+            # bounded three-attempt network timeout; do not starve it behind searches.
+            and parsed.path.rstrip("/").endswith("/search")
+        )
+
+    def _literature_timeout(self, url, timeout):
+        if not self._limited_literature(url):
+            return timeout
+        with self.lock:
+            clock = time.monotonic()
+            if self.europe_pmc_deadline is None:
+                self.europe_pmc_deadline = clock + self.europe_pmc_budget[0]
+            remaining = self.europe_pmc_deadline - clock
+            if remaining <= 0:
+                self.europe_pmc_skips += 1
+                exc = SourceError("Europe PMC: source_budget_exhausted; optional literature deadline reached")
+                exc.source_outcome = "source_budget_exhausted"
+                raise exc
+            self.europe_pmc_attempts += 1
+            return min(timeout, self.europe_pmc_budget[1], remaining)
+
+    def _limited_full_text(self, url):
+        parsed = urlsplit(url)
+        return bool(
+            self.europe_pmc_full_text_budget
+            and parsed.hostname == "www.ebi.ac.uk"
+            and parsed.path.rstrip("/").endswith("/fullTextXML")
+        )
+
+    def _full_text_timeout(self, url, timeout):
+        if not self._limited_full_text(url):
+            return timeout
+        with self.lock:
+            clock = time.monotonic()
+            if self.europe_pmc_full_text_deadline is None:
+                self.europe_pmc_full_text_deadline = clock + self.europe_pmc_full_text_budget[0]
+            remaining = self.europe_pmc_full_text_deadline - clock
+            if remaining <= 0:
+                self.europe_pmc_full_text_skips += 1
+                exc = SourceError("Europe PMC fullTextXML: source_budget_exhausted; optional full-text deadline reached")
+                exc.source_outcome = "source_budget_exhausted"
+                raise exc
+            self.europe_pmc_full_text_attempts += 1
+            return min(timeout, self.europe_pmc_full_text_budget[1], remaining)
 
     def stage(self, text):
         self.context.stage = text
@@ -115,11 +207,17 @@ class Network:
             raise OSError("Нет проверенной локальной копии " + host)
 
         def fetch():
+            if self._limited_literature(url):
+                effective_timeout = self._literature_timeout(url, timeout)
+            elif self._limited_full_text(url):
+                effective_timeout = self._full_text_timeout(url, timeout)
+            else:
+                effective_timeout = timeout
             if load:
                 raw, final = load()
             else:
                 with urlopen(
-                    Request(url, headers={"User-Agent": "PharmaRadar/0.1 (local research)"}), timeout=timeout
+                    Request(url, headers={"User-Agent": "PharmaRadar/0.1 (local research)"}), timeout=effective_timeout
                 ) as r:
                     final = r.geturl()
                     raw = r.read(limit + 1)
@@ -131,9 +229,16 @@ class Network:
                 check(raw, {**meta, "final": final})
             return raw, meta
 
+        limited_literature = self._limited_literature(url)
+        limited_full_text = self._limited_full_text(url)
         try:
-            if key in self.missed or self.failures.get(route, 0) >= 2:
-                raise SourceError(self.missed.get(key, "Повторные сбои поставщика. Повтори этап позднее."))
+            # A route-wide breaker incorrectly suppresses distinct Europe PMC queries
+            # (including the separately labelled fallback) after unrelated 503s.
+            # In bounded literature mode, stop only a repeated exact URL or the shared deadline.
+            if key in self.missed or (not limited_literature and not limited_full_text and self.failures.get(route, 0) >= 2):
+                exc = SourceError(self.missed.get(key, "Повторные сбои поставщика. Повтори этап позднее."))
+                exc.source_outcome = self.missed_outcomes.get(key, "source_unavailable")
+                raise exc
             name = {
                 "www.ebi.ac.uk": "ChEMBL" if "/chembl/" in route else "Europe PMC",
                 "api.fda.gov": "openFDA",
@@ -141,9 +246,18 @@ class Network:
                 "dailymed.nlm.nih.gov": "DailyMed",
             }.get(host, host)
             stage = getattr(self.context, "stage", "Поиск")
-            raw, meta = retry(
-                fetch, self.job.progress, f"{stage} · {name} · ответов обработано {len(self.log)}"
-            )
+            label = f"{stage} · {name} · ответов обработано {len(self.log)}"
+            self.job.preview("Активный запрос к источнику", {
+                "source": name,
+                "stage": stage,
+                "url": url,
+            })
+            if limited_literature or limited_full_text:
+                # No per-URL retry: each request consumes its shared provider deadline.
+                self.job.progress(label)
+                raw, meta = fetch()
+            else:
+                raw, meta = retry(fetch, self.job.progress, label)
             self.failures[route] = 0
             folder.mkdir(parents=True, exist_ok=True)
             path = folder / "response.part"
@@ -154,19 +268,28 @@ class Network:
             self.note(key, dict(meta, status="downloaded"))
             return raw, meta
         except (OSError, HTTPException, SourceError, ValueError) as exc:
-            if isinstance(exc, (OSError, HTTPException)) and (
+            if not limited_literature and not limited_full_text and isinstance(exc, (OSError, HTTPException)) and (
                 not isinstance(exc, HTTPError) or exc.code in TEMPORARY
             ):
                 self.failures[route] = self.failures.get(route, 0) + 1
             msg = str(exc) if isinstance(exc, SourceError) else reason(exc)
+            outcome = source_failure_kind(exc)
             self.missed[key] = msg
-            self.note(key, dict(old[1] if old else {"url": url}, status="stale" if old else "error", error=msg))
+            self.missed_outcomes[key] = outcome
+            self.note(key, dict(
+                old[1] if old else {"url": url},
+                status="stale" if old else "error",
+                error=msg,
+                source_outcome=outcome,
+            ))
             if old:
                 (folder / "failed").touch()
                 return old
             if isinstance(exc, HTTPError) and exc.code == 404:
                 raise
-            raise OSError(host + " · " + msg) from None
+            error = OSError(host + " · " + msg)
+            error.source_outcome = outcome
+            raise error from None
 
     def json(self, url, **kwargs):
         def validate(raw, meta):
@@ -193,8 +316,11 @@ class Client(SourceClient):
         try:
             return self.net.json(url, timeout=15)
         except (OSError, ValueError) as exc:
-            if (self.cache / key / "meta.json").is_file():
+            # Legacy fallback is replay only; never let a missing body reopen the provider.
+            if (self.cache / key / "meta.json").is_file() and (self.cache / key / "response.json").is_file():
                 return super()._get(url, key)
             if self.offline:
                 raise SourceError("No cached response; offline mode") from None
-            raise SourceError(str(exc)) from None
+            error = SourceError(str(exc))
+            error.source_outcome = source_failure_kind(exc)
+            raise error from None

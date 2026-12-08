@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from radar.commercial import identity_resolution as ids, dossier, molecule_dossier, catboost
 from radar.commercial.sources import Snapshot, SourceError
 from radar.commercial.patient_forecast import calculate_forecast
+from radar.commercial.patient_cashflow_adapter import attach_patient_forecast_sales
 from radar.commercial import cohort_evidence, cohort_estimate, indication_funnel
 from datetime import date
 from pharmaradar.commerce import interface_contract, augment_alternatives, registry
@@ -723,6 +724,65 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(len(out["annual_schedule"]), 4)
         self.assertGreater(out["annual_schedule"][0]["gross_net_price_revenue"], 0)
 
+    def test_patient_forecast_sales_preserve_weakest_input_provenance_and_confidence(self):
+        inputs = {
+            "base_year": scenario(2033),
+            "horizon_years": scenario(2),
+            "existing_eligible": scenario(100),
+            "new_eligible_annual": scenario(10),
+            "access_fraction": scenario(1),
+            "share_fraction": scenario(.5),
+            "units_per_month": scenario(1),
+            "duration_months": scenario(24),
+            "monthly_discontinuation_fraction": scenario(0),
+            "net_price_per_unit": scenario(100),
+            "variable_cost_per_unit": scenario(0),
+            "royalty_fraction": scenario(0),
+            "fixed_annual_cost": scenario(0),
+        }
+        ranks = {
+            "existing_eligible": ("direct", "high"),
+            "new_eligible_annual": ("analog", "medium"),
+            "access_fraction": ("benchmark", "low"),
+            "share_fraction": ("benchmark", "low"),
+            "units_per_month": ("benchmark", "low"),
+            "duration_months": ("benchmark", "low"),
+            "net_price_per_unit": ("stress", "very_low"),
+            "monthly_discontinuation_fraction": ("benchmark", "low"),
+        }
+        for field, (provenance_tier, confidence) in ranks.items():
+            inputs[field].update(provenance_tier=provenance_tier, confidence=confidence)
+        units = {
+            "existing_eligible": "patients",
+            "new_eligible_annual": "patients_per_year",
+            "access_fraction": "fraction",
+            "share_fraction": "fraction",
+            "units_per_month": "packs_per_active_patient_month",
+            "duration_months": "months",
+            "net_price_per_unit": "RUB_per_pack",
+            "monthly_discontinuation_fraction": "fraction",
+        }
+        for field, unit in units.items():
+            inputs[field]["unit"] = unit
+        forecast = calculate_forecast("chronic", inputs)
+        model = attach_patient_forecast_sales(
+            cashflow_model(), forecast, currency="RUB", treatment_unit="vial",
+            price_basis="per_treatment_unit", launch_event_id="commercial_launch",
+        )
+        sales = [flow for flow in model["cash_flows"] if flow["category"] == "sales_revenue"]
+        self.assertEqual(len(sales), 3)
+        for flow in sales:
+            amount = flow["amount"]
+            self.assertEqual(amount["provenance_tier"], "stress")
+            self.assertEqual(amount["confidence"], "very_low")
+            self.assertTrue(all(
+                "provenance_tier" in item and "confidence" in item
+                for item in amount["input_trace"]
+            ))
+            self.assertTrue(all(
+                item.get("unit") for item in amount["input_trace"]
+            ))
+
     def test_three_cases_run_real_financial_pipeline(self):
         cases = {}
         for name, price in zip(dossier.SCENARIO_NAMES, (80, 100, 120)):
@@ -771,6 +831,22 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(out["routes"]["localization"]["status"], "not_modelled")
         self.assertIsNone(out["refusal"]["expected_npv"])
         self.assertFalse(out["decision"]["automatic_selection"])
+        self.assertEqual(out["decision"]["first_route_to_study"], "development")
+        self.assertEqual(out["decision"]["scenario_priority"]["base"], "development")
+        threshold = out["decision"]["break_even"]["development"]
+        self.assertEqual(threshold["status"], "lower_bound")
+        self.assertIsNotNone(threshold["break_even_net_price_per_unit"])
+        self.assertTrue(threshold["break_even_population_inputs"])
+        raw_case = options["development"]["cases"]["base"]
+        calculated_case = out["calculations"]["development"]["cases"]["base"]
+        self.assertEqual(
+            calculated_case["candidate"]["identity_review"]["approved_evidence_sha256"],
+            dossier.identity_approval_digest(raw_case),
+        )
+        self.assertEqual(
+            calculated_case["candidate"]["review"]["approved_input_sha256"],
+            dossier.candidate_approval_digest(raw_case),
+        )
         self.assertFalse(out["rankings"]["base"]["manufacturing_partner"]["comparable"])
         case = options["licensing"]["cases"]["base"]
         case["route_evidence"]["territorial_rights"]["status"] = "confirmed_negative"
@@ -779,6 +855,67 @@ class FinanceTest(unittest.TestCase):
                                                   routes=options))
         self.assertEqual(out["routes"]["licensing"]["scenarios"]["base"]["feasibility"]["status"], "blocked")
         self.assertEqual(len(out["rankings"]["base"]["izvarino"]["comparable"]), 1)
+
+
+    def test_route_priority_changes_with_scenario_price_and_reports_driver(self):
+        options = dict(development=self.route_cases("development", "own_development"),
+                       licensing=self.route_cases("licensing", "license_in"))
+        optimistic = options["licensing"]["cases"]["optimistic"]
+        optimistic["patient_forecast"]["inputs"]["net_price_per_unit"] = scenario(
+            300, "Synthetic optimistic price sensitivity."
+        )
+        _refresh_hashes(optimistic)
+        out = dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options))
+        self.assertEqual(out["decision"]["scenario_priority"]["base"], "development")
+        self.assertEqual(out["decision"]["scenario_priority"]["optimistic"], "licensing")
+        self.assertEqual(out["decision"]["priority_status"], "scenario_sensitive")
+        self.assertIn(
+            "patient_forecast.inputs.net_price_per_unit",
+            out["decision"]["sensitivity_drivers"]["licensing"],
+        )
+        self.assertFalse(out["decision"]["automatic_selection"])
+
+    def test_partial_route_keeps_blockers_and_does_not_invent_threshold(self):
+        options = dict(development=self.route_cases("development", "own_development"))
+        base = options["development"]["cases"]["base"]
+        base["patient_forecast"]["inputs"]["net_price_per_unit"] = missing(
+            "No reviewed net price is available."
+        )
+        _refresh_hashes(base)
+        out = dossier.build_route_comparison(dict(schema=dossier.ROUTE_COMPARISON_SCHEMA, routes=options))
+        self.assertIsNone(out["decision"]["first_route_to_study"])
+        threshold = out["decision"]["break_even"]["development"]
+        self.assertEqual(threshold["status"], "blocked")
+        self.assertIsNone(threshold.get("break_even_net_price_per_unit"))
+        self.assertTrue(threshold["blockers"])
+        self.assertEqual(out["decision"]["route_blockers"]["development"]["status"], "blocked")
+
+
+    def test_explicit_zero_price_and_no_project_baseline_are_preserved(self):
+        options = dict(development=self.route_cases("development", "own_development"))
+        for case in options["development"]["cases"].values():
+            case["patient_forecast"]["inputs"]["net_price_per_unit"] = scenario(
+                0, "Explicit zero net price; do not treat as missing."
+            )
+            _refresh_hashes(case)
+        out = dossier.build_route_comparison(dict(
+            schema=dossier.ROUTE_COMPARISON_SCHEMA,
+            routes=options,
+            refusal=dict(
+                basis="incremental_no_project",
+                no_incremental_obligations=True,
+                rationale="No incremental commitments are confirmed in this synthetic test.",
+            ),
+        ))
+        self.assertEqual(out["decision"]["first_route_to_study"], "no_project")
+        self.assertEqual(out["decision"]["scenario_priority"]["base"], "no_project")
+        self.assertEqual(out["decision"]["first_route_expected_npv_basis"], "explicit_no_project_baseline")
+        threshold = out["decision"]["break_even"]["development"]
+        self.assertEqual(threshold["status"], "not_calculated")
+        self.assertEqual(threshold["current_net_price_per_unit"], 0)
+        self.assertIsNone(threshold.get("break_even_net_price_per_unit"))
+        self.assertTrue(any("explicitly zero" in blocker for blocker in threshold["blockers"]))
+        self.assertEqual(out["decision"]["break_even"]["no_project"]["status"], "not_applicable")
 
     def test_route_comparison_rejects_label_and_incomparable_rate(self):
         options = dict(development=self.route_cases("development", "license_in"))

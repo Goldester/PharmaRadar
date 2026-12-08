@@ -1,5 +1,6 @@
 """Build, persist and query the personal therapy map with independent country coverage."""
 
+import hashlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from functools import cache, partial
 import json
@@ -15,11 +16,11 @@ from radar import (
 )
 from radar.registries.regulatory_refresh import atomic
 from . import credentials, connections as links, guidelines, library_files as library, labels as spl
-from .network import Client, Network, now
+from .network import Client, Network, SourceError, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
 from radar.oa_guideline_rights import checked_article
-from radar import va_guidelines, jp_guideline_facts
+from radar import va_guidelines, jp_guideline_facts, cn_guideline_facts, ru_guideline_facts, us_guideline_facts
 
 INPUTS = [
     *library.COUNTRY,
@@ -66,8 +67,13 @@ def reference(store, net):
             data[lang] = parse(raw)
             import hashlib
             info[lang] = dict(ref, url=url, sha256=hashlib.sha256(raw).hexdigest(), status="found")
-        except (OSError, ValueError, BadZipFile, ParseError) as exc:
-            info[lang] = dict(status="source_unavailable", error=str(exc)[:180])
+        except (SourceError, OSError, ValueError, BadZipFile, ParseError) as exc:
+            from radar.commercial.sources import source_failure_kind
+            info[lang] = dict(
+                status="source_unavailable",
+                source_outcome=source_failure_kind(exc),
+                error=str(exc)[:180],
+            )
     return data["en"], data["ru"], info
 
 
@@ -183,6 +189,92 @@ def primary(selected, net, full):
     return dict(documents=docs, guideline_evidence=rows, discovery=dict(sources=sources))
 
 
+def fetch_curated_oa_full_text(doc, net):
+    """Fetch a manually identified OA article only after verifying its identity and article-level licence."""
+    pmid = str(doc.get("pmid") or "")
+    pmcid = str(doc.get("pmcid") or "")
+    expected_license = doc.get("license_url") or doc.get("license")
+    if (
+        not pmid.isdigit()
+        or not re.fullmatch(r"PMC\d+", pmcid)
+        or expected_license != "https://creativecommons.org/licenses/by/4.0/"
+    ):
+        doc.update(
+            full_text_status="needs_manual_review",
+            full_text_rights_status="not_confirmed",
+            full_text_error="Curated full-text identity or CC BY 4.0 licence is incomplete.",
+        )
+        return doc
+
+    from urllib.parse import urlsplit
+    from radar.commercial.sources import source_failure_kind
+
+    url = guide.EPMC + pmcid + "/fullTextXML"
+    key = hashlib.sha256(url.encode()).hexdigest()
+
+    def verify(raw, meta):
+        final = urlsplit(meta.get("final", url))
+        if (
+            final.scheme != "https"
+            or final.netloc.lower() != "www.ebi.ac.uk"
+            or not final.path.endswith("/" + pmcid + "/fullTextXML")
+        ):
+            raise ValueError("Unexpected full-text response host or PMCID locator")
+        try:
+            article, license_url = checked_article(raw, pmid)
+        except ParseError as exc:
+            raise ValueError("Invalid article XML") from exc
+        observed_pmcids = {
+            (node.text or "").strip()
+            for node in article.findall(".//article-id")
+            if str(node.get("pub-id-type") or "").lower() in {"pmcid", "pmc"}
+        }
+        if observed_pmcids and pmcid not in observed_pmcids:
+            raise ValueError("Full-text PMCID does not match the curated record")
+        if license_url != expected_license:
+            raise ValueError("Article-level licence differs from the checked catalogue licence")
+        if article.find("./body") is None:
+            raise ValueError("Full-text article body missing")
+
+    try:
+        raw, meta = net.read(url, verify, ttl=30 * 86400, limit=8_000_000)
+        article, license_url = checked_article(raw, pmid)
+        if article.find("./body") is None:
+            raise ValueError("Full-text article body missing")
+        receipt = dict(net.log.get(key) or {})
+        source = dict(meta)
+        source.update({k: receipt[k] for k in ("status", "source_outcome", "error") if k in receipt})
+        doc.update(
+            full_text_source=source,
+            full_text_url=url,
+            full_text_sha256=meta.get("sha256"),
+            full_text_license=license_url,
+            full_text_status="found",
+            full_text_rights_status="article_license_verified",
+            access="public_full_text_xml",
+        )
+        if receipt.get("status") == "stale":
+            doc["full_text_error"] = receipt.get("error")
+        else:
+            doc.pop("full_text_error", None)
+        return doc
+    except (SourceError, OSError, ValueError, ParseError) as exc:
+        receipt = dict(net.log.get(key) or {})
+        outcome = source_failure_kind(exc)
+        doc.update(
+            full_text_source=receipt or {"url": url, "status": "error"},
+            full_text_status=(
+                "source_unavailable"
+                if outcome in {"timeout", "source_unavailable", "source_budget_exhausted"}
+                else "needs_manual_review"
+            ),
+            full_text_rights_status="not_confirmed",
+            full_text_source_outcome=outcome,
+            full_text_error=str(exc)[:160],
+        )
+        return doc
+
+
 def va_catalogue(selected, net):
     docs = []
     receipt = dict(source="VA/DoD official guideline catalogue", query_url=va_guidelines.CATALOG,
@@ -218,6 +310,34 @@ def regional(country, selected, net, store, full=False):
     docs = []
     candidates = []
     items = {str(x.get("pmid")): x for x in (data or {}).get("resultList", {}).get("result", [])}
+    if full and country in {"JP", "CN"}:
+        facts = jp_guideline_facts if country == "JP" else cn_guideline_facts
+        curated, _ = facts.checked_facts(selected)
+        seeded = {}
+        for fact in curated:
+            pmid = str(fact.get("pmid") or "")
+            pmcid = fact.get("pmcid") or ""
+            license_url = fact.get("license_url") or fact.get("license")
+            approved = bool(re.fullmatch(
+                r"https://creativecommons\.org/licenses/(?:by/(?:2\.0|2\.5|3\.0|4\.0)|publicdomain/zero/1\.0)/",
+                license_url or "",
+            ))
+            if pmid.isdigit() and re.fullmatch(r"PMC\d+", pmcid) and approved:
+                seeded[pmid] = dict(
+                    pmid=pmid,
+                    pmcid=pmcid,
+                    title=fact.get("title"),
+                    authorString=fact.get("authors") or fact.get("organization"),
+                    pubYear=str(fact.get("publication_date") or "")[:4],
+                    firstPublicationDate=fact.get("source_date"),
+                    journalInfo={"issueDate": fact.get("publication_date")},
+                    isOpenAccess="Y",
+                    curated_edition=fact.get("edition"),
+                    curated_publication_date=fact.get("publication_date"),
+                    curated_source_date=fact.get("source_date"),
+                    curated_source_id=fact.get("id"),
+                )
+        items = {**seeded, **items}
     for row in links.records(store, "europe_pmc", "article"):
         info = row["details"]
         if info.get("pmid") and guide.has(row["title"], phrases) and guide.GUIDE.search(row["title"]):
@@ -246,25 +366,32 @@ def regional(country, selected, net, store, full=False):
             r"chatbot|adherence to|compliance with|impact of", title, re.I
         ):
             continue
-        docs.append(
-            dict(
-                id=country + ":PMID:" + pmid,
-                country=country,
-                title=title,
-                url="https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/",
-                edition=article.get("pubYear"),
-                section="Реферат",
-                authors=authors,
-                access="publisher_abstract_index",
-                status="needs_manual_review",
-                scope="кандидат по названию или авторству",
-                coverage="partial",
-                receipt=article.get("library_receipt") or receipt.get("sha256"),
-            )
-        )
-        doc = docs[-1]
-        sections = [("Реферат", guide.norm(article.get("abstractText")))]
         pmc = article.get("pmcid") or ""
+        doc = dict(
+            id=country + ":PMID:" + pmid,
+            country=country,
+            pmid=pmid,
+            pmcid=pmc or None,
+            title=title,
+            url="https://pubmed.ncbi.nlm.nih.gov/" + pmid + "/",
+            edition=article.get("curated_edition"),
+            publication_date=article.get("curated_publication_date") or (article.get("journalInfo") or {}).get("issueDate") or article.get("pubYear"),
+            source_date=article.get("curated_source_date") or article.get("firstPublicationDate"),
+            checked_on=receipt.get("retrieved_at"),
+            section="Abstract",
+            authors=authors,
+            access="publisher_abstract_index",
+            status="needs_manual_review",
+            scope="кандидат по названию или авторству",
+            coverage="partial",
+            receipt=article.get("library_receipt") or receipt.get("sha256"),
+            curated_source_id=article.get("curated_source_id"),
+            full_text_status="not_requested" if not full else "not_available_or_not_open_access",
+            full_text_rights_status="not_checked" if not full else "not_confirmed",
+        )
+        docs.append(doc)
+        sections = [("Abstract", guide.norm(article.get("abstractText")), None)]
+        license_url = None
         if (
             full
             and country in {"JP", "CN"}
@@ -272,28 +399,60 @@ def regional(country, selected, net, store, full=False):
             and re.fullmatch(r"PMC\d+", pmc)
             and article.get("isOpenAccess") == "Y"
         ):
+            from urllib.parse import urlsplit
             from xml.etree import ElementTree as ET
+
+            full_text_url = guide.EPMC + pmc + "/fullTextXML"
+
+            def validate(raw, meta):
+                final = urlsplit(meta.get("final", full_text_url))
+                if final.scheme != "https" or final.netloc.lower() != "www.ebi.ac.uk":
+                    raise ValueError("Unexpected full-text response host")
+                try:
+                    checked_article(raw, pmid)
+                except ParseError as exc:
+                    raise ValueError("Invalid article XML") from exc
 
             try:
                 raw, meta = net.read(
-                    guide.EPMC + pmc + "/fullTextXML",
-                    lambda raw, _meta: checked_article(raw, pmid),
+                    full_text_url,
+                    validate,
                     ttl=30 * 86400,
+                    limit=8_000_000,
                 )
                 xml, license_url = checked_article(raw, pmid)
-                doc["full_text_source"] = meta
-                doc["full_text_license"] = license_url
-                doc["full_text_rights_status"] = "article_license_verified"
+                if xml.find("./body") is None:
+                    raise ValueError("Full-text article body missing")
+                doc.update(
+                    full_text_source=meta,
+                    full_text_url=full_text_url,
+                    checked_on=meta.get("retrieved_at") or doc.get("checked_on"),
+                    full_text_sha256=meta.get("sha256"),
+                    full_text_license=license_url,
+                    full_text_status="found",
+                    full_text_rights_status="article_license_verified",
+                    access="public_full_text_xml",
+                )
+                sections = []
                 for sec in xml.findall(".//body//sec"):
                     head = " ".join(sec.findtext("title", "").split()) or sec.get("id")
                     if head:
-                        sections.extend((head, " ".join(p.itertext())) for p in sec.findall("p"))
+                        sections.extend(
+                            (head, " ".join(p.itertext()), sec.get("id") or p.get("id"))
+                            for p in sec.findall("p")
+                        )
+                if not sections:
+                    sections = [("Full text body", " ".join(xml.find("./body").itertext()), None)]
             except (OSError, ValueError, ET.ParseError) as exc:
-                doc["full_text_error"] = str(exc)[:120]
+                doc["full_text_status"] = "source_unavailable" if isinstance(exc, OSError) else "needs_manual_review"
+                if isinstance(exc, OSError):
+                    from radar.commercial.sources import source_failure_kind
+                    doc["full_text_source_outcome"] = source_failure_kind(exc)
+                doc["full_text_error"] = str(exc)[:160]
                 doc["full_text_rights_status"] = "not_confirmed"
         mentioned = set()
-        for area, body in sections:
-            for pos, sentence in enumerate(us.sentences(body)):
+        for paragraph_number, (area, body, section_id) in enumerate(sections, 1):
+            for sentence_number, sentence in enumerate(us.sentences(body), 1):
                 found = guide.extract(
                     sentence, title + " " + area, us.terms(selected["family_name_en"]), dictionary
                 )
@@ -301,25 +460,47 @@ def regional(country, selected, net, store, full=False):
                     continue
                 names = [x["name"] for x in found["drug_mentions"]]
                 mentioned.update(names)
+                display = guide.display_fields(sentence, found["target"], found["drug_mentions"], license_url)
+                has_full_text = doc.get("full_text_status") == "found"
                 candidates.append(
                     dict(
                         doc_id=doc["id"],
                         section=area,
-                        source_url=doc["url"],
+                        source_url=doc.get("full_text_url") or doc["url"],
                         original=" / ".join(names),
                         inns=names,
                         polarity=None,
-                        review_status="needs_manual_review",
+                        review_status="machine_extracted_needs_clinical_review" if has_full_text else "needs_manual_review",
                         timing=dict(edition=doc["edition"]),
                         consumer_drug_projection_allowed=False,
-                        locator=dict(pmid=pmid, sentence=pos + 1),
-                        statement="Совпадение с каталогом V2 в формулировке назначения. Страна, когорта и применимость требуют проверки.",
+                        locator=dict(
+                            pmid=pmid,
+                            pmcid=pmc or None,
+                            paragraph=paragraph_number,
+                            sentence=sentence_number,
+                            section_id=section_id,
+                            sentence_sha256=hashlib.sha256(sentence.encode()).hexdigest(),
+                            full_text_sha256=doc.get("full_text_sha256"),
+                        ),
+                        statement="Explicit treatment-directive candidate; verify the exact cohort, treatment position and complete regimen in the source.",
+                        cohort=display["cohort"],
+                        line=None,
+                        line_status="not_extracted",
+                        regimen_mentions=display["regimen_mentions"],
+                        fragment=display["fragment"],
+                        fragment_status=display["fragment_status"],
+                        source_status="found" if has_full_text else "found_metadata_only",
                     )
                 )
         doc["candidate_medicines"] = sorted(mentioned)
-    receipt.update(candidates=len(docs), total=(data or {}).get("hitCount"))
+    receipt.update(
+        candidates=len(docs),
+        total=(data or {}).get("hitCount"),
+        full_text_found=sum(d.get("full_text_status") == "found" for d in docs),
+        full_text_review_required=sum(d.get("full_text_status") == "needs_manual_review" for d in docs),
+        full_text_unavailable=sum(d.get("full_text_status") == "source_unavailable" for d in docs),
+    )
     return dict(documents=docs, guideline_candidates=candidates, discovery=dict(sources=[receipt]))
-
 
 def personal(store, code, pages):
     for r in links.records(store, kind="therapy"):
@@ -376,7 +557,7 @@ def _guideline_mention_fact(field, row, page, documents=None):
                   "No explicit positive/negative recommendation was extracted for this row.")
         return _missing_evidence("guideline_mention", page.get("country"), reason)
     doc = documents.get(row.get("doc_id"), {})
-    reviewed = row.get("review_status") in {"reviewed", "source_reviewed", "verified"}
+    reviewed = row.get("review_status") in {"reviewed", "source_reviewed", "verified", "indexed_verified"}
     return {
         "value": "positive_recommendation" if polarity == "positive" else "negative_recommendation",
         "unit": "guideline_mention", "status": "verified" if reviewed else "benchmark",
@@ -544,16 +725,45 @@ def attach(page, store):
     page["documents"] = list({d["id"]: d for d in page["documents"]}.values())
     checks = page.get("discovery", {}).get("sources", [])
     good = sum(len(page.get(k, [])) for k in FIELDS[:4])
+    # Normalize legacy adapter receipts before exposing them through the API.
+    # A missing status is never silently treated as a successful search.
+    for receipt in checks:
+        if not isinstance(receipt, dict) or receipt.get("source") == "Wikidata translation candidates":
+            continue
+        source = str(receipt.get("source") or "")
+        state = receipt.get("status")
+        checked_count = receipt.get("checked") or 0
+        matched_count = receipt.get("matched") or 0
+        total = receipt.get("total")
+        if state == "no_matches" or (state == "found" and total == 0 and "Europe PMC" in source):
+            receipt["status"] = "not_found_in_checked_search"
+        elif state == "checked_bounded":
+            receipt["status"] = "found" if matched_count else "not_found_in_checked_search"
+        elif not state:
+            if matched_count:
+                receipt["status"] = "found"
+            elif checked_count or total == 0:
+                receipt["status"] = "not_found_in_checked_search"
+            else:
+                receipt["status"] = "needs_manual_review"
+                receipt.setdefault("reason", "Source receipt had no explicit status or completed-search count.")
+
+    source_checks = [
+        x for x in checks
+        if x.get("source") != "Wikidata translation candidates"
+        and x.get("status") != "not_requested"
+    ]
+    source_statuses = {x.get("status") for x in source_checks}
+    checked = bool(source_statuses & {"found", "not_found_in_checked_search", "local_checked", "checked"})
+    unavailable = "source_unavailable" in source_statuses
+    manual = bool(source_statuses & {"needs_manual_review", "found_metadata_only"})
     status = (
-        "found"
-        if good
-        else (
-            "needs_manual_review"
-            if page["documents"]
-            else "source_unavailable"
-            if any(x.get("status") == "source_unavailable" for x in checks)
-            else "not_found_in_checked_search"
-        )
+        "found" if good else
+        "needs_manual_review" if page["documents"] or manual else
+        "partial" if "partial" in source_statuses or (checked and unavailable) else
+        "source_unavailable" if unavailable else
+        "not_found_in_checked_search" if checked else
+        "needs_manual_review"
     )
     page.update(
         status=status,
@@ -561,6 +771,10 @@ def attach(page, store):
         status_counts={
             k: sum(d.get("status") == k for d in page["documents"])
             for k in ("found", "needs_manual_review", "source_unavailable")
+        },
+        source_status_counts={
+            k: sum(x.get("status") == k for x in source_checks)
+            for k in ("found", "found_metadata_only", "not_found_in_checked_search", "needs_manual_review", "source_unavailable", "partial")
         },
         gap_reason=None if good else "Подтверждённых назначений в проверенной части источников нет.",
     )
@@ -587,7 +801,7 @@ def read_index(store):
 
 def cache_version(store):
     has_authorized = (store.home / "authorized_guidelines" / "manifest.json").exists()
-    return "official-asia-v7:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
+    return "official-asia-v9:" + links.fingerprint(store, INPUTS) + (":authorized-local" if has_authorized else "")
 
 
 def population_context(store, net, selected):
@@ -604,6 +818,16 @@ def population_context(store, net, selected):
             search = cohort_discovery.discover(Client(store, net), names[0], aliases=names[1:])
         except ValueError:
             search["status"] = "needs_manual_review"
+        except (SourceError, OSError) as exc:
+            from radar.commercial.sources import source_failure_kind
+            search = dict(
+                status="source_unavailable",
+                documents=[],
+                searches=[],
+                source_outcome=source_failure_kind(exc),
+                reason=str(exc)[:180],
+                usable_in_financial_model=False,
+            )
     return dict(
         literature=search,
         reference_observations=cohort_reference.matching(evidence["reference_records"], code, icd.key),
@@ -611,8 +835,17 @@ def population_context(store, net, selected):
     )
 
 
+def configure_therapy_literature_budget(net):
+    """Bound Europe PMC search and fullTextXML work while preserving cache-first reads."""
+    if net.live:
+        net.limit_optional_literature(
+            seconds=45, attempt_timeout=8, full_text_seconds=45, full_text_attempt_timeout=12
+        )
+
+
 def build(store, request, job):
     net = Network(store, request.live and request.icd_consent, job)
+    configure_therapy_literature_budget(net)
     authorized_root = store.home / "authorized_guidelines"
     has_authorized = (authorized_root / "manifest.json").exists()
     version = cache_version(store)
@@ -623,7 +856,9 @@ def build(store, request, job):
     def load_reference():
         return reference(store, net)
 
+    job.progress("Идентификация нозологии по МКБ-10")
     resolution = resolve(store, net, request, index, load_reference=load_reference)
+    job.progress("Идентификация нозологии завершена")
     s = resolution.get("selected")
     result = engine.build(request.query, index=index, selection=request.selection, discover_missing=False)
     if not s:
@@ -634,6 +869,7 @@ def build(store, request, job):
     else:
         result["resolution"] = resolution
     code = s["code"]
+    job.progress("Подготовка локальной карты и клинических фактов · " + code)
     old = personal_index.get("maps", {}).get(code)
     if old and not net.live and not has_authorized and old.get("version") == version:
         return dict(old, mode="personal_cache", resolution=result["resolution"],
@@ -642,10 +878,83 @@ def build(store, request, job):
     personal(store, code, pages)
     # Edition facts are independent of language resolution and network success.
     # Keep them separate from the old reviewed map and never promote to approval.
-    for country, source in (("US", va_guidelines), ("JP", jp_guideline_facts)):
+    for country, source in (
+        ("RU", ru_guideline_facts),
+        ("US", va_guidelines),
+        ("US", us_guideline_facts),
+        ("JP", jp_guideline_facts),
+        ("CN", cn_guideline_facts),
+    ):
         docs, rows = source.checked_facts(s)
+        if country == "JP":
+            if code == "N18":
+                job.preview("N18 · локальные CQ", {
+                    "document_ids": [doc.get("id") for doc in docs],
+                    "rows": [
+                        {
+                            "doc_id": row.get("doc_id"),
+                            "locator": row.get("locator"),
+                            "review_status": row.get("review_status"),
+                            "line_status": row.get("line_status"),
+                        }
+                        for row in rows
+                    ],
+                })
+            for doc in docs:
+                if doc.get("full_text_status") == "public_full_text_available_pending_runtime_fetch":
+                    if request.full_text:
+                        job.progress("Europe PMC fullTextXML · " + str(doc.get("pmcid") or "curated record"))
+                        fetch_curated_oa_full_text(doc, net)
+                        job.preview("N18 · curated full text", {
+                            "pmid": doc.get("pmid"),
+                            "pmcid": doc.get("pmcid"),
+                            "status": doc.get("full_text_status"),
+                            "source_outcome": doc.get("full_text_source_outcome"),
+                            "sha256": doc.get("full_text_sha256"),
+                            "license": doc.get("full_text_license"),
+                            "error": doc.get("full_text_error"),
+                            "source": {
+                                key: doc.get("full_text_source", {}).get(key)
+                                for key in ("url", "status", "source_outcome", "error", "sha256", "retrieved_at")
+                                if doc.get("full_text_source", {}).get(key) is not None
+                            },
+                        })
+                        job.progress("Europe PMC fullTextXML завершён · " + str(doc.get("pmcid") or "curated record"))
+                    else:
+                        doc["full_text_status"] = "not_requested"
+            for doc in docs:
+                if doc.get("pmcid") and doc.get("full_text_source"):
+                    receipt = doc["full_text_source"]
+                    pages[country].setdefault("discovery", {}).setdefault("sources", []).append(
+                        dict(
+                            source="Europe PMC full text · " + str(doc.get("pmcid")),
+                            status=receipt.get("status") or doc.get("full_text_status"),
+                            checked=1,
+                            matched=int(doc.get("full_text_status") == "found"),
+                            total=1,
+                            query_url=doc.get("full_text_url") or receipt.get("url"),
+                            sha256=doc.get("full_text_sha256") or receipt.get("sha256"),
+                            reason=doc.get("full_text_error") or receipt.get("error"),
+                            source_outcome=doc.get("full_text_source_outcome") or receipt.get("source_outcome"),
+                        )
+                    )
         pages[country]["documents"].extend(docs)
         pages[country].setdefault("guideline_evidence", []).extend(rows)
+        if docs:
+            pages[country].setdefault("discovery", {}).setdefault("sources", []).append(
+                dict(
+                    source=getattr(source, "SOURCE_NAME", source.__name__),
+                    status="found" if rows else "found_metadata_only",
+                    checked=len(docs), matched=len(docs), total=len(docs),
+                    query_url=docs[0].get("url"),
+                    reason="Manual source check of document metadata; clinical review/currentness not established",
+                    source_receipt=dict(
+                        checked_on=docs[0].get("checked_on"),
+                        access=docs[0].get("access"),
+                        metadata_only=not bool(rows),
+                    ),
+                )
+            )
     def russian_guidelines():
         from radar.ru_directive_names import NameIndex
         en, ru, sources = load_reference()
@@ -698,6 +1007,18 @@ def build(store, request, job):
             page = pages[country]
             try:
                 found = f.result()
+            except SourceError as exc:
+                from radar.commercial.sources import source_failure_kind
+                found = dict(
+                    discovery=dict(
+                        sources=[dict(
+                            source=label,
+                            status="source_unavailable",
+                            source_outcome=source_failure_kind(exc),
+                            error=str(exc)[:180],
+                        )]
+                    )
+                )
             except (ValueError, OSError, KeyError, TypeError) as exc:
                 found = dict(
                     discovery=dict(
@@ -712,18 +1033,26 @@ def build(store, request, job):
             receipts = found.get("source_receipts") or (found.get("discovery", {}).get("sources", []) if label == "Разрешённые локальные документы" else [])
             if receipts:
                 page.setdefault("source_receipts", []).extend(receipts)
+            job.progress(country + " · " + label + " · этап завершён")
             job.preview(country + " · " + label, found)
     for p in pages.values():
         attach(p, store)
     context = population_context(store, net, s)
+    job.preview("Когортные публикации · " + code, context.get("literature", {}))
     result.update(
         mode="local_and_discovery",
         catalog=links.series(store),
         version=version,
         updated=now(),
         sources=list(net.log.values()),
+        population_context=context,
+        literature_budget=(
+            net.literature_budget_report()
+            if getattr(net, "europe_pmc_budget", None) and hasattr(net, "literature_budget_report")
+            else None
+        ),
     )
     personal_index.update(index)
     personal_index.setdefault("maps", {})[code] = result
     job.commit(lambda: atomic(store.home / "therapy_map_index.json", personal_index))
-    return dict(result, population_context=context)
+    return result

@@ -72,8 +72,12 @@ newer dossier or finance UI:
 
 The held-out live-source check also runs `C34`, `osimertinib`,
 `канакинумаб`, `мацитентан` and `ралинепаг` in a fresh profile. These are
-source-path checks, not expected positive coverage; unavailable sources,
-missing cohorts and missing prices must remain explicitly unavailable.
+source-path checks, not expected positive coverage. The acceptance asserts
+resolved ICD selection, all four country status/source rows, all three cohort
+search-group statuses, commercial job/identity status, explicit reasons for
+unavailable registration/access/literature/cohort evidence, and source-backed
+provenance for any non-null eligible-patient or price input. Missing sources,
+cohorts and prices remain explicitly unavailable.
 
 The data-free exporter explicitly includes the three new `pharmaradar`
 modules, the registry hint adapter, and the HTTP test helper. The associated
