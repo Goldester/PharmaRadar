@@ -231,24 +231,63 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
   const selectedScenario=string(intake.selected_forecast_scenario)||"base"
   const scenarioOptions:Option[]=[["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]]
   const switchScenario=(name:string)=>{
-    if(!scenarioOptions.some(([key])=>key===name))return
-    const target=record(record(scenarioRows[name]).forecast_prefill)
-    const previous=record(record(record(scenarioRows[selectedScenario]).forecast_prefill).inputs)
-    const proposed=record(target.inputs)
+    if(!scenarioOptions.some(([key])=>key===name)||name===selectedScenario)return
     let next=structuredClone(draft)
-    if(!kind&&target.kind)next=put(next,[...d,"kind"],target.kind)
-    const activeKind=string(get(next,[...d,"kind"]))
-    for(const key of new Set([...Object.keys(previous),...Object.keys(proposed)])){
-      if(key in reviews||key in assumptions||key+"_by_year" in inputs)continue
-      // Preserve user edits and reviewed values; replace only unchanged auto-prefill.
-      if(key in inputs&&JSON.stringify(inputs[key])!==JSON.stringify(previous[key]))continue
-      if(!["access_fraction","share_fraction"].includes(key)&&activeKind!==target.kind)continue
-      next=put(next,[...p,key],proposed[key])
+    const currentPrefillPath:Path=[...intakePath,"scenarios",selectedScenario,"forecast_prefill","inputs"]
+    const currentPrefill=record(get(next,currentPrefillPath))
+    const currentInputs=record(get(next,p))
+    const storedCurrent={...currentPrefill,...currentInputs}
+    next=put(next,currentPrefillPath,storedCurrent)
+    const targetPrefill=record(get(next,[...intakePath,"scenarios",name,"forecast_prefill"]))
+    if(!kind&&targetPrefill.kind)next=put(next,[...d,"kind"],targetPrefill.kind)
+    const proposed=record(targetPrefill.inputs)
+    const nextInputs:Obj={...currentInputs}
+    for(const key of new Set([...Object.keys(storedCurrent),...Object.keys(proposed)])){
+      if(["base_year","horizon_years"].includes(key)&&!(key in proposed))continue
+      if(key in proposed)nextInputs[key]=proposed[key]
+      else delete nextInputs[key]
     }
+    next=put(next,p,nextInputs)
     next=put(next,[...intakePath,"selected_forecast_scenario"],name)
     setDraft(next);onDirty(JSON.stringify(next)!==JSON.stringify(original));setError("")
   }
   const events=list(model.events).map(record), flows=list(model.cash_flows).map(record)
+  const activeKind=kind||string(intake.multi_year_forecast&&record(intake.multi_year_forecast).suggested_demand_kind)||"chronic"
+  const inputUnits:Record<string,string>={
+    existing_eligible:"patients",new_eligible_annual:"patients_per_year",
+    eligible_episodes_annual:"episodes_per_year",eligible_due_annual:"courses_per_year",
+    access_fraction:"fraction",share_fraction:"fraction",
+    units_per_month:["chronic","staged"].includes(activeKind)?"packs_per_active_patient_month":"packs_per_course",
+    duration_months:"months",monthly_discontinuation_fraction:"fraction",
+    net_price_per_unit:"RUB_per_pack",variable_cost_per_unit:"RUB_per_treatment_unit",
+    royalty_fraction:"fraction",fixed_annual_cost:"RUB_per_year",
+    base_year:"calendar_year",horizon_years:"years",
+    access_fraction_by_year:"fraction",share_fraction_by_year:"fraction",
+  }
+  const stampEvidence=(value:unknown,scenario:string,unit:string):Obj=>{
+    const row=record(value)
+    if(row.status==="missing"||row.value==null)return row
+    const status=string(row.status)
+    const provenance=string(row.provenance_tier)||(status==="scenario"?"manual_scenario":status==="verified"?"direct":"source_estimate")
+    const confidence=string(row.confidence)||(status==="scenario"?"low":"medium")
+    const method=string(row.method)||(status==="scenario"?"User-entered scenario assumption.":"")
+    return {
+      ...row,
+      ...(string(row.unit)||unit?{unit:string(row.unit)||unit}:{}),
+      confidence,provenance_tier:provenance,
+      usable_in_financial_model:true,scenario_id:scenario,intake_scenario:scenario,
+      ...(method?{method}:{}),
+    }
+  }
+  const stampInputs=(value:Obj,scenario:string):Obj=>{
+    const out:Obj={}
+    for(const [key,raw] of Object.entries(value)){
+      if(Array.isArray(raw))out[key]=raw.map(entry=>stampEvidence(entry,scenario,inputUnits[key]||"fraction"))
+      else if(raw!==null&&typeof raw==="object")out[key]=stampEvidence(raw,scenario,inputUnits[key]||"")
+      else out[key]=raw
+    }
+    return out
+  }
   // The forecast engine accepts one evidence object per year for both annual profiles.
   const profiles=["access_fraction_by_year","share_fraction_by_year"]
   const profileLabels:Record<string,string>={
@@ -289,9 +328,33 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
       for(const [n,row] of events.entries())validateEvidence(row.conditional_probability,"Событие "+(n+1))
       for(const [n,row] of flows.entries())validateEvidence(row.amount,"Денежный поток "+(n+1))
       if(!dirty)return
+      // Stamp only values that passed editor validation; unknown values remain missing.
+      // Persist the active scenario independently before applying the packet.
+      let next=structuredClone(draft)
+      const stampedInputs=stampInputs(inputs,selectedScenario)
+      next=put(next,p,stampedInputs)
+      if(intake.schema){
+        const scenarioInputsPath:Path=[...intakePath,"scenarios",selectedScenario,"forecast_prefill","inputs"]
+        const existing=record(get(next,scenarioInputsPath))
+        next=put(next,scenarioInputsPath,{...existing,...stampedInputs})
+      }
+      const stampedAssumptions:Obj={}
+      for(const [key,value] of Object.entries(assumptions))stampedAssumptions[key]=stampEvidence(value,selectedScenario,inputUnits[key]||"")
+      next=put(next,[...d,"assumptions"],stampedAssumptions)
+      for(const [owner] of owners){
+        const rate=at([...m,"discount_rate",owner])
+        next=put(next,[...m,"discount_rate",owner],stampEvidence(rate,selectedScenario,"fraction"))
+      }
+      for(const [index,event] of events.entries()){
+        next=put(next,[...m,"events",index,"conditional_probability"],stampEvidence(event.conditional_probability,selectedScenario,"fraction"))
+      }
+      for(const [index,flow] of flows.entries()){
+        const currency=string(flow.currency)||string(model.currency)||string(at([...i,"currency"]))||"RUB"
+        next=put(next,[...m,"cash_flows",index,"amount"],stampEvidence(flow.amount,selectedScenario,currency))
+      }
       // The clinical identity bundle is not edited by this form. All changed
       // financial assumptions require a fresh explicit commercial approval.
-      const next=put(draft,["candidate","review"],{status:"pending"})
+      next=put(next,["candidate","review"],{status:"pending"})
       apply(next);onDirty(false)
     }catch(e){setError((e as Error).message)}
   }
@@ -301,7 +364,7 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
     <fieldset disabled={disabled}>
       {!!intake.schema&&<div className="line my-3">
         <Choice label="Сценарий автоматического заполнения" value={selectedScenario} options={scenarioOptions} change={switchScenario}/>
-        <p className="caption">Переключение заменяет только неизменённые автоматические входы. Ручные правки и решения по источникам сохраняются. Это выбор входов для одного расчёта, не автоматическое сравнение трёх маршрутов.</p>
+        <p className="caption">Правки сохраняются отдельно для выбранного сценария. При переключении загружаются его собственные входы; базовый год и горизонт остаются общими. Это выбор входов одного расчёта, не автоматическое сравнение маршрутов.</p>
       </div>}
       <details open><summary>Пациенты, доступ, назначения, цена</summary>
         {choice([...d,"kind"],"Тип спроса",kinds)}
