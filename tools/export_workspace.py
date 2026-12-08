@@ -23,7 +23,7 @@ MODULES = {
     "radar/commercial": """__main__ auto_finance auto_route_draft cashflow_engine catboost catboost_dossier chronic_sku cohort_coverage cohort_discovery cohort_estimate cohort_evidence
          cohort_reference cohort_reference_seed official_statistics official_statistics_seed scenario_ranges
          competitors demo_finance direct_review discovery dossier evidence_triage exposure_mix extended_regimen funnel_applicability identity_resolution indication_funnel label_dossiers
-         manifest market market_reference molecule_dossier multi_pack numeric_evidence patient_cashflow_adapter patient_forecast preliminary_potential
+         manifest market market_reference monte_carlo molecule_dossier multi_pack numeric_evidence patient_cashflow_adapter patient_forecast preliminary_potential
          presentation prices ranking_views registry_identity_hint regimen_candidates regimen_exposure report review ru_regimen_candidates source_catalog sku_finance source_market_evidence sources therapeutic_alternatives valuation workflow xlsx_export""",
     "phase_rank": "extract features historical_mira identity panel train verify",
     "phase_rank/multitarget": "calendar_time condition_vocabulary registry_targets target_definitions targets train train_population train_report train_selection",
@@ -33,7 +33,7 @@ FIXED = """README.md Windows.cmd start.sh tools/start.py .gitattributes .gitigno
     tools/accept_sources_live.py tools/build_demo_assets.py tools/import_demo_evidence.py
     tools/check_distribution.py tools/test_installed.py
     docs/packaging.md docs/finance-demo.md docs/engine-setup.md docs/workspace.md docs/sources.md
-    docs/ru-directive-names.md docs/ru-directive-scope.md docs/ru-class-directives.md docs/guideline-source-followup.md docs/authorized-asia-guidelines.md docs/cohort-discovery.md docs/cohort-reference.md docs/official-statistics.md docs/finance-scenario-ranges.md
+    docs/ru-directive-names.md docs/ru-directive-scope.md docs/ru-class-directives.md docs/guideline-source-followup.md examples/__init__.py examples/monte_carlo_synthetic.py docs/authorized-asia-guidelines.md docs/cohort-discovery.md docs/cohort-reference.md docs/official-statistics.md docs/finance-scenario-ranges.md docs/monte-carlo-prototype.md
     pharmaradar/sources.json pharmaradar/packages.json phase_rank/archives.json phase_rank/FEATURES.md
     radar/commercial/templates/cashflow_model.template.json radar/commercial/templates/patient_forecast.template.json
     radar/commercial/templates/commercial_dossier.template.json
