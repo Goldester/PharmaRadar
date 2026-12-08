@@ -145,10 +145,12 @@ For each route and owner perspective the result contains:
 - weighted P10/P50/P90 NPV;
 - successful and failed assumption-draw counts.
 
-The top-level successful count is the minimum successful company-perspective
-draw count across the four routes. Partner NPV is reported separately for
-localization and is never added to Izvarino NPV. runtime_ms is the measured
-wall time for the run.
+The top-level successful count is the minimum successful count across the
+four company perspectives and the localization partner perspective. Partner
+NPV is reported separately for localization and is never added to Izvarino
+NPV. runtime_ms is the measured wall time for the run. The audit trace retains
+the complete shared input vector (including values used to derive cohort size
+and monthly dispensing intensity) for the first three draws.
 
 ## Sensitivity comparison
 
