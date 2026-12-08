@@ -108,13 +108,18 @@ class ReviewApprovalTests(unittest.TestCase):
             },
             "registry_match": {
                 "exact_match": True, "nct": "NCT07363252", "source": deepcopy(source),
+                "conditions": ["EGFR-mutated NSCLC"],
                 "matched_search_terms": ["osimertinib"], "matched_interventions": ["osimertinib"],
                 "matched_intervention_types": ["DRUG"],
             },
-            "discovery": {"cohort": {
-                "nct": "NCT07363252", "source": deepcopy(source),
-                "interventions": [{"type": "DRUG", "name": "osimertinib"}],
-            }},
+            "discovery": {
+                "review_triage": {"focus_condition": "EGFR-mutated NSCLC"},
+                "cohort": {
+                    "nct": "NCT07363252", "source": deepcopy(source),
+                    "conditions": ["EGFR-mutated NSCLC"],
+                    "interventions": [{"type": "DRUG", "name": "osimertinib"}],
+                },
+            },
         }
         direct_review.validate_direct_selection(candidate)
         for mutate in (
