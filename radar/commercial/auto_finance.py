@@ -273,6 +273,11 @@ def _scenario_range_stress_inputs(scenario_rows):
 
     grid_fields = {
         "eligible_patients": ("existing_eligible", "Explicit model-population stress coordinate; not a Russian eligible-patient estimate or trial enrollment."),
+        "new_eligible_annual": ("new_eligible_annual", "Explicit annual new-eligible cohort stress coordinate; not measured incidence."),
+        "eligible_episodes_annual": ("eligible_episodes_annual", "Explicit annual eligible-episode stress coordinate; not an observed episode count."),
+        "eligible_due_annual": ("eligible_due_annual", "Explicit annual eligible-course stress coordinate; not an observed prevention cohort."),
+        "units_per_course": ("units_per_month", "Explicit model dispensing units per episode/course; not a verified pack regimen."),
+        "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "Explicit monthly discontinuation stress coordinate; not an observed persistence rate."),
         "manufacturer_net_rub_per_pack": ("net_price_per_unit", "Explicit price sensitivity; not an observed or contracted manufacturer-net price."),
         "access_fraction": ("access_fraction", "Conditional access sensitivity; not a measured access rate."),
         "share_fraction": ("share_fraction", "Conditional prescribing-share sensitivity; not a measured market share."),
@@ -362,6 +367,10 @@ def _build_scenario_ranges(draft, indication, nct, cohort_scope, protocol, contr
     route_conditions = _mapping(
         contract.get("route_conditions") or potential.get("route_conditions")
     )
+    suggested_kind = _mapping(
+        _mapping(scenario_rows.get("base")).get("patient_forecast_input_suggestions")
+    ).get("suggested_demand_kind") or "chronic"
+    scope["demand_kind"] = suggested_kind
     return build_scenario_ranges(
         scope,
         direct,
@@ -863,22 +872,38 @@ def forecast_prefill(intake, scenario_name):
     suggestions = _mapping(scenario.get("patient_forecast_input_suggestions"))
     source = _mapping(suggestions.get("inputs"))
     kind = suggestions.get("suggested_demand_kind")
+    effective_kind = kind or "chronic"
     fields = ("access_fraction", "share_fraction")
-    if kind == "chronic":
-        fields += ("existing_eligible", "units_per_month", "duration_months", "net_price_per_unit")
+    if effective_kind in ("chronic", "staged", "one_time"):
+        fields += ("existing_eligible", "new_eligible_annual")
+    elif effective_kind == "acute":
+        fields += ("eligible_episodes_annual",)
+    elif effective_kind == "prevention":
+        fields += ("eligible_due_annual",)
+    if effective_kind in ("chronic", "staged"):
+        fields += ("units_per_month", "duration_months", "monthly_discontinuation_fraction", "net_price_per_unit")
+    else:
+        fields += ("units_per_month", "net_price_per_unit")
     output = {}
 
-    # Only evidence-tiered ranges are copied into the forecast prefill. Stress
-    # grid coordinates remain visible in scenario_ranges but the route engine
-    # retains its separately labelled conditional grid for those missing fields.
+    # Explicit stress coordinates may enter a conditional sensitivity forecast
+    # only when the range helper marks that exact scenario coordinate usable.
+    # They remain scenario-only and never change source_inputs.
     range_scenario = _mapping(_mapping(intake.get("scenario_ranges")).get("scenarios"))
     range_inputs = _mapping(_mapping(range_scenario.get(scenario_name)).get("inputs"))
     range_fields = {
         "existing_eligible": ("eligible_patients", "patients"),
+        "new_eligible_annual": ("new_eligible_annual", "patients_per_year"),
+        "eligible_episodes_annual": ("eligible_episodes_annual", "episodes_per_year"),
+        "eligible_due_annual": ("eligible_due_annual", "courses_per_year"),
         "access_fraction": ("access_fraction", "fraction"),
         "share_fraction": ("share_fraction", "fraction"),
-        "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
+        "units_per_month": (
+            ("packs_per_treated_patient_year" if effective_kind in ("chronic", "staged") else "units_per_course"),
+            ("packs_per_active_patient_month" if effective_kind in ("chronic", "staged") else "packs_per_course"),
+        ),
         "duration_months": ("duration_months", "months"),
+        "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "fraction"),
         "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
     }
     for target, (source_field, unit) in range_fields.items():
@@ -889,6 +914,7 @@ def forecast_prefill(intake, scenario_name):
         tier = raw.get("provenance_tier")
         if (
             value is None or value < 0 or raw.get("status") != "scenario"
+            or raw.get("usable_in_financial_model") is not True
             or tier not in {"direct", "analog", "benchmark", "stress"}
         ):
             continue
@@ -899,13 +925,14 @@ def forecast_prefill(intake, scenario_name):
         record = deepcopy(raw)
         method = str(raw.get("method") or "Evidence-tiered scenario range.")
         assumption = str(raw.get("assumption") or "")
-        if target == "units_per_month":
+        if target == "units_per_month" and effective_kind in ("chronic", "staged"):
             value /= 12
             method += " 52-week pack equivalents divided by 12 months."
             assumption += " Constant monthly dispensing; expert confirmation required."
         record.update(
             value=value, unit=unit, status="scenario", method=method,
-            assumption="Evidence-tiered preliminary scenario; expert review required. " + assumption,
+            assumption="Explicit preliminary scenario; expert review required. " + assumption,
+            usable_in_financial_model=True,
             original_status=raw.get("original_status"),
             provenance_tier=tier, intake_scenario=scenario_name,
             prefill_basis="scenario_ranges",
@@ -922,6 +949,8 @@ def forecast_prefill(intake, scenario_name):
         if key == "units_per_month" and value <= 0:
             continue
         status = raw.get("status")
+        if raw.get("usable_in_financial_model") is False:
+            continue
         if status not in {"scenario", "verified", "estimate", "derived_estimate"}:
             continue
         method = raw.get("method") or raw.get("assumption")
@@ -935,6 +964,7 @@ def forecast_prefill(intake, scenario_name):
                        + str(raw.get("assumption") or method),
             confidence="low" if status == "scenario" or status == "derived_estimate" else "medium",
             original_status=status,
+            usable_in_financial_model=True,
             provenance_tier=("direct" if status == "verified" else
                              "source_estimate" if status == "estimate" else
                              "scenario_sensitivity"),

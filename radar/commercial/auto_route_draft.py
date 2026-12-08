@@ -77,6 +77,7 @@ def _assumption(value, field, detail, *, source=None, tier="broad_stress_grid"):
         raise ValueError("Non-finite conditional input: " + field)
     return {"value": value, "status": "scenario", "confidence": "low",
             "provenance_tier": tier, "policy_version": POLICY,
+            "usable_in_financial_model": True,
             "source": deepcopy(source), "method": detail,
             "assumption": NOTICE + " " + field + ": " + detail}
 
@@ -108,7 +109,11 @@ def _scenario_range_input(intake, scenario_name, field):
     scenarios = _mapping(_mapping(intake.get("scenario_ranges")).get("scenarios"))
     inputs = _mapping(_mapping(scenarios.get(scenario_name)).get("inputs"))
     record = _mapping(inputs.get(field))
-    if record.get("status") != "scenario" or _number(record.get("value")) is None:
+    if (
+        record.get("status") != "scenario"
+        or record.get("usable_in_financial_model") is not True
+        or _number(record.get("value")) is None
+    ):
         return None
     return deepcopy(record)
 
@@ -150,10 +155,17 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         fields += ("monthly_discontinuation_fraction",)
     range_fields = {
         "existing_eligible": ("eligible_patients", "patients"),
+        "new_eligible_annual": ("new_eligible_annual", "patients_per_year"),
+        "eligible_episodes_annual": ("eligible_episodes_annual", "episodes_per_year"),
+        "eligible_due_annual": ("eligible_due_annual", "courses_per_year"),
         "access_fraction": ("access_fraction", "fraction"),
         "share_fraction": ("share_fraction", "fraction"),
-        "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
+        "units_per_month": (
+            ("packs_per_treated_patient_year" if kind in ("chronic", "staged") else "units_per_course"),
+            ("packs_per_active_patient_month" if kind in ("chronic", "staged") else "packs_per_course"),
+        ),
         "duration_months": ("duration_months", "months"),
+        "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "fraction"),
         "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
     }
     inputs = {}
@@ -161,63 +173,41 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         if field in ("variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost"):
             continue
         if field in manual:
-            raw = manual[field]
+            raw = deepcopy(manual[field])
             if raw.get("status") not in ("verified", "estimate", "scenario"):
                 raise ValueError("Unsupported manual forecast evidence: " + field)
+            if raw.get("usable_in_financial_model") is False:
+                raise ValueError("Conditional forecast input is explicitly marked unusable: " + field)
             inputs[field] = raw
             continue
-        raw = preferred.get(field)
-        if not isinstance(raw, dict):
+        raw = deepcopy(preferred.get(field)) if isinstance(preferred.get(field), dict) else None
+        if raw is None:
             mapping = range_fields.get(field)
             if mapping:
                 range_field, unit = mapping
                 raw = _scenario_range_input(intake, name, range_field)
                 if raw:
                     value = _number(raw.get("value"))
-                    if field == "units_per_month" and value is not None:
+                    if field == "units_per_month" and kind in ("chronic", "staged") and value is not None:
                         value /= 12
                     raw.update(
                         value=value, unit=unit, status="scenario",
                         assumption="Conditional scenario input from PR35 ranges; expert review required. "
                                    + str(raw.get("assumption") or ""),
                         prefill_basis="scenario_ranges", intake_scenario=name,
+                        usable_in_financial_model=True,
                     )
-        if isinstance(raw, dict) and (field in ("access_fraction", "share_fraction") or kind == "chronic"):
-            inputs[field] = deepcopy(raw)
-            continue
-        if field == "duration_months" and kind not in ("chronic", "staged"):
-            inputs[field] = _assumption(1, field, "Single course accounting period, not clinical duration.", tier="stress")
-            inputs[field]["unit"] = "months"
-        else:
-            inputs[field] = _grid(field, index)
-    # A comparable foreign exposure is only a price anchor. Apply explicit
-    # low-confidence realization factors and the SAME model annual exposure;
-    # never copy foreign list/payer price into observed Russian net.
-    if kind == "chronic" and "net_price_per_unit" not in manual and "net_price_per_unit" not in inputs:
-        price_context = _mapping(intake.get("price_context"))
-        band = _mapping(price_context.get("foreign_comparator_reference_band"))
-        comparable = [row for row in band.get("observations", [])
-                      if isinstance(row, dict) and row.get("basis") == "52_week_equivalents"
-                      and row.get("status") == "reference_only"
-                      and row.get("unit") == "RUB_per_exposure"
-                      and _number(row.get("value")) is not None
-                      and _number(row.get("value")) > 0 and row.get("source")]
-        if comparable:
-            values = sorted(_number(row["value"]) for row in comparable)
-            anchor = (values[0], (values[0] + values[-1]) / 2, values[-1])[index]
-            factor = (.35, .55, .75)[index]
-            annual_units = 12 * _v(inputs["units_per_month"])
-            if annual_units > 0:
-                inputs["net_price_per_unit"] = _assumption(
-                    anchor * factor / annual_units, "net_price_per_unit",
-                    "Comparable foreign full-year exposure in RUB × hypothetical local net realization "
-                    + str(factor) + " / (12 × model monthly dispensing units). Not Russian net.",
-                    source=comparable, tier="comparable_reference",
-                )
-                inputs["net_price_per_unit"].update(
-                    unit="RUB_per_pack", confidence="very_low",
-                    provenance_tier="comparable_reference",
-                )
+        if field == "duration_months" and kind not in ("chronic", "staged") and raw is None:
+            raw = _assumption(
+                1, field, "Single-course accounting period; not clinical treatment duration.", tier="stress"
+            )
+            raw["unit"] = "months"
+        if not isinstance(raw, dict) or _number(raw.get("value")) is None:
+            raise ValueError("Conditional scenario blocked: missing required input " + field)
+        if raw.get("usable_in_financial_model") is False:
+            raise ValueError("Conditional scenario blocked: input is explicitly marked unusable " + field)
+        inputs[field] = raw
+
     inputs.update(
         base_year=_assumption(start, "base_year", "First conditional launch calendar year.", tier="stress"),
         horizon_years=_assumption(horizon, "horizon_years", "Explicit multi-year sensitivity horizon.", tier="stress"),
@@ -230,49 +220,48 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         "localization": "localization.manufacturing_service",
         "rights_acquisition": "rights_acquisition.product_cogs",
     }.get(route, "variable_cost_per_unit")
-    variable = manual.get("variable_cost_per_unit") or _scenario_range_input(intake, name, variable_field)
+    variable = deepcopy(manual.get("variable_cost_per_unit")) if manual.get("variable_cost_per_unit") else _scenario_range_input(intake, name, variable_field)
     if variable is None:
-        variable = _scenario_range_input(intake, name, "variable_cost_per_unit")
-    if variable is not None:
-        variable = deepcopy(variable)
-        variable.update(unit="RUB_per_treatment_unit", status="scenario",
-                        prefill_basis="scenario_ranges", intake_scenario=name)
-        inputs["variable_cost_per_unit"] = variable
-    else:
-        price = _v(inputs["net_price_per_unit"])
-        rate = _grid("partner_fee_fraction" if route == "localization" else "cogs_fraction", index)
-        detail = (
-            "Scenario net price × " + str(_v(rate)) + " RUB per model unit; "
-            + ("contract manufacturing fee" if route == "localization" else "product COGS")
-        )
-        variable = _assumption(price * _v(rate), "variable_cost_per_unit", detail, tier="stress")
-        variable.update(unit="RUB_per_treatment_unit", confidence="very_low",
-                        provenance_tier="derived_stress", method=detail,
-                        assumption="Derived stress cost only; no observed SKU COGS or manufacturing quote.")
-        inputs["variable_cost_per_unit"] = variable
+        raise ValueError("Conditional scenario blocked: missing required route cost " + variable_field)
+    if variable.get("usable_in_financial_model") is False:
+        raise ValueError("Conditional scenario blocked: route cost is explicitly marked unusable " + variable_field)
+    variable.update(
+        unit="RUB_per_treatment_unit", status="scenario",
+        prefill_basis="scenario_ranges" if variable.get("scenario_id") else variable.get("prefill_basis"),
+        intake_scenario=name,
+    )
+    inputs["variable_cost_per_unit"] = variable
 
     royalty_field = {
         "licensing": "licensing.royalty",
         "rights_acquisition": "rights_acquisition.royalty",
-    }.get(route, "royalty_fraction")
-    royalty = manual.get("royalty_fraction") or _scenario_range_input(intake, name, royalty_field)
-    if royalty is None:
-        if route in ("licensing", "rights_acquisition"):
-            royalty = _grid("royalty_fraction", index)
-        else:
-            royalty = _assumption(
-                0, "royalty_fraction",
-                "No separate royalty in this hypothetical non-licensing structure.", tier="stress",
-            )
-            royalty.update(unit="fraction_of_net_sales", confidence="very_low", provenance_tier="stress")
-    inputs["royalty_fraction"] = deepcopy(royalty)
+    }.get(route)
+    if royalty_field:
+        royalty = deepcopy(manual.get("royalty_fraction")) if manual.get("royalty_fraction") else _scenario_range_input(intake, name, royalty_field)
+        if royalty is None:
+            raise ValueError("Conditional scenario blocked: missing required route cost " + royalty_field)
+        if royalty.get("usable_in_financial_model") is False:
+            raise ValueError("Conditional scenario blocked: route cost is explicitly marked unusable " + royalty_field)
+        royalty.update(unit="fraction", status="scenario", intake_scenario=name)
+    else:
+        royalty = _assumption(
+            0, "royalty_fraction", "No royalty in the own-development or contract-manufacturing route under this model.",
+            tier="stress",
+        )
+        royalty["unit"] = "fraction"
+    inputs["royalty_fraction"] = royalty
 
     fixed_field = {
         "development": "development.commercialization",
         "rights_acquisition": "rights_acquisition.commercialization",
     }.get(route, "fixed_annual_cost")
-    fixed = manual.get("fixed_annual_cost") or _scenario_range_input(intake, name, fixed_field)
-    inputs["fixed_annual_cost"] = deepcopy(fixed or _grid("fixed_annual_cost", index))
+    fixed = deepcopy(manual.get("fixed_annual_cost")) if manual.get("fixed_annual_cost") else _scenario_range_input(intake, name, fixed_field)
+    if fixed is None:
+        raise ValueError("Conditional scenario blocked: missing required route cost " + fixed_field)
+    if fixed.get("usable_in_financial_model") is False:
+        raise ValueError("Conditional scenario blocked: route cost is explicitly marked unusable " + fixed_field)
+    fixed.update(unit="RUB_per_year", status="scenario", intake_scenario=name)
+    inputs["fixed_annual_cost"] = fixed
     return inputs
 
 def _case(packet, intake, name, index, kind, route, base_year, horizon):
@@ -304,7 +293,9 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
     flows = []
     def upfront(field, category=None, owner="izvarino", year=0, conditional=False, range_field=None):
         amount = _scenario_range_input(intake, name, range_field) if range_field else None
-        flows.append(_flow(field, owner, category or field, year, amount or _grid(field, index), conditional=conditional))
+        if amount is None:
+            raise ValueError("Conditional scenario blocked: missing required route cost " + str(range_field or field))
+        flows.append(_flow(field, owner, category or field, year, amount, conditional=conditional))
     upfront("regulatory", range_field=("development.regulatory" if route == "development" else "regulatory"))
     if route == "development":
         upfront("clinical_development", range_field="development.clinical_development")
@@ -316,7 +307,9 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
         upfront("acquisition_milestone", year=1, conditional=True,
                 range_field="rights_acquisition.acquisition_milestone")
     else:
-        transfer = _scenario_range_input(intake, name, "localization.technology_transfer_fee") or _grid("technology_transfer_fee", index)
+        transfer = _scenario_range_input(intake, name, "localization.technology_transfer_fee")
+        if transfer is None:
+            raise ValueError("Conditional scenario blocked: missing required route cost localization.technology_transfer_fee")
         flows.extend((_flow("transfer_paid", "izvarino", "technology_transfer_fee", 0, transfer, transfer="transfer"),
                       _flow("transfer_received", "manufacturing_partner", "technology_transfer_revenue", 0,
                             transfer, transfer="transfer", inflow=True)))
@@ -339,17 +332,12 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
                           _flow(tx + "_received", "manufacturing_partner", "manufacturing_revenue", y, cost,
                                 conditional=True, transfer=tx, inflow=True)))
             partner_cost_input = _scenario_range_input(intake, name, "localization.production_cogs")
-            if partner_cost_input is not None:
-                partner_amount = _derived_amount(
-                    units * _v(partner_cost_input), "partner_production_cost", partner_cost_input,
-                    "Forecast treatment units × partner production COGS per treatment unit.",
-                )
-            else:
-                partner_rate = _v(_grid("partner_cost_fraction", index))
-                partner_amount = _derived_amount(
-                    variable * partner_rate, "partner_production_cost", inputs["variable_cost_per_unit"],
-                    "Contract manufacturing fee × partner cost ratio " + str(partner_rate) + ".",
-                )
+            if partner_cost_input is None:
+                raise ValueError("Conditional scenario blocked: missing required route cost localization.production_cogs")
+            partner_amount = _derived_amount(
+                units * _v(partner_cost_input), "partner_production_cost", partner_cost_input,
+                "Forecast treatment units × partner production COGS per treatment unit.",
+            )
             flows.append(_flow("partner_cogs_" + str(y), "manufacturing_partner", "production_cogs", y,
                                partner_amount, conditional=True))
         else:
@@ -402,6 +390,20 @@ def build_route_draft(packet, *, as_of=None):
     kind = decisions.get("kind") or _mapping(intake.get("multi_year_forecast")).get("suggested_demand_kind") or "chronic"
     if kind not in REQUIRED:
         raise ValueError("Unknown demand kind")
+    readiness = _mapping(_mapping(intake.get("scenario_ranges")).get("readiness"))
+    if readiness.get("can_calculate_npv") is not True:
+        blockers = deepcopy(readiness.get("calculation_blockers") or [])
+        if not blockers:
+            blockers = [{
+                "scenario": name, "field": "scenario_ranges.readiness.can_calculate_npv",
+                "reason": readiness.get("reason") or "Required scenario inputs are incomplete or not usable.",
+            } for name in SCENARIOS]
+        return {
+            "schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY,
+            "conditional_notice": NOTICE, "status": "blocked",
+            "molecule": candidate.get("label"), "indication": candidate.get("indication"),
+            "readiness": deepcopy(readiness), "blockers": blockers, "routes": {},
+        }
     manual = _manual_inputs(packet)
     start = manual.get("base_year", {}).get("value")
     years = manual.get("horizon_years", {}).get("value")
@@ -409,10 +411,29 @@ def build_route_draft(packet, *, as_of=None):
     horizon = int(years) if years is not None and isinstance(years, (int, float)) and int(years) == years else 5
     if not 1900 <= base_year <= 2199 or not 1 <= horizon <= 29:
         raise ValueError("Недопустимый год или горизонт условного прогноза.")
-    return {"schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY, "conditional_notice": NOTICE,
+    routes = {}
+    try:
+        for route in ROUTES:
+            cases = {}
+            for index, name in enumerate(SCENARIOS):
+                cases[name] = _case(packet, intake, name, index, kind, route, base_year, horizon)
+            routes[route] = {"cases": cases}
+    except (KeyError, TypeError, ValueError) as exc:
+        return {
+            "schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY,
+            "conditional_notice": NOTICE, "status": "blocked",
             "molecule": candidate.get("label"), "indication": candidate.get("indication"),
-            "routes": {route: {"cases": {name: _case(packet, intake, name, index, kind, route, base_year, horizon)
-                        for index, name in enumerate(SCENARIOS)}} for route in ROUTES}}
+            "readiness": deepcopy(readiness),
+            "blockers": [{"route": route, "scenario": name, "field": "conditional_model",
+                          "reason": str(exc)}],
+            "routes": {},
+        }
+    return {
+        "schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY,
+        "conditional_notice": NOTICE, "status": "ready",
+        "molecule": candidate.get("label"), "indication": candidate.get("indication"),
+        "readiness": deepcopy(readiness), "routes": routes,
+    }
 
 
 def validate_conditional_ledger(case, route, scenario):
@@ -435,6 +456,15 @@ def validate_conditional_ledger(case, route, scenario):
     def expect(owner, category, year, amount):
         expected[(owner, category, year)] = amount
     intake = _mapping(_mapping(case["candidate"].get("research_context")).get("auto_finance_intake"))
+    range_set = _mapping(intake.get("scenario_ranges"))
+    readiness = _mapping(range_set.get("readiness"))
+    scenario_set = _mapping(_mapping(range_set.get("scenarios")).get(scenario))
+    if readiness.get("can_calculate_npv") is not True:
+        raise ValueError("Conditional route NPV blocked: scenario-range readiness is incomplete")
+    if scenario_set.get("usable_in_financial_model") is not True:
+        raise ValueError("Conditional route NPV blocked: selected scenario is not usable in the financial model")
+    if any(_mapping(value).get("usable_in_financial_model") is False for value in inputs.values()):
+        raise ValueError("Conditional route NPV blocked: a forecast input is explicitly marked unusable")
     partner_cost_input = _scenario_range_input(intake, scenario, "localization.production_cogs")
     for row in annual:
         year = row["year_index"] + 1

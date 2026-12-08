@@ -62,6 +62,8 @@ def _evidence(item, name, *, allow_missing=False, fraction=False, discount=False
         return None
     if value is None or isinstance(value, bool) or not isinstance(value, (int, float)) or not isfinite(value):
         raise ValueError(f"{name}: value must be a finite number")
+    if item.get("usable_in_financial_model") is False:
+        raise ValueError(f"{name}: input is explicitly marked unusable in the financial model")
     if fraction and not 0 <= value <= 1:
         raise ValueError(f"{name}: probability must be between 0 and 1")
     if discount and value <= -1:

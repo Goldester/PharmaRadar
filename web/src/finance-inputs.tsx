@@ -135,7 +135,15 @@ function AutoFinanceIntake({packet}:{packet:Obj}){
     <p>Предварительные сведения и сценарные предложения. Не являются подтверждённым финансовым расчётом. Требуются два экспертных подтверждения.</p>
     <details open><summary>Фактические входы и пробелы</summary>{table(facts)}</details>
     {Object.keys(ranges).length>0&&<details open><summary>Диапазоны помощника: источники, уверенность и три сценария</summary>
-      <p>Готовность: {renderValue(readiness.status)||"не указана"} · минимальная уверенность: {renderValue(readiness.confidence_floor)||"не указана"}. Диапазоны не подтверждают факты и сами по себе не разрешают NPV: {renderValue(readiness.reason)||"требуется экспертная проверка"}.</p>
+      <p>Готовность: {renderValue(readiness.status)||"не указана"} · минимальная уверенность: {renderValue(readiness.confidence_floor)||"не указана"} · условный NPV: {readiness.can_calculate_npv===true?"допустим после двух подтверждений":"заблокирован"}.</p>
+      <p>{renderValue(readiness.reason)||"Требуется экспертная проверка."}</p>
+      {list(readiness.calculation_blockers).length>0&&<div role="alert" className="notice warn">
+        <strong>Блокеры условного расчёта</strong>
+        <ul>{list(readiness.calculation_blockers).map((item,index)=>{
+          const blocker=record(item)
+          return <li key={index}>{renderValue(blocker.scenario)} · {renderValue(blocker.field)}: {renderValue(blocker.reason)}</li>
+        })}</ul>
+      </div>}
       {table(ranges)}
       <h3>Осуществимость маршрутов</h3>
       {Object.entries(routeConditions).map(([route,value])=>{

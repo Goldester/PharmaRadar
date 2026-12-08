@@ -19,6 +19,11 @@ ROUTES = ("development", "licensing", "localization", "rights_acquisition")
 
 FIELD_UNITS = {
     "eligible_patients": "patients_RU",
+    "new_eligible_annual": "patients_per_year",
+    "eligible_episodes_annual": "episodes_per_year",
+    "eligible_due_annual": "courses_per_year",
+    "units_per_course": "packs_per_course",
+    "monthly_discontinuation_fraction": "fraction",
     "access_fraction": "fraction_of_eligible",
     "share_fraction": "fraction_of_accessible",
     "duration_months": "months_per_patient_course",
@@ -53,13 +58,14 @@ FIELD_UNITS = {
 }
 
 FRACTION_FIELDS = {
-    "access_fraction", "share_fraction", "royalty_fraction",
+    "access_fraction", "share_fraction", "royalty_fraction", "monthly_discontinuation_fraction",
     "licensing.royalty", "rights_acquisition.royalty",
 }
-INTEGER_FIELDS = {"eligible_patients", "duration_months"}
-COHORT_FIELDS = {"eligible_patients"}
+INTEGER_FIELDS = {"eligible_patients", "new_eligible_annual", "eligible_episodes_annual", "eligible_due_annual", "duration_months"}
+COHORT_FIELDS = {"eligible_patients", "new_eligible_annual", "eligible_episodes_annual", "eligible_due_annual"}
 NO_GENERIC_BENCHMARK = {
-    "eligible_patients", "duration_months", "manufacturer_net_rub_per_pack",
+    "eligible_patients", "new_eligible_annual", "eligible_episodes_annual", "eligible_due_annual",
+    "duration_months", "manufacturer_net_rub_per_pack",
     "comparator_annual_cost_rub", "packs_per_treated_patient_year",
 }
 BROAD_BENCHMARK_FIELDS = {
@@ -82,7 +88,52 @@ ROUTE_COST_FIELDS = tuple(
 )
 REVERSE_SCENARIO_FIELDS = {
     "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost", "regulatory", "comparator_annual_cost_rub",
+    "monthly_discontinuation_fraction",
     *ROUTE_COST_FIELDS,
+}
+
+MARKET_MODEL_FIELDS = {
+    "chronic": (
+        "eligible_patients", "new_eligible_annual", "access_fraction", "share_fraction",
+        "duration_months", "packs_per_treated_patient_year", "manufacturer_net_rub_per_pack",
+        "monthly_discontinuation_fraction",
+    ),
+    "staged": (
+        "eligible_patients", "new_eligible_annual", "access_fraction", "share_fraction",
+        "duration_months", "packs_per_treated_patient_year", "manufacturer_net_rub_per_pack",
+        "monthly_discontinuation_fraction",
+    ),
+    "one_time": (
+        "eligible_patients", "new_eligible_annual", "access_fraction", "share_fraction",
+        "units_per_course", "manufacturer_net_rub_per_pack",
+    ),
+    "acute": (
+        "eligible_episodes_annual", "access_fraction", "share_fraction",
+        "units_per_course", "manufacturer_net_rub_per_pack",
+    ),
+    "prevention": (
+        "eligible_due_annual", "access_fraction", "share_fraction",
+        "units_per_course", "manufacturer_net_rub_per_pack",
+    ),
+}
+ROUTE_FINANCE_FIELDS = {
+    "development": (
+        "regulatory", "development.clinical_development",
+        "development.product_cogs", "development.commercialization",
+    ),
+    "licensing": (
+        "regulatory", "licensing.license_upfront", "licensing.license_milestone",
+        "licensing.royalty", "variable_cost_per_unit", "fixed_annual_cost",
+    ),
+    "localization": (
+        "regulatory", "localization.technology_transfer_fee", "localization.capex",
+        "localization.manufacturing_service", "localization.production_cogs", "fixed_annual_cost",
+    ),
+    "rights_acquisition": (
+        "regulatory", "rights_acquisition.rights_acquisition",
+        "rights_acquisition.acquisition_milestone", "rights_acquisition.royalty",
+        "rights_acquisition.product_cogs", "rights_acquisition.commercialization",
+    ),
 }
 
 ROUTE_REQUIREMENTS = {
@@ -533,7 +584,9 @@ def _scenario_input(range_record, field, scenario):
             if value is None else
             str(range_record.get("assumption") or "") + " Scenario coordinate: " + scenario + "."
         ),
-        usable_in_financial_model=False,
+        usable_in_financial_model=value is not None and _text(range_record.get("method")) and _text(
+            range_record.get("assumption")
+        ),
     )
     return result
 
@@ -592,19 +645,50 @@ def build_scenario_ranges(
         )
         for field in fields
     }
+    demand_kind = target.get("demand_kind") or "chronic"
+    required_market_fields = MARKET_MODEL_FIELDS.get(demand_kind)
+    required_fields = set(required_market_fields or ())
+    for route_fields in ROUTE_FINANCE_FIELDS.values():
+        required_fields.update(route_fields)
+    scenario_blockers = {}
     scenarios = {}
     for scenario in SCENARIOS:
+        inputs = {
+            field: _scenario_input(ranges[field], field, scenario)
+            for field in fields
+        }
+        missing_for_scenario = [
+            field for field in fields if inputs[field].get("value") is None
+        ]
+        blockers = []
+        if required_market_fields is None:
+            blockers.append({
+                "field": "demand_kind",
+                "reason": "No scenario-range contract is defined for demand model " + str(demand_kind),
+            })
+        for field in sorted(required_fields):
+            record = inputs.get(field) or {}
+            value = _number(record.get("value"))
+            if (
+                value is None
+                or record.get("status") != "scenario"
+                or record.get("usable_in_financial_model") is not True
+                or not _text(record.get("method"))
+                or not _text(record.get("assumption"))
+                or record.get("scenario_id") != scenario
+            ):
+                blockers.append({
+                    "field": field,
+                    "reason": record.get("missing_reason")
+                    or "Required numeric scenario coordinate with unit, provenance, method and assumption is unavailable.",
+                })
+        scenario_blockers[scenario] = blockers
         scenarios[scenario] = {
             "scenario_id": scenario,
-            "inputs": {
-                field: _scenario_input(ranges[field], field, scenario)
-                for field in fields
-            },
-            "missing_inputs": [
-                field for field in fields
-                if ranges[field].get(scenario) is None
-            ],
-            "usable_in_financial_model": False,
+            "inputs": inputs,
+            "missing_inputs": missing_for_scenario,
+            "calculation_blockers": blockers,
+            "usable_in_financial_model": not blockers,
         }
 
     condition_keys = {
@@ -646,6 +730,12 @@ def build_scenario_ranges(
         if item.get("confidence") in _CONFIDENCE_ORDER
     ]
     confidence = min(confidences, key=lambda value: _CONFIDENCE_ORDER[value]) if confidences else None
+    calculation_blockers = [
+        {"scenario": scenario, **blocker}
+        for scenario in SCENARIOS
+        for blocker in scenario_blockers[scenario]
+    ]
+    can_calculate = not calculation_blockers
     return {
         "schema": SCHEMA,
         "policy_version": POLICY_VERSION,
@@ -655,18 +745,29 @@ def build_scenario_ranges(
         "scenarios": scenarios,
         "route_conditions": route_output,
         "readiness": {
-            "status": "partial" if missing else "scenario_ready_for_review",
+            "status": "conditional_scenario_ready" if can_calculate else "partial",
             "scenario_count": len(SCENARIOS),
             "missing_inputs": missing,
+            "calculation_blockers": calculation_blockers,
+            "required_fields": sorted(required_fields),
             "confidence_floor": confidence,
-            "can_calculate_npv": False,
-            "reason": "Range generation does not approve evidence or replace the reviewed forecast and route cash-flow engines.",
+            "can_calculate_npv": can_calculate,
+            "calculation_mode": "conditional_scenario_only",
+            "reason": (
+                "All required market and route-cost coordinates are explicit numeric scenario inputs. "
+                "This permits a conditional sensitivity calculation after both approvals; it does not "
+                "verify source facts, route rights, manufacturing feasibility or a commercial decision."
+                if can_calculate else
+                "At least one required scenario coordinate is missing or not usable. Revenue, NPV and "
+                "thresholds must remain blocked until the listed fields are supplied."
+            ),
         },
         "limitations": [
             "Original factual source inputs are never modified or promoted.",
             "A clinical-trial enrollment or follow-up duration is not a Russian eligible cohort or patient treatment duration.",
             "A payer ceiling, foreign comparator or observed non-net price is not manufacturer net.",
             "Rights, site qualification and production capability remain separate route conditions.",
-            "Stress-only coordinates are not empirical industry benchmarks.",
+            "Stress-only coordinates are not empirical industry benchmarks; any resulting NPV is conditional sensitivity only.",
         ],
     }
+
