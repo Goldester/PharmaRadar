@@ -25,8 +25,20 @@ def run(client, *, timeout=150, **operation):
         if job["status"] in ("failed", "cancelled"):
             return {"job_status": job["status"], "error": job["error"]}
         sleep(0.5)
+    # Capture the server snapshot before cancellation. In particular, keep the
+    # last completed progress stage and country/source previews for a timed-out
+    # live acceptance run; otherwise a timeout erases the only useful evidence.
+    snapshot = client.get(url).json()
     client.delete(url, headers={"X-PharmaRadar": "1"}).raise_for_status()
-    return {"job_status": "timeout"}
+    return {
+        "job_status": "timeout",
+        "error": snapshot.get("error"),
+        "_acceptance_diagnostics": {
+            "status": snapshot.get("status"),
+            "progress": snapshot.get("progress"),
+            "partial": snapshot.get("partial") or {},
+        },
+    }
 
 
 def source_states(rows):
