@@ -262,6 +262,10 @@ def assert_parity(client, ident, result, source_facts=None):
             close(threshold_rows[0][6], summary[route]["threshold"])
             threshold = break_even.get(route) or {}
             assert threshold_rows[0][1] == _cell(threshold.get("status"))
+            assert threshold_rows[0][7] == _cell(threshold.get("price_unit"))
+            assert threshold_rows[0][8] == _cell(threshold.get("basis"))
+            assert threshold_rows[0][9] == _cell(threshold.get("limitation"))
+            assert threshold_rows[0][10] == _cell(threshold.get("npv_basis"))
             route_record = route_records.get(route) or {}
             route_scenarios = route_record.get("scenarios") or {}
             feasibility = (route_scenarios.get("base") or {}).get("feasibility") or {}
@@ -270,7 +274,7 @@ def assert_parity(client, ident, result, source_facts=None):
                 + list(feasibility.get("blocking_evidence") or [])
             )
             assert expected_blockers, "QA fixture omitted route feasibility blockers: " + route
-            blocker_cell = str(threshold_rows[0][13] or "")
+            blocker_cell = str(threshold_rows[0][16] or "")
             if feasibility.get("status"):
                 status_label = _cell("Статус осуществимости маршрута: " + _label_token(str(feasibility["status"])))
                 assert status_label in blocker_cell, "XLSX omitted route feasibility status: " + route
@@ -288,7 +292,7 @@ def assert_parity(client, ident, result, source_facts=None):
                 )
             route_action = route_decision.get("next_action")
             if route_action:
-                assert route_action in str(threshold_rows[0][14]), (
+                assert route_action in str(threshold_rows[0][17]), (
                     "XLSX omitted route feasibility next action: " + str((route, route_action))
                 )
         evidence_rows = list(book["Доказательства"].values)
