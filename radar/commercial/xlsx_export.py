@@ -710,7 +710,7 @@ def _decision_rows(result):
         feasibility = route_feasibility.get(route) or {}
         blockers = list(item.get("blockers") or [])
         if feasibility.get("status"):
-            blockers.append("Статус осуществимости маршрута: " + str(feasibility["status"]))
+            blockers.append("Статус осуществимости маршрута: " + _label_token(str(feasibility["status"])))
         blockers.extend(feasibility.get("blockers") or [])
         blockers = list(dict.fromkeys(blockers))
         actions = [item.get("next_action"), feasibility.get("next_action")]
