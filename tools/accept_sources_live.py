@@ -23,7 +23,15 @@ def run(client, *, timeout=150, **operation):
         if job["status"] == "done":
             return job["result"]
         if job["status"] in ("failed", "cancelled"):
-            return {"job_status": job["status"], "error": job["error"]}
+            return {
+                "job_status": job["status"],
+                "error": job["error"],
+                "_acceptance_diagnostics": {
+                    "status": job.get("status"),
+                    "progress": job.get("progress"),
+                    "partial": job.get("partial") or {},
+                },
+            }
         sleep(0.5)
     # Capture the server snapshot before cancellation. In particular, keep the
     # last completed progress stage and country/source previews for a timed-out
