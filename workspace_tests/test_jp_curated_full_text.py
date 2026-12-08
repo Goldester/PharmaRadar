@@ -3,6 +3,7 @@ import hashlib
 import unittest
 
 from pharmaradar.therapy import fetch_curated_oa_full_text
+from pharmaradar.network import SourceError
 from radar import jp_guideline_facts
 
 PMID = "38713253"
@@ -59,6 +60,14 @@ class FailedNet:
         raise exc
 
 
+class OfflineNet:
+    def __init__(self):
+        self.log = {}
+
+    def read(self, url, check, **kwargs):
+        raise SourceError("No cached response; offline mode")
+
+
 class CuratedJapaneseFullTextTests(unittest.TestCase):
     def n18_doc(self):
         docs, rows = jp_guideline_facts.checked_facts({"code": "N18"})
@@ -97,6 +106,16 @@ class CuratedJapaneseFullTextTests(unittest.TestCase):
         self.assertEqual(doc["full_text_source_outcome"], "source_unavailable")
         self.assertEqual(doc["full_text_error"], "www.ebi.ac.uk · HTTP 503")
         self.assertIsNone(doc.get("full_text_sha256"))
+
+    def test_n18_offline_without_cache_keeps_local_cq_facts(self):
+        docs, rows = jp_guideline_facts.checked_facts({"code": "N18"})
+        before = [dict(row) for row in rows]
+        doc = fetch_curated_oa_full_text(docs[0], OfflineNet())
+        self.assertEqual(doc["full_text_status"], "source_unavailable")
+        self.assertEqual(doc["full_text_error"], "No cached response; offline mode")
+        self.assertIsNone(doc.get("full_text_sha256"))
+        self.assertEqual(rows, before)
+        self.assertEqual(len(rows), 2)
 
 
 if __name__ == "__main__":
