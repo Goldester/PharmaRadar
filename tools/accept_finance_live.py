@@ -337,6 +337,20 @@ def assert_parity(client, ident, result, source_facts=None):
                         "XLSX cashflow provenance label mismatch: "
                         + str((route, scenario, flow["id"], flow["amount"].get("provenance_tier"), row[22], expected_provenance))
                     )
+                    if flow["id"].startswith("patient_forecast_sales_"):
+                        assert flow["amount"].get("provenance_tier") == "stress", (
+                            "Generated patient sales flow lost stress provenance: "
+                            + str((route, scenario, flow["id"], flow["amount"].get("provenance_tier")))
+                        )
+                        assert flow["amount"].get("confidence") == "very_low", (
+                            "Generated patient sales flow lost very-low confidence: "
+                            + str((route, scenario, flow["id"], flow["amount"].get("confidence")))
+                        )
+                        trace = flow["amount"].get("input_trace")
+                        assert isinstance(trace, list) and trace, (
+                            "Generated patient sales flow omitted input provenance trace: "
+                            + str((route, scenario, flow["id"]))
+                        )
                     confidence = flow["amount"].get("confidence")
                     expected_confidence = _label_token(confidence) if confidence not in (None, "") else ""
                     assert _blank_as_empty(row[23]) == _blank_as_empty(expected_confidence), (
