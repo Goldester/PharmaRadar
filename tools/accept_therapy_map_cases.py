@@ -204,6 +204,9 @@ def main():
                             "last_active_stage": diagnostics.get("progress") or history[-3:],
                             "job_state": diagnostics.get("status"),
                             "completed_preview_stages": diagnostics.get("partial_stages") or [],
+                            "active_request_at_timeout": diagnostics.get("active_request"),
+                            "n18_local_cq_at_timeout": diagnostics.get("n18_local_cq"),
+                            "n18_full_text_at_timeout": diagnostics.get("n18_full_text"),
                             "source_receipts_at_timeout": diagnostics.get("source_receipts") or [],
                         })
                         continue
