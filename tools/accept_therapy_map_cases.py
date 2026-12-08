@@ -159,6 +159,12 @@ def main():
         choices=[code for code, _ in THERAPY_CASES],
         help="Run exactly one ICD therapy-map case, without text, ambiguity or INN checks",
     )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=150,
+        help="Maximum seconds to wait for each live case (default: 150)",
+    )
     args = parser.parse_args()
     therapy_cases = tuple(
         (code, role) for code, role in THERAPY_CASES
@@ -178,12 +184,12 @@ def main():
                         with patch("pharmaradar.network.retry", DEFAULT_NETWORK_RETRY):
                             result = run(
                                 client, kind="therapy", query=code, live=True,
-                                icd_consent=True, full_text=True, timeout=150,
+                                icd_consent=True, full_text=True, timeout=args.timeout,
                             )
                     else:
                         result = run(
                             client, kind="therapy", query=code, live=True,
-                            icd_consent=True, timeout=150,
+                            icd_consent=True, timeout=args.timeout,
                         )
                     summary = therapy_detail(result)
                     report(f"{code} · {role}", summary)
@@ -249,7 +255,7 @@ def main():
                 for query, expected in text_cases:
                     result = run(
                         client, kind="therapy", query=query, live=True,
-                        icd_consent=True, timeout=150,
+                        icd_consent=True, timeout=args.timeout,
                     )
                     summary = therapy_detail(result)
                     report(f"{query} · text name", summary)
@@ -266,7 +272,7 @@ def main():
                 if args.case is None:
                     result = run(
                         client, kind="therapy", query=AMBIGUOUS_QUERY, live=True,
-                        icd_consent=True, timeout=150,
+                        icd_consent=True, timeout=args.timeout,
                     )
                     summary = therapy_detail(result)
                     report(f"{AMBIGUOUS_QUERY} · ambiguous text", summary)
@@ -308,7 +314,7 @@ def main():
                             selected_result = run(
                                 client, kind="therapy", query=AMBIGUOUS_QUERY,
                                 selection=selected_id, live=True,
-                                icd_consent=True, timeout=150,
+                                icd_consent=True, timeout=args.timeout,
                             )
                             selected_summary = therapy_detail(selected_result)
                             report(f"{AMBIGUOUS_QUERY} · user selection {selected_code}", selected_summary)
@@ -337,7 +343,7 @@ def main():
                 if not args.therapy_only and args.case is None:
                     for inn in MOLECULE_CASES:
                         result = run(
-                            client, kind="commercial", query=inn, live=True, timeout=150,
+                            client, kind="commercial", query=inn, live=True, timeout=args.timeout,
                         )
                         summary = commerce_summary(result)
                         summary["identity_resolution_detail"] = result.get("identity_resolution")
