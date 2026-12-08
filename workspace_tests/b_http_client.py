@@ -28,7 +28,7 @@ class Client:
         self.base_url = base_url
         self.opener = build_opener(ProxyHandler({}))
 
-    def request(self, method, path, *, json=None, headers=None):
+    def request(self, method, path, *, json=None, headers=None, timeout=10):
         import json as codec
         headers = dict(headers or {})
         data = None
@@ -37,7 +37,7 @@ class Client:
             headers["Content-Type"] = "application/json"
         req = Request(self.base_url + path, data=data, headers=headers, method=method)
         try:
-            with self.opener.open(req, timeout=10) as r:
+            with self.opener.open(req, timeout=timeout) as r:
                 return Response(r.status, r.read())
         except HTTPError as e:
             with e:
