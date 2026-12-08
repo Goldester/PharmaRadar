@@ -205,9 +205,15 @@ CONFIDENCE_LABELS = {
 TOKEN_LABELS = {
     **STATUS_LABELS, **OWNER_LABELS, **DIRECTION_LABELS, **CATEGORY_LABELS,
     **UNIT_LABELS, **FIELD_LABELS, **ACTION_LABELS, **EVIDENCE_PATH_LABELS,
-    **SCHEMA_LABELS, **NPV_BASIS_LABELS, **PROVENANCE_LABELS, **CONFIDENCE_LABELS,
+    **SCHEMA_LABELS, **NPV_BASIS_LABELS, **CONFIDENCE_LABELS,
     **ROUTE_NAMES, **SCENARIO_LABELS,
 }
+
+
+def _provenance_label(value):
+    if not isinstance(value, str) or not value:
+        return ""
+    return PROVENANCE_LABELS.get(value, value.replace("_", " "))
 
 
 def _label_token(value):
@@ -865,7 +871,7 @@ def _cashflow_rows(cases):
                          flow.get("conditional_on"), flow.get("internal_transfer"),
                          flow.get("transaction_id"), amount.get("input_trace"),
                           amount.get("provenance_tier"), amount.get("confidence"),
-                          _label_token(amount.get("provenance_tier")) if amount.get("provenance_tier") else "",
+                          _provenance_label(amount.get("provenance_tier")),
                           _label_token(amount.get("confidence")) if amount.get("confidence") else ""))
     return rows
 
@@ -919,7 +925,7 @@ def _evidence_rows(result):
                     value.get("country"), value.get("date_precision"), value.get("source"), value.get("locator"),
                     value.get("method"), value.get("assumption"), value.get("missing_reason") or value.get("reason"),
                     value.get("sha256"), value.get("provenance_tier"), value.get("confidence"),
-                    _label_token(value.get("provenance_tier")) if value.get("provenance_tier") else "",
+                    _provenance_label(value.get("provenance_tier")),
                     _label_token(value.get("confidence")) if value.get("confidence") else ""))
             url = value.get("url") or value.get("source_url")
             if isinstance(url, str) and url.startswith("https://"):
