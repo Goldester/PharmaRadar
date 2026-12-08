@@ -878,6 +878,8 @@ def run(store, op, job):
     result["cohort_reference_index"] = cohort_sources.get("reference_index", {})
     result["official_statistics_index"] = cohort_sources.get("official_statistics_index", {})
     result["sources"] = list(net.log.values())
+    if net.europe_pmc_budget:
+        result["literature_budget"] = net.literature_budget_report()
     return result
 
 
