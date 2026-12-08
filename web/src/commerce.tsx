@@ -895,6 +895,16 @@ function ConditionalRouteDraft({text}: {text:string}) {
   const routes: Record<string,string>={development:"Разработка",licensing:"Лицензирование",localization:"Локализация",rights_acquisition:"Покупка прав"}
   const scenarios: Record<string,string>={pessimistic:"Пессимистичный",base:"Базовый",optimistic:"Оптимистичный"}
   const labels: Record<string,string>={existing_eligible:"Исходная условная когорта",new_eligible_annual:"Новые пациенты в год",eligible_episodes_annual:"Эпизоды в год",eligible_due_annual:"Курсы в год",access_fraction:"Доступ",share_fraction:"Доля назначений",units_per_month:"Модельных упаковок в месяц / за курс",duration_months:"Месяцев",monthly_discontinuation_fraction:"Прекращение терапии в месяц",net_price_per_unit:"Цена нетто модельной упаковки, ₽",variable_cost_per_unit:"Переменные затраты на единицу, ₽",royalty_fraction:"Роялти",fixed_annual_cost:"Постоянные затраты в год, ₽",base_year:"Первый год лечения",horizon_years:"Горизонт (индексы 0…N)"}
+  if(packet.status==="blocked"){
+    const readiness=object(packet.readiness)
+    const blockers=array(packet.blockers).map(object)
+    return <section aria-label="Условный финансовый расчёт заблокирован" role="alert" className="notice warn my-4">
+      <h2>Условный расчёт заблокирован</h2>
+      <p>{str(readiness.reason)||"Не все обязательные сценарные входы допущены к расчёту."}</p>
+      {blockers.length>0?<ul>{blockers.map((item,index)=><li key={index}>{str(item.scenario)||"Сценарий"} · {str(item.field)||"Вход"}: {str(item.reason)||"Требуется проверка"}</li>)}</ul>:<p>Проверь готовность трёх сценариев в разделе финансовых предпосылок.</p>}
+      <p>Пока блокер не устранён, маршруты, численные NPV и XLSX не формируются.</p>
+    </section>
+  }
   return <section aria-label="Условный пакет четырёх маршрутов" className="my-4">
     <h2>Условный пакет четырёх маршрутов · три сценария</h2>
     <p className="notice warn">{str(packet.conditional_notice)}</p>
