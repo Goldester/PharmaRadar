@@ -1,5 +1,6 @@
 """Regression tests for the explicit Monte Carlo overlay."""
 from copy import deepcopy
+import json
 import unittest
 
 from examples.monte_carlo_synthetic import build_synthetic_model
@@ -265,9 +266,61 @@ class MonteCarloTests(unittest.TestCase):
 
     def test_shared_event_id_must_keep_parent_and_year_across_routes(self):
         model = build_synthetic_model(seed=115, simulations=10)
-        model["routes"]["licensing"]["cashflow_model"]["events"][0]["year"] = 1
+        for route in model["routes"].values():
+            events = route["cashflow_model"]["events"]
+            events.append({
+                "id": "shared_auxiliary_event", "parent_event_id": None, "year": 0,
+                "conditional_probability": deepcopy(events[0]["conditional_probability"]),
+            })
+        model["routes"]["licensing"]["cashflow_model"]["events"][-1]["year"] = 1
         with self.assertRaisesRegex(ValueError, "inconsistent parent/year"):
             run_monte_carlo(model)
+
+    def test_default_four_route_example_and_price_sensitivity_emit_auditable_metrics(self):
+        model = build_synthetic_model()
+        baseline = run_monte_carlo(model)
+        sensitivity_model = deepcopy(model)
+        price = next(item for item in sensitivity_model["variables"] if item["id"] == "net_price_per_unit")
+        price["parameters"] = {
+            "low": price["parameters"]["low"] * 1.2,
+            "mode": price["parameters"]["mode"] * 1.2,
+            "high": price["parameters"]["high"] * 1.2,
+        }
+        price["bounds"] = [value * 1.2 for value in price["bounds"]]
+        sensitivity = run_monte_carlo(sensitivity_model)
+
+        def metrics(result):
+            return {
+                route: {
+                    owner: {
+                        key: value[key] for key in (
+                            "expected_npv", "probability_positive_npv", "npv_p10",
+                            "npv_p50", "npv_p90", "successful_simulations",
+                        )
+                    }
+                    for owner, value in data["perspectives"].items()
+                }
+                for route, data in result["routes"].items()
+            }
+
+        summary = {
+            "seed": model["seed"],
+            "simulations": model["simulations"],
+            "baseline_runtime_seconds": baseline["runtime_seconds"],
+            "price_plus_20_percent_runtime_seconds": sensitivity["runtime_seconds"],
+            "baseline": metrics(baseline),
+            "price_plus_20_percent": metrics(sensitivity),
+        }
+        print("MONTE_CARLO_EXAMPLE_SUMMARY=" + json.dumps(summary, sort_keys=True))
+        self.assertEqual(baseline["successful_simulations"], 2500)
+        self.assertEqual(sensitivity["successful_simulations"], 2500)
+        self.assertEqual(set(baseline["routes"]), {
+            "development", "licensing", "localization", "rights_acquisition",
+        })
+        self.assertGreater(
+            sensitivity["routes"]["development"]["perspectives"]["izvarino"]["expected_npv"],
+            baseline["routes"]["development"]["perspectives"]["izvarino"]["expected_npv"],
+        )
 
     def test_confidence_intervals_and_rank_sensitivity_are_reported(self):
         result = run_monte_carlo(build_synthetic_model(seed=112, simulations=100))
