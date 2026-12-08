@@ -13,6 +13,7 @@ RAW = (
     b'<article xmlns:xlink="http://www.w3.org/1999/xlink">'
     b'<front><article-meta>'
     b'<article-id pub-id-type="pmid">38713253</article-id>'
+    b'<article-id pub-id-type="pmcid">PMC11116248</article-id>'
     b'<permissions><license xlink:href="https://creativecommons.org/licenses/by/4.0/"/></permissions>'
     b'</article-meta></front><body><sec><title>Recommendations</title>'
     b'<p>Checked source text.</p></sec></body></article>'
