@@ -244,11 +244,16 @@ def fetch_curated_oa_full_text(doc, net):
         return doc
     except (OSError, ValueError, ParseError) as exc:
         receipt = dict(net.log.get(key) or {})
+        outcome = source_failure_kind(exc)
         doc.update(
             full_text_source=receipt or {"url": url, "status": "error"},
-            full_text_status="source_unavailable" if isinstance(exc, OSError) else "needs_manual_review",
+            full_text_status=(
+                "source_unavailable"
+                if outcome in {"timeout", "source_unavailable", "source_budget_exhausted"}
+                else "needs_manual_review"
+            ),
             full_text_rights_status="not_confirmed",
-            full_text_source_outcome=source_failure_kind(exc),
+            full_text_source_outcome=outcome,
             full_text_error=str(exc)[:160],
         )
         return doc
