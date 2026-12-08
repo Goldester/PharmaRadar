@@ -43,13 +43,14 @@ def classify_probe(summary):
         substage_errors.append(f"global_literature_{literature_status}")
     if any(row.get("error") for row in summary.get("indications", [])):
         substage_errors.append("indication_dossier_error")
-    card = summary.get("card_projection") or {}
-    if card.get("status") != "preliminary_not_approved" or not card.get("card_count"):
-        substage_errors.append("commercial_card_unavailable")
-    elif literature_status in {"partial", "error", "source_unavailable", "timeout"}:
-        rows = card.get("literature_rows") or []
-        if len(rows) < card.get("card_count", 0) or any(not row.get("reason") for row in rows):
-            substage_errors.append("commercial_card_literature_reason_missing")
+    if "card_projection" in summary:
+        card = summary.get("card_projection") or {}
+        if card.get("status") != "preliminary_not_approved" or not card.get("card_count"):
+            substage_errors.append("commercial_card_unavailable")
+        elif literature_status in {"partial", "error", "source_unavailable", "timeout"}:
+            rows = card.get("literature_rows") or []
+            if len(rows) < card.get("card_count", 0) or any(not row.get("reason") for row in rows):
+                substage_errors.append("commercial_card_literature_reason_missing")
     job_status = summary.get("job")
     probe_status = (
         "timeout" if job_status == "timeout"
@@ -61,7 +62,9 @@ def classify_probe(summary):
 
 def detail_summary(result, card_projection=None):
     summary = commerce_summary(result)
-    if card_projection is not None:
+    if card_projection is None:
+        summary["card_projection"] = {"status": "unavailable", "card_count": 0, "literature_rows": []}
+    else:
         cards = card_projection.get("cards") or []
         literature_rows = []
         for card in cards:
