@@ -191,7 +191,7 @@ def fetch_curated_oa_full_text(doc, net):
     expected_license = doc.get("license_url") or doc.get("license")
     if (
         not pmid.isdigit()
-        or not re.fullmatch(r"PMC\\d+", pmcid)
+        or not re.fullmatch(r"PMC\d+", pmcid)
         or expected_license != "https://creativecommons.org/licenses/by/4.0/"
     ):
         doc.update(
