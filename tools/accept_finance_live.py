@@ -157,7 +157,7 @@ def assert_parity(client, ident, result):
             for flow in model["cash_flows"]:
                 if flow["year"] <= 0:
                     continue
-                row = annual[flow["year"] - 1]
+                row = rows[flow["year"] - 1]
                 category = flow["category"]
                 if category in ("product_cogs", "manufacturing_service"):
                     expected = row["variable_manufacturing_cost"]
@@ -195,8 +195,14 @@ def assert_parity(client, ident, result):
                 first_year_revenue=rows[0]["gross_net_price_revenue"],
                 first_year_patients=rows[0]["treatment_starts"],
                 first_year_units=rows[0]["treatment_units"])
-        summary[route]["threshold"] = result["decision"]["break_even"][route]["break_even_net_price_per_unit"]
-        assert summary[route]["threshold"] is not None
+        threshold_record = result["decision"]["break_even"][route]
+        threshold = threshold_record.get("break_even_net_price_per_unit")
+        if threshold is None:
+            raise AssertionError(
+                "Break-even net-price threshold missing for " + route + ": "
+                + json.dumps(threshold_record, ensure_ascii=False)
+            )
+        summary[route]["threshold"] = threshold
     assert result["decision"]["first_route_to_study"] is None
     assert result["refusal"]["expected_npv"] == 0
     response = client.get("/api/v1/jobs/" + ident + "/result.xlsx")
@@ -325,6 +331,10 @@ def check_case(query, nct, output):
             ident, state = calculate(signed)
             if state["status"] != "done":
                 raise RuntimeError("finance: " + str(state.get("error") or state["status"])[:2000])
+            if output:
+                (output / (nct + "-FINANCE-RESULT-QA-ONLY.json")).write_text(
+                    json.dumps(state["result"], ensure_ascii=False, indent=2), encoding="utf8"
+                )
             summary, workbook = assert_parity(client, ident, state["result"])
             edited = deepcopy(signed)
             edited["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"] += 1
