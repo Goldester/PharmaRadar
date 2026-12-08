@@ -222,7 +222,7 @@ def fetch_curated_oa_full_text(doc, net):
         observed_pmcids = {
             (node.text or "").strip()
             for node in article.findall(".//article-id")
-            if (str(node.get("pub-id-type") or "").lower() in {"pmcid", "pmc"}
+            if str(node.get("pub-id-type") or "").lower() in {"pmcid", "pmc"}
         }
         if observed_pmcids and pmcid not in observed_pmcids:
             raise ValueError("Full-text PMCID does not match the curated record")
