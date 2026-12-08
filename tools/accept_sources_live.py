@@ -31,6 +31,9 @@ def run(client, *, timeout=150, **operation):
                     "status": job.get("status"),
                     "progress": job.get("progress"),
                     "partial_stages": list(partial),
+                    "active_request": partial.get("Активный запрос к источнику"),
+                    "n18_local_cq": partial.get("N18 · локальные CQ"),
+                    "n18_full_text": partial.get("N18 · curated full text"),
                     "source_receipts": [
                         {k: row[k] for k in ("url", "status", "source_outcome", "error", "sha256") if k in row}
                         for row in (partial.get("Источники") or [])[-12:]
@@ -50,6 +53,9 @@ def run(client, *, timeout=150, **operation):
         "status": snapshot.get("status"),
         "progress": snapshot.get("progress"),
         "partial_stages": list(partial),
+        "active_request": partial.get("Активный запрос к источнику"),
+        "n18_local_cq": partial.get("N18 · локальные CQ"),
+        "n18_full_text": partial.get("N18 · curated full text"),
         "source_receipts": [
             {k: row[k] for k in ("url", "status", "source_outcome", "error", "sha256") if k in row}
             for row in (partial.get("Источники") or [])[-12:]
