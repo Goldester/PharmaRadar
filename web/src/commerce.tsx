@@ -891,9 +891,22 @@ function FinanceReport({ r }: { r: Obj }) {
 function ConditionalRouteDraft({text}: {text:string}) {
   let packet: Obj
   try {packet=object(JSON.parse(text))} catch {return null}
-  if(packet.conditional_policy!=="pharmaradar.conditional_stress_grid.v1")return null
   const routes: Record<string,string>={development:"Разработка",licensing:"Лицензирование",localization:"Локализация",rights_acquisition:"Покупка прав"}
   const scenarios: Record<string,string>={pessimistic:"Пессимистичный",base:"Базовый",optimistic:"Оптимистичный"}
+  if(packet.status==="blocked"){
+    const readiness=object(packet.readiness)
+    const blockers=array(packet.blockers).length?array(packet.blockers):array(readiness.calculation_blockers)
+    return <section aria-label="Блокировка финансового расчёта" role="alert" className="notice warn my-4">
+      <h2>Финансовый расчёт заблокирован</h2>
+      <p>{str(readiness.reason)||str(packet.conditional_notice)||"Не все обязательные сценарные входы пригодны для расчёта."}</p>
+      {blockers.length>0?<ul>{blockers.map((raw,index)=>{
+        const item=object(raw), route=str(item.route), scenario=str(item.scenario)
+        const label=[route?(routes[route]||route):"",scenario?(scenarios[scenario]||scenario):"",str(item.field),str(item.reason)].filter(Boolean).join(" · ")
+        return <li key={index}>{label}</li>
+      })}</ul>:<p>Проверь обязательные численные входы, их единицы, основания и статус пригодности.</p>}
+    </section>
+  }
+  if(packet.conditional_policy!=="pharmaradar.conditional_stress_grid.v1")return null
   const labels: Record<string,string>={existing_eligible:"Исходная условная когорта",new_eligible_annual:"Новые пациенты в год",eligible_episodes_annual:"Эпизоды в год",eligible_due_annual:"Курсы в год",access_fraction:"Доступ",share_fraction:"Доля назначений",units_per_month:"Модельных упаковок в месяц / за курс",duration_months:"Месяцев",monthly_discontinuation_fraction:"Прекращение терапии в месяц",net_price_per_unit:"Цена нетто модельной упаковки, ₽",variable_cost_per_unit:"Переменные затраты на единицу, ₽",royalty_fraction:"Роялти",fixed_annual_cost:"Постоянные затраты в год, ₽",base_year:"Первый год лечения",horizon_years:"Горизонт (индексы 0…N)"}
   return <section aria-label="Условный пакет четырёх маршрутов" className="my-4">
     <h2>Условный пакет четырёх маршрутов · три сценария</h2>
