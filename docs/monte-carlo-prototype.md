@@ -1,89 +1,84 @@
-# Monte Carlo prototype — conditional on explicit assumptions
+# Conditional Monte Carlo prototype
 
-## Scope
+**Status:** prototype for review; no UI/XLSX integration.  
+**Base:** financial engine SHA \`5564506111b2ac162a5aca711cb183c186fb0605\`.  
+**Data:** synthetic QA-only fixture; not clinical, epidemiological, price, cost, legal-rights or market evidence.
 
-This is a research prototype layered on the existing finance pipeline. It calls:
+## Run
 
-1. \`patient_forecast.calculate_forecast\` for each sampled patient/cohort input set;
-2. \`patient_cashflow_adapter.attach_patient_forecast_sales\` to post launch-conditioned sales to the owner ledger;
-3. \`cashflow_engine.calculate\` for the NPV of each sampled path.
-
-It does not replace \`dossier.build_dossier\` or \`dossier.build_route_comparison\`, change expert-review digests, approve route feasibility, or produce an automatic investment decision. The caller must pass the current \`can_calculate_npv\`, identity approval, commercial approval and input-digest gates. All sampled evidence is marked \`scenario\` and \`usable_in_financial_model=true\`; the prototype blocks if any required forecast input, event probability, discount rate or cash-flow amount is missing or unusable.
-
-## Input contract
-
-\`radar.commercial.monte_carlo.run_monte_carlo(model)\` accepts \`pharmaradar.commercial.monte_carlo.v1\`:
-
-- \`seed\`, \`simulations\`, \`model_label\`, \`data_classification\`;
-- \`gate\`: all four booleans must be true: \`can_calculate_npv\`, \`identity_approved\`, \`commercial_approved\`, \`input_digest_valid\`;
-- \`routes\`: one or more route packets with \`forecast_kind\`, fully evidenced \`forecast_inputs\`, \`integration\` and \`cashflow_model\`;
-- \`variables\`: one record per uncertain input;
-- \`event_sampling\`: explicit independence rationale for event uniforms.
-
-A variable declares:
-
-- \`distribution\`: \`constant\`, \`uniform\`, \`triangular\` or \`discrete\`;
-- exact \`parameters\`, an explicit \`[minimum, maximum]\` \`bounds\` pair and \`unit\`;
-- \`target\`: one forecast input, owner discount rate, cash-flow amount or event conditional probability;
-- \`routes\`: \`*\` applies the same draw to every route; a route list scopes a route-specific assumption;
-- \`source\` and/or analytical \`assumption\`;
-- \`dependence\`: either \`shared_uniform\` with a group and rationale, or \`independent\` with an \`independent_of\` list and rationale.
-
-A \`shared_uniform\` group uses the same percentile in every member distribution. This is perfect rank dependence, not an estimated correlation coefficient. Variables without a shared group get separate seeded streams. The dependence declaration is a modelling choice and must be justified; it is not inferred from three commercial scenarios.
-
-## Event treatment and common random numbers
-
-For each event ID and iteration, one seeded uniform draw is reused across routes. The event's conditional probability is applied once to determine success/failure. The Monte Carlo layer then sends the sampled outcome to the existing cash-flow engine as a deterministic probability of 1 or 0. This preserves the engine's parent/child event logic and avoids multiplying the same probability a second time. Child events are attempted only after parent success.
-
-Variables scoped to \`*\` receive exactly the same sampled value in every route on the same iteration. Route-specific cost variables use separate streams. Pairwise route differences are computed from paired iterations, not from independently sampled route summaries.
-
-## Output
-
-For each modelled owner perspective and route, the result reports:
-
-- arithmetic mean \`expected_npv\`;
-- empirical \`probability_positive_npv\`;
-- nearest-rank \`npv_p10\`, \`npv_p50\`, \`npv_p90\`;
-- \`successful_simulations\`;
-- event attempt/success counts.
-
-The result also includes paired route differences, variable distribution metadata and sampled min/mean/max, \`seed\`, and \`runtime_seconds\`. All outputs are conditional on the specified distribution family, parameters, bounds, dependence structure, event model, currency and valuation basis. \`analyst_assumptions\` and \`mixed\` classifications are explicitly marked \`conditional_on_analyst_model=true\`. Synthetic fixtures are marked \`qa_only=true\`.
-
-## Synthetic fixture
-
-Run from the repository root:
+From the repository root:
 
 \`\`\`bash
-python examples/monte_carlo_synthetic.py
+python -m radar.commercial.monte_carlo_example
 \`\`\`
 
-The example is explicitly synthetic / QA ONLY and uses a fixed seed. It compares development, licensing, localization and rights acquisition. It varies the eligible cohort, access, annual incident cohort, prescribing share, net price, launch probability, discount rate and route-specific upfront costs. It also shifts the complete net-price distribution upward by 20% and reports the resulting NPV deltas.
+The command prints a JSON result for four synthetic routes and a second result after increasing the full net-price distribution by 20%. It uses \`seed=20261208\` and 2,500 simulations. The JSON contains expected NPV, P(NPV > 0), empirical P10/P50/P90, successful simulation count, event attempt/success rates, paired route differences and runtime.
 
-The example dependence model is deliberately explicit:
+## Engine reuse
 
-- opening eligible cohort and access share the \`demand_penetration\` latent percentile (positive rank dependence);
-- net price and commercialization spend share \`commercial_scale\` (positive rank dependence);
-- annual new eligible patients and prescribing share are independent of the named cohort/access inputs, as separate synthetic quantities;
-- discount rate and launch probability are independent of the market inputs;
-- route-specific upfront cost draws are independent of launch probability and price;
-- root event uniforms are independent of market factors. Child events, if later added, remain conditionally dependent on parent success.
+Each draw goes through the existing \`patient_forecast.calculate_forecast\`, \`patient_cashflow_adapter.attach_patient_forecast_sales\` and \`cashflow_engine.calculate\`. No second forecast or cash-flow formula is introduced. The route comparison uses the same sampled common market factors and event uniforms for each route (common random numbers).
 
-These are fixture assumptions, not empirically estimated correlations. A different disease, market or deal may require a different dependence structure.
+A cash-flow event is sampled once per simulation and route. Its conditional probability is replaced with the sampled Bernoulli outcome (0 or 1) before calling the existing cash-flow engine. Thus all flows conditioned on the same event share one outcome and the engine cannot probability-weight that event a second time. Parent events gate child-event attempts; sibling event uniforms are independent.
 
-## Regression coverage
+## Synthetic inputs and dependence
 
-\`workspace_tests/test_monte_carlo.py\` covers:
+All numeric fixture values are fabricated for software QA. Every variable includes a distribution, parameters, unit, hard bounds, a synthetic source label, an explicit assumption and a dependence declaration.
 
-1. fixed-seed reproducibility;
-2. equality with the ordinary deterministic engine when all inputs are constant and launch is certain;
-3. Bernoulli event handling: simulated positive-NPV probability follows the event probability, rather than treating the event-weighted expected NPV as every path;
-4. common random numbers: shared market/event draws cancel in a paired route difference when routes differ only by a fixed ledger amount;
-5. a one-variable net-price sensitivity;
-6. hard blocking for a missing mandatory cohort input or \`can_calculate_npv=false\`;
-7. mandatory dependence declarations.
+| Variable | Distribution | Parameters | Unit | Dependence |
+|---|---|---|---|---|
+| Opening eligible cohort | Triangular | 800 / 1,000 / 1,200 | patients | Shared percentile with access |
+| Access fraction | Triangular | 0.30 / 0.45 / 0.60 | fraction | Shared percentile with opening cohort |
+| Annual new eligible cohort | Triangular | 60 / 100 / 140 | patients/year | Independent of opening cohort and access |
+| Prescribing share | Triangular | 0.10 / 0.20 / 0.30 | fraction | Independent of eligible pool and access |
+| Net price | Triangular | 8,000 / 10,000 / 12,000 | RUB/course | Shared percentile with commercialization cost |
+| Commercialization cost | Triangular | 3 / 4 / 5 million | RUB | Shared percentile with net price |
+| Nominal discount rate | Triangular | 12% / 15% / 18% | fraction | Independent of market and event draws |
+| Commercial launch probability | Triangular | 50% / 65% / 80% | fraction | Independent of market and discount-rate draws |
+| Development cost | Triangular | 80 / 100 / 120 million | RUB | Route-specific; independent of price and launch |
+| Licensing upfront | Triangular | 35 / 45 / 55 million | RUB | Route-specific; independent of price and launch |
+| Partner capex | Triangular | 40 / 55 / 70 million | RUB | Route-specific; independent of price and launch |
+| Rights acquisition | Triangular | 90 / 120 / 150 million | RUB | Route-specific; independent of price and launch |
 
-## Integration boundary for B2
+Triangular parameter order is minimum / mode / maximum. Shared-percentile dependence means perfect positive rank dependence (same latent uniform percentile), not a measured empirical correlation. Independent streams are justified only as explicit fixture assumptions; they are not asserted as real-world facts. The event outcome uniform is generated on a separate seeded stream from its probability draw.
 
-After review, B2 can call this module only after the current ordinary dossier gate has passed. The adapter should supply the approved forecast inputs, route cash-flow models and integration metadata; preserve the real evidence/source records; map current identity/commercial approvals and digest validity into \`gate\`; and choose whether each uncertain input is shared across routes or route-specific. Monte Carlo results should be a separate conditional analysis layer, never overwrite the deterministic three-scenario dossier, source evidence, route-feasibility status, approval state or XLSX source ledger.
+Four route cases are included: own development, in-licensing, localization with a separately modelled manufacturing partner, and rights acquisition. All routes use the same synthetic one-time-course patient forecast, currency, horizon, nominal basis and tax treatment. Partner and owner perspectives remain separate; internal transfers remain paired and are not netted into a fictitious combined owner.
 
-Before UI/XLSX integration, agree the display contract for: distribution assumptions, dependence rationale, seed, run size/runtime, per-route owner perspective, empirical quantiles, positive-NPV probability, event frequencies and the explicit conditional-model disclaimer.
+## Output interpretation
+
+- \`expected_npv\`: arithmetic mean of simulated path NPVs.
+- \`probability_positive_npv\`: fraction of successful paths with NPV greater than zero.
+- \`npv_p10\`, \`npv_p50\`, \`npv_p90\`: empirical nearest-rank quantiles.
+- \`successful_simulations\`: completed valid paths; invalid required inputs fail closed rather than being silently dropped.
+- \`paired_route_comparisons\`: route-A minus route-B paired NPV distribution using common random numbers.
+- \`event_outcomes\`: attempts and successes; a child event is not attempted when its parent fails.
+
+These outputs are conditional on the supplied probability distributions, bounds, dependence declarations and event model. The three deterministic commercial cases are not used as probability weights or quantiles. When analyst assumptions or mixed data are supplied, the result is explicitly conditional on that chosen model. The included fixture is marked \`synthetic\` and \`qa_only\`.
+
+## Guardrails and current limitations
+
+- A valid current gate is required: \`can_calculate_npv\`, identity approval, commercial approval and input-digest validity must all be true. Monte Carlo does not override expert approval or feasibility.
+- Required forecast inputs, route cash-flow amounts, discount rates and event probabilities must be usable, provenance-labelled evidence.
+- The prototype supports constant, uniform, triangular and discrete distributions. Dependence is either independent streams or a shared uniform percentile group; general copulas, calibrated correlations, time-varying stochastic processes and parameter estimation are not implemented.
+- Event probability is conditional on parent success. Sibling events are independent conditional on parent success, matching the current cash-flow engine's event-tree contract.
+- The prototype reports path-level NPV statistics; it does not model FX, inflation escalation, tax calculation, terminal value, price/volume feedback, correlated macroeconomic processes, rights feasibility or manufacturing readiness.
+- UI and XLSX output are deliberately deferred until B2 reviews the schema and numerical results.
+
+## Handoff contract
+
+B2 can call \`run_monte_carlo(model)\` from \`radar.commercial.monte_carlo\`. The output is JSON-compatible and includes model metadata, variable definitions and sample summaries, per-route/per-owner distributions, event outcomes, paired route comparisons, methodology and runtime. UI/XLSX integration should preserve the \`conditional_monte_carlo\` status and show synthetic/analyst-conditional classification prominently.
+
+
+## Statistical diagnostics and validation hardening
+
+The prototype additionally reports:
+
+- A normal-approximation 95% confidence interval and standard error for expected NPV. This is an interval for the Monte Carlo estimate of the mean, not a P10/P90 prediction interval.
+- A 95% Wilson score interval for the estimated probability of positive NPV.
+- Spearman rank associations between each sampled input in scope and each route/owner NPV. These are descriptive monotonic associations under the chosen simulation design, not causal effects; shared dependent inputs can share explanatory variation.
+- Paired route comparisons for every economic owner common to both routes, with confidence intervals for the mean NPV difference and Wilson intervals for the probability that route A beats route B.
+
+Before sampling, the prototype validates event ID uniqueness, parent references, cycles, parent-before-child chronology and event probabilities in [0, 1]. It precomputes the validated event order once per route, then binds that order to each iteration's copied cash-flow model so event outcomes never mutate the source model or leak between iterations. Event IDs shared across routes must have consistent parent and year, enabling common random numbers to represent the same event.
+
+Dependence declarations are schema-checked. `independent_of` must reference distinct declared variables and cannot include the variable itself. Shared-uniform groups must contain at least two variables. The route owner map must use the cash-flow engine's supported economic owners and route types; paired comparisons are emitted only for owners common to both routes.
+
+The expected-NPV confidence interval is a normal approximation based on the sample standard error. It may be less reliable for very small samples or highly skewed/heavy-tailed NPV distributions; increase the simulation count and inspect the distribution/quantiles before using it. The Wilson interval is used for the Bernoulli estimate `P(NPV > 0)`.

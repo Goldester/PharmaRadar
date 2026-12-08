@@ -177,11 +177,127 @@ class MonteCarloTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Monte Carlo blocked"):
             run_monte_carlo(unready)
 
-    def test_dependence_must_be_declared(self):
-        model = build_synthetic_model(seed=98, simulations=10)
-        model["variables"][0].pop("dependence")
-        with self.assertRaisesRegex(ValueError, "dependence"):
+    def test_duplicate_event_ids_are_rejected_before_sampling(self):
+        model = build_synthetic_model(seed=101, simulations=10)
+        events = model["routes"]["development"]["cashflow_model"]["events"]
+        events.append(deepcopy(events[0]))
+        with self.assertRaisesRegex(ValueError, "duplicate event ID"):
             run_monte_carlo(model)
+
+    def test_event_probability_must_be_in_unit_interval(self):
+        model = build_synthetic_model(seed=102, simulations=10)
+        event = model["routes"]["development"]["cashflow_model"]["events"][0]
+        event["conditional_probability"]["value"] = 1.01
+        with self.assertRaisesRegex(ValueError, "probability must be between 0 and 1"):
+            run_monte_carlo(model)
+
+    def test_event_probability_distribution_must_be_in_unit_interval(self):
+        model = build_synthetic_model(seed=103, simulations=10)
+        spec = next(item for item in model["variables"] if item["id"] == "launch_probability")
+        spec["parameters"] = {"low": 0.5, "mode": 0.7, "high": 1.1}
+        spec["bounds"] = [0.5, 1.1]
+        with self.assertRaisesRegex(ValueError, "event-probability distribution"):
+            run_monte_carlo(model)
+
+    def test_unknown_parent_and_cycles_are_rejected_before_sampling(self):
+        unknown = build_synthetic_model(seed=104, simulations=10)
+        unknown["routes"]["development"]["cashflow_model"]["events"][0]["parent_event_id"] = "missing"
+        with self.assertRaisesRegex(ValueError, "unknown parent"):
+            run_monte_carlo(unknown)
+
+        cyclic = build_synthetic_model(seed=105, simulations=10)
+        cyclic["routes"]["development"]["cashflow_model"]["events"][0]["parent_event_id"] = "commercial_launch"
+        with self.assertRaisesRegex(ValueError, "cycle"):
+            run_monte_carlo(cyclic)
+
+    def test_child_event_cannot_precede_its_parent(self):
+        model = build_synthetic_model(seed=106, simulations=10)
+        events = model["routes"]["development"]["cashflow_model"]["events"]
+        events.append({
+            "id": "late_parent", "parent_event_id": None, "year": 3,
+            "conditional_probability": deepcopy(events[0]["conditional_probability"]),
+        })
+        events.append({
+            "id": "early_child", "parent_event_id": "late_parent", "year": 1,
+            "conditional_probability": deepcopy(events[0]["conditional_probability"]),
+        })
+        with self.assertRaisesRegex(ValueError, "occurs before its parent"):
+            run_monte_carlo(model)
+
+    def test_independent_of_must_reference_other_declared_variables(self):
+        unknown = build_synthetic_model(seed=107, simulations=10)
+        spec = next(item for item in unknown["variables"] if item["id"] == "new_eligible_annual")
+        spec["dependence"]["independent_of"] = ["not_a_variable"]
+        with self.assertRaisesRegex(ValueError, "unknown variables"):
+            run_monte_carlo(unknown)
+
+        self_ref = build_synthetic_model(seed=108, simulations=10)
+        spec = next(item for item in self_ref["variables"] if item["id"] == "new_eligible_annual")
+        spec["dependence"]["independent_of"] = ["new_eligible_annual"]
+        with self.assertRaisesRegex(ValueError, "cannot be independent of itself"):
+            run_monte_carlo(self_ref)
+
+    def test_shared_uniform_groups_require_multiple_variables_and_exact_schema(self):
+        singleton = build_synthetic_model(seed=109, simulations=10)
+        spec = next(item for item in singleton["variables"] if item["id"] == "access_fraction")
+        spec["dependence"]["group"] = "single_member_group"
+        with self.assertRaisesRegex(ValueError, "must contain at least two variables"):
+            run_monte_carlo(singleton)
+
+        contradictory = build_synthetic_model(seed=110, simulations=10)
+        spec = next(item for item in contradictory["variables"] if item["id"] == "existing_eligible")
+        spec["dependence"]["independent_of"] = ["access_fraction"]
+        with self.assertRaisesRegex(ValueError, "shared_uniform requires exactly"):
+            run_monte_carlo(contradictory)
+
+    def test_invalid_route_owner_mapping_is_rejected(self):
+        model = build_synthetic_model(seed=111, simulations=10)
+        model["routes"]["development"]["cashflow_model"]["routes"]["izvarino"] = "contract_manufacturing"
+        with self.assertRaisesRegex(ValueError, "unsupported Izvarino route"):
+            run_monte_carlo(model)
+
+    def test_confidence_intervals_and_rank_sensitivity_are_reported(self):
+        result = run_monte_carlo(build_synthetic_model(seed=112, simulations=100))
+        metrics = result["routes"]["development"]["perspectives"]["izvarino"]
+        self.assertEqual(len(metrics["expected_npv_ci95_normal_approx"]), 2)
+        self.assertEqual(len(metrics["probability_positive_npv_ci95_wilson"]), 2)
+        self.assertGreaterEqual(metrics["probability_positive_npv_ci95_wilson"][0], 0)
+        self.assertLessEqual(metrics["probability_positive_npv_ci95_wilson"][1], 1)
+        sensitivity = {item["variable_id"]: item for item in metrics["input_sensitivity"]}
+        self.assertIn("net_price_per_unit", sensitivity)
+        self.assertEqual(sensitivity["net_price_per_unit"]["method"], "spearman_rank_correlation")
+
+    def test_route_comparison_covers_each_common_owner(self):
+        model = build_synthetic_model(seed=113, simulations=100)
+        localization = deepcopy(model["routes"]["localization"])
+        localization["cashflow_model"]["cash_flows"] = [
+            flow for flow in localization["cashflow_model"]["cash_flows"]
+            if flow["id"] != "partner_capex"
+        ] + [deepcopy(next(
+            flow for flow in model["routes"]["localization"]["cashflow_model"]["cash_flows"]
+            if flow["id"] == "partner_capex"
+        ))]
+        partner_capex = next(
+            flow for flow in localization["cashflow_model"]["cash_flows"]
+            if flow["id"] == "partner_capex"
+        )
+        partner_capex["amount"]["value"] += 1_000_000
+        model["routes"] = {
+            "localization": model["routes"]["localization"],
+            "localization_clone": localization,
+        }
+        model["variables"] = [
+            spec for spec in model["variables"] if spec.get("routes", ["*"]) == "*"
+        ]
+        result = run_monte_carlo(model)
+        pairs = {
+            item["perspective"]: item
+            for item in result["paired_route_comparisons"]
+            if item["route_a"] == "localization" and item["route_b"] == "localization_clone"
+        }
+        self.assertEqual(set(pairs), {"izvarino", "manufacturing_partner"})
+        self.assertEqual(pairs["izvarino"]["difference_p50"], 0)
+        self.assertEqual(pairs["manufacturing_partner"]["difference_p50"], 1_000_000)
 
 
 if __name__ == "__main__":
