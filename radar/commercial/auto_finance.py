@@ -847,12 +847,13 @@ def forecast_prefill(intake, scenario_name):
     kind = suggestions.get("suggested_demand_kind")
     fields = ("access_fraction", "share_fraction")
     if kind == "chronic":
-        fields += ("existing_eligible", "units_per_month", "duration_months", "net_price_per_unit")
+        fields += ("existing_eligible", "new_eligible_annual", "units_per_month",
+                   "duration_months", "monthly_discontinuation_fraction", "net_price_per_unit")
     output = {}
 
-    # Only evidence-tiered ranges are copied into the forecast prefill. Stress
-    # grid coordinates remain visible in scenario_ranges but the route engine
-    # retains its separately labelled conditional grid for those missing fields.
+    # Copy a scenario range only as a distinct, review-required forecast input.
+    # The source range remains unusable in the helper; this normalized copy is
+    # eligible for the model only after the two dossier approvals.
     range_scenario = _mapping(_mapping(intake.get("scenario_ranges")).get("scenarios"))
     range_inputs = _mapping(_mapping(range_scenario.get(scenario_name)).get("inputs"))
     range_fields = {
@@ -871,7 +872,8 @@ def forecast_prefill(intake, scenario_name):
         tier = raw.get("provenance_tier")
         if (
             value is None or value < 0 or raw.get("status") != "scenario"
-            or tier not in {"direct", "analog", "benchmark"}
+            or tier not in {"direct", "analog", "benchmark", "stress"}
+            or (tier == "stress" and raw.get("scenario_id") != scenario_name)
         ):
             continue
         if target.endswith("_fraction") and value > 1:
@@ -890,7 +892,8 @@ def forecast_prefill(intake, scenario_name):
             assumption="Evidence-tiered preliminary scenario; expert review required. " + assumption,
             original_status=raw.get("original_status"),
             provenance_tier=tier, intake_scenario=scenario_name,
-            prefill_basis="scenario_ranges",
+            scenario_id=scenario_name, usable_in_financial_model=True,
+            review_required=True, prefill_basis="scenario_ranges",
         )
         output[target] = record
 
@@ -912,7 +915,17 @@ def forecast_prefill(intake, scenario_name):
         if status != "scenario" and raw.get("source") is None:
             continue
         record = deepcopy(raw)
-        record.update(value=value, status="scenario",
+        units = {
+            "existing_eligible": "patients",
+            "new_eligible_annual": "patients/year",
+            "access_fraction": "fraction",
+            "share_fraction": "fraction",
+            "units_per_month": "packs_per_active_patient_month",
+            "duration_months": "months",
+            "monthly_discontinuation_fraction": "fraction",
+            "net_price_per_unit": "RUB_per_pack",
+        }
+        record.update(value=value, unit=raw.get("unit") or units.get(key), status="scenario",
             assumption="Preliminary " + scenario_name + " scenario; expert review required. "
                        + str(raw.get("assumption") or method),
             confidence="low" if status == "scenario" or status == "derived_estimate" else "medium",
@@ -920,7 +933,8 @@ def forecast_prefill(intake, scenario_name):
             provenance_tier=("direct" if status == "verified" else
                              "source_estimate" if status == "estimate" else
                              "scenario_sensitivity"),
-            intake_scenario=scenario_name)
+            intake_scenario=scenario_name, scenario_id=scenario_name,
+            usable_in_financial_model=True, review_required=True)
         output[key] = record
     return {"kind": kind, "inputs": output}
 
