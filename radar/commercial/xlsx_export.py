@@ -735,7 +735,7 @@ def _decision_rows(result):
                     continue
             if evidence not in route_blockers:
                 route_blockers.append(evidence)
-        route_blockers = list(dict.fromkeys(route_blockers))
+        blocker_text = "; ".join(_readable(value) for value in dict.fromkeys(route_blockers))
         actions = [item.get("next_action"), route_decision.get("next_action")]
         next_action = "; ".join(dict.fromkeys(
             str(action).strip() for action in actions
@@ -752,7 +752,7 @@ def _decision_rows(result):
                 item.get("price_unit"), item.get("basis"), item.get("limitation"), item.get("npv_basis"),
                 population.get("field"), population.get("current_value"),
                 population.get("break_even_value"), population.get("unit"),
-                item.get("cohort_scale_factor"), route_blockers, next_action,
+                item.get("cohort_scale_factor"), blocker_text or None, next_action,
                 decision.get("scenario_priority"), sensitivity.get(route),
             ))
     return rows

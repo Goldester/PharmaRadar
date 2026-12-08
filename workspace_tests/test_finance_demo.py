@@ -204,13 +204,13 @@ class FinanceDemoTest(unittest.TestCase):
             self.assertIsNone(row[3])
             self.assertIsNone(row[5])
             self.assertIsNone(row[6])
-            self.assertTrue(row[13])
-            self.assertTrue(row[14])
-        self.assertIn("Права на производство", localization[13])
+            self.assertTrue(row[16])
+            self.assertTrue(row[17])
+        self.assertIn("Права на производство", localization[16])
         self.assertIn("Квалификация производственной площадки", localization[13])
         self.assertIn("Не моделируется", localization[13])
         self.assertIn("график денежных потоков производителя / партнёра", localization[13])
-        self.assertIn("Территориальные права", rights[13])
+        self.assertIn("Территориальные права", rights[16])
         self.assertIn("Условия приобретения прав", rights[13])
         self.assertIn("Свобода действий", rights[13])
 
@@ -257,8 +257,8 @@ class FinanceDemoTest(unittest.TestCase):
         self.assertIsNone(development_decision[3])
         self.assertIsNone(development_decision[5])
         self.assertIsNone(development_decision[6])
-        self.assertTrue(development_decision[13])
-        self.assertTrue(development_decision[14])
+        self.assertTrue(development_decision[16])
+        self.assertTrue(development_decision[17])
 
     def test_second_non_demo_inn_requires_real_identity_review_before_any_npv(self):
         # Dupilumab / atopic dermatitis is a non-demo acceptance case.
