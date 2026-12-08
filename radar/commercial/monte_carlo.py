@@ -140,6 +140,19 @@ def _validate_spec(spec):
         raise ValueError("Missing mandatory shared distributions: " + ", ".join(missing))
     for name, record in shared.items():
         _validate_distribution(record, "shared_distributions." + name)
+    for field in ("new_cohort_ratio", "access_fraction", "share_fraction",
+                  "monthly_discontinuation_fraction", "launch_probability",
+                  "discount_rate_izvarino", "discount_rate_partner"):
+        low, high = _distribution_bounds(shared[field], "shared_distributions." + field)
+        if low < 0 or high > 1:
+            raise ValueError("shared_distributions." + field + ": fraction bounds must be within 0..1")
+    for field in ("existing_eligible", "duration_months",
+                  "packs_per_treated_patient_year", "net_price_per_pack", "regulatory_cost"):
+        low, high = _distribution_bounds(shared[field], "shared_distributions." + field)
+        if low <= 0 and field != "regulatory_cost":
+            raise ValueError("shared_distributions." + field + ": positive lower bound required")
+        if field == "duration_months" and shared[field].get("integer") is not True:
+            raise ValueError("shared_distributions.duration_months: whole-month sampling is required")
     route_distributions = spec.get("route_distributions")
     if not isinstance(route_distributions, dict) or set(route_distributions) != set(ROUTES):
         raise ValueError("route_distributions must define exactly the four dossier routes")
@@ -152,6 +165,12 @@ def _validate_spec(spec):
             raise ValueError("Missing mandatory " + route + " distributions: " + ", ".join(absent))
         for name, record in fields.items():
             _validate_distribution(record, "route_distributions." + route + "." + name)
+            if name.endswith("_ratio") or name == "royalty_fraction":
+                low, high = _distribution_bounds(record, "route_distributions." + route + "." + name)
+                if low < 0 or high > 1:
+                    raise ValueError("route_distributions." + route + "." + name + ": ratio bounds must be within 0..1")
+            elif _distribution_bounds(record, "route_distributions." + route + "." + name)[0] < 0:
+                raise ValueError("route_distributions." + route + "." + name + ": cost bounds must be non-negative")
     for name in ("dependencies", "independence_assumptions"):
         rows = spec.get(name)
         if not isinstance(rows, list) or not rows:
