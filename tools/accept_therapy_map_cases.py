@@ -201,9 +201,10 @@ def main():
                             "reason": "job_failed_or_timeout",
                             "job": summary["job"],
                             "error": summary["error"],
-                            "last_progress": diagnostics.get("progress") or history[-3:],
+                            "last_active_stage": diagnostics.get("progress") or history[-3:],
                             "job_state": diagnostics.get("status"),
-                            "partial_stages": list((diagnostics.get("partial") or {}).keys()),
+                            "completed_preview_stages": diagnostics.get("partial_stages") or [],
+                            "source_receipts_at_timeout": diagnostics.get("source_receipts") or [],
                         })
                         continue
                     if summary["selected"] != code:
