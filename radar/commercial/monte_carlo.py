@@ -456,10 +456,7 @@ def run_monte_carlo(spec):
         shared["units_per_month"] = shared["packs_per_treated_patient_year"] / 12.0
         draw_trace = {
             "iteration": iteration + 1,
-            "shared_inputs": {
-                key: shared[key] for key in sorted(shared)
-                if key not in {"new_cohort_ratio", "packs_per_treated_patient_year"}
-            },
+            "shared_inputs": {key: shared[key] for key in sorted(shared)},
             "derived_inputs": {
                 "new_eligible_annual": shared["new_eligible_annual"],
                 "units_per_month": shared["units_per_month"],
