@@ -3,6 +3,7 @@ import {spawn, execFileSync, type ChildProcess} from "node:child_process"
 import {writeFileSync, readFileSync} from "node:fs"
 import {join} from "node:path"
 import {fileURLToPath} from "node:url"
+import {term} from "../src/evidence"
 
 const root=process.env.PHARMARADAR_RELEASE_ROOT||fileURLToPath(new URL("../../",import.meta.url))
 const python=process.env.PHARMARADAR_PYTHON||"python"
@@ -56,7 +57,7 @@ async function verifyCard(page:Page,projection:Projection,index:number){
       context:cells[6].querySelector("pre")?.textContent}
   }))
   expect(rendered).toEqual(ordered.map(r=>({path:r.path,field:r.field,value:shown(r.value),unit:r.unit||"—",
-    status:r.status,dates:r.dates||"—",links:r.links.split("\n").filter(x=>/^https?:\/\//.test(x)),context:r.context})))
+    status:term(r.status),dates:r.dates||"—",links:r.links.split("\n").filter(x=>/^https?:\/\//.test(x)),context:r.context})))
   return card
 }
 
