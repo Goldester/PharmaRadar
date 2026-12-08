@@ -244,9 +244,12 @@ def _scenario_range_stress_inputs(scenario_rows):
     # but remain stress-only unless an exact/analogue/benchmark source wins first.
     scenario_fields = {
         "eligible_patients": "eligible_patients",
+        "new_eligible_annual": "new_eligible_annual",
         "access_fraction": "access_fraction",
         "share_fraction": "share_fraction",
         "packs_per_treated_patient_year": "packs_per_treated_patient_year",
+        "duration_months": "duration_months",
+        "monthly_discontinuation_fraction": "monthly_discontinuation_fraction",
         "manufacturer_net_rub_per_pack": "net_rub_per_pack",
     }
     for field, source_field in scenario_fields.items():
@@ -273,6 +276,8 @@ def _scenario_range_stress_inputs(scenario_rows):
 
     grid_fields = {
         "eligible_patients": ("existing_eligible", "Explicit model-population stress coordinate; not a Russian eligible-patient estimate or trial enrollment."),
+        "new_eligible_annual": ("new_eligible_annual", "Annual new eligible-patient stress coordinate; not a source-defined incidence or patient flow."),
+        "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "Monthly discontinuation sensitivity; not an observed persistence rate."),
         "manufacturer_net_rub_per_pack": ("net_price_per_unit", "Explicit price sensitivity; not an observed or contracted manufacturer-net price."),
         "access_fraction": ("access_fraction", "Conditional access sensitivity; not a measured access rate."),
         "share_fraction": ("share_fraction", "Conditional prescribing-share sensitivity; not a measured market share."),
@@ -865,7 +870,8 @@ def forecast_prefill(intake, scenario_name):
     kind = suggestions.get("suggested_demand_kind")
     fields = ("access_fraction", "share_fraction")
     if kind == "chronic":
-        fields += ("existing_eligible", "units_per_month", "duration_months", "net_price_per_unit")
+        fields += ("existing_eligible", "new_eligible_annual", "units_per_month",
+                   "duration_months", "monthly_discontinuation_fraction", "net_price_per_unit")
     output = {}
 
     # Only evidence-tiered ranges are copied into the forecast prefill. Stress
@@ -875,10 +881,12 @@ def forecast_prefill(intake, scenario_name):
     range_inputs = _mapping(_mapping(range_scenario.get(scenario_name)).get("inputs"))
     range_fields = {
         "existing_eligible": ("eligible_patients", "patients"),
+        "new_eligible_annual": ("new_eligible_annual", "patients_per_year"),
         "access_fraction": ("access_fraction", "fraction"),
         "share_fraction": ("share_fraction", "fraction"),
         "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
         "duration_months": ("duration_months", "months"),
+        "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "fraction"),
         "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
     }
     for target, (source_field, unit) in range_fields.items():
@@ -908,7 +916,8 @@ def forecast_prefill(intake, scenario_name):
             assumption="Evidence-tiered preliminary scenario; expert review required. " + assumption,
             original_status=raw.get("original_status"),
             provenance_tier=tier, intake_scenario=scenario_name,
-            prefill_basis="scenario_ranges",
+            scenario_id=scenario_name, usable_in_financial_model=True,
+            review_required=True, prefill_basis="scenario_ranges",
         )
         output[target] = record
 
@@ -938,7 +947,8 @@ def forecast_prefill(intake, scenario_name):
             provenance_tier=("direct" if status == "verified" else
                              "source_estimate" if status == "estimate" else
                              "scenario_sensitivity"),
-            intake_scenario=scenario_name)
+            intake_scenario=scenario_name, scenario_id=scenario_name,
+            usable_in_financial_model=True, review_required=True)
         output[key] = record
     return {"kind": kind, "inputs": output}
 
