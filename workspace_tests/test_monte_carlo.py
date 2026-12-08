@@ -224,6 +224,33 @@ class MonteCarloTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "cycle"):
             run_monte_carlo(cyclic)
 
+    def test_child_event_is_attempted_only_after_parent_success(self):
+        model = build_synthetic_model(seed=116, simulations=2500)
+        for route in model["routes"].values():
+            child = deepcopy(route["cashflow_model"]["events"][0])
+            child.update(id="post_launch_event", parent_event_id="commercial_launch", year=1)
+            child["conditional_probability"]["value"] = 1.0
+            child["conditional_probability"]["assumption"] = (
+                "Synthetic child event always succeeds if the parent launch succeeds."
+            )
+            route["cashflow_model"]["events"].append(child)
+
+        result = run_monte_carlo(model)
+        for route_id, route_result in result["routes"].items():
+            events = route_result["event_outcomes"]
+            parent = events["commercial_launch"]
+            child = events["post_launch_event"]
+            self.assertEqual(parent["attempted"], 2500)
+            self.assertEqual(child["attempted"], parent["successes"])
+            self.assertEqual(child["not_attempted"], 2500 - parent["successes"])
+            self.assertEqual(child["attempted"] + child["not_attempted"], 2500)
+            self.assertEqual(child["successes"], child["attempted"])
+            self.assertEqual(child["failures"], 0)
+            self.assertEqual(child["success_rate_when_attempted"], 1.0)
+            self.assertEqual(child["success_rate_when_attempted_ci95_wilson"][1], 1.0)
+            self.assertGreater(child["attempted"], 1500)
+            self.assertLess(child["attempted"], 1750)
+
     def test_child_event_cannot_precede_its_parent(self):
         model = build_synthetic_model(seed=106, simulations=10)
         events = model["routes"]["development"]["cashflow_model"]["events"]

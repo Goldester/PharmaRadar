@@ -476,10 +476,15 @@ def _sample_events(model, event_graph, route_id, event_uniforms, iteration, coun
             success = event_uniforms[event_id][iteration] < probability
             was_attempted = True
         outcomes[event_id], attempted[event_id] = success, was_attempted
-        stat = counts.setdefault(event_id, {"attempted": 0, "successes": 0})
+        stat = counts.setdefault(event_id, {
+            "attempted": 0, "not_attempted": 0, "successes": 0, "failures": 0,
+        })
         if was_attempted:
             stat["attempted"] += 1
             stat["successes"] += int(success)
+            stat["failures"] += int(not success)
+        else:
+            stat["not_attempted"] += 1
         record = event["conditional_probability"]
         record["value"] = 1.0 if success else 0.0
         record["status"] = "scenario"

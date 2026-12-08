@@ -58,7 +58,7 @@ These outputs are conditional on the supplied probability distributions, bounds,
 
 - A valid current gate is required: \`can_calculate_npv\`, identity approval, commercial approval and input-digest validity must all be true. Monte Carlo does not override expert approval or feasibility.
 - Required forecast inputs, route cash-flow amounts, discount rates and event probabilities must be usable, provenance-labelled evidence.
-- The prototype supports constant, uniform, triangular and discrete distributions. Dependence is either independent streams or a shared uniform percentile group; general copulas, calibrated correlations, time-varying stochastic processes and parameter estimation are not implemented.
+- The prototype supports constant, uniform, triangular and discrete distributions (discrete values are equiprobable). Dependence is either independent streams or a shared uniform percentile group; general copulas, calibrated correlations, time-varying stochastic processes and parameter estimation are not implemented.
 - Event probability is conditional on parent success. Sibling events are independent conditional on parent success, matching the current cash-flow engine's event-tree contract.
 - The prototype reports path-level NPV statistics; it does not model FX, inflation escalation, tax calculation, terminal value, price/volume feedback, correlated macroeconomic processes, rights feasibility or manufacturing readiness.
 - UI and XLSX output are deliberately deferred until B2 reviews the schema and numerical results.
@@ -88,3 +88,5 @@ The caller's input model is treated as immutable: each simulation mutates only t
 
 
 Event outcome summaries also include a 95% Wilson interval for the conditional success rate among attempted events. The four-route CI example logs mean-NPV standard errors and confidence intervals, Wilson intervals for P(NPV > 0), and checks that a 20% net-price increase improves each Izvarino owner perspective while leaving the manufacturing partner perspective unchanged.
+
+Event outcome summaries distinguish attempted events, successful and failed attempts, and events not attempted because a parent failed. Wilson intervals are calculated only over attempted events, so the reported conditional success rate is not diluted by parent failures. Regression coverage verifies this parent-gated accounting across the four-route fixture.
