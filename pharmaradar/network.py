@@ -195,6 +195,11 @@ class Network:
             }.get(host, host)
             stage = getattr(self.context, "stage", "Поиск")
             label = f"{stage} · {name} · ответов обработано {len(self.log)}"
+            self.job.preview("Активный запрос к источнику", {
+                "source": name,
+                "stage": stage,
+                "url": url,
+            })
             if limited_literature:
                 # No per-query retry: each request consumes the same provider deadline.
                 self.job.progress(label)
