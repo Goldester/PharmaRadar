@@ -752,6 +752,18 @@ class FinanceTest(unittest.TestCase):
         }
         for field, (provenance_tier, confidence) in ranks.items():
             inputs[field].update(provenance_tier=provenance_tier, confidence=confidence)
+        units = {
+            "existing_eligible": "patients",
+            "new_eligible_annual": "patients_per_year",
+            "access_fraction": "fraction",
+            "share_fraction": "fraction",
+            "units_per_month": "packs_per_active_patient_month",
+            "duration_months": "months",
+            "net_price_per_unit": "RUB_per_pack",
+            "monthly_discontinuation_fraction": "fraction",
+        }
+        for field, unit in units.items():
+            inputs[field]["unit"] = unit
         forecast = calculate_forecast("chronic", inputs)
         model = attach_patient_forecast_sales(
             cashflow_model(), forecast, currency="RUB", treatment_unit="vial",
@@ -766,6 +778,9 @@ class FinanceTest(unittest.TestCase):
             self.assertTrue(all(
                 "provenance_tier" in item and "confidence" in item
                 for item in amount["input_trace"]
+            ))
+            self.assertTrue(all(
+                item.get("unit") for item in amount["input_trace"]
             ))
 
     def test_three_cases_run_real_financial_pipeline(self):
