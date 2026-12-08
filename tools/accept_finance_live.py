@@ -20,9 +20,11 @@ from openpyxl import load_workbook
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
 from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
+from radar.commercial.xlsx_export import ROUTE_NAMES, _cell
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))
+CASE_MAP = {"osimertinib": CASES[0], "ralinepag": CASES[1]}
 QA = "QA ONLY — not a clinical or commercial expert approval"
 
 
@@ -71,8 +73,9 @@ def close(a, b):
     assert isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-4), (a, b)
 
 
-def assert_parity(client, ident, result):
+def assert_parity(client, ident, result, source_facts=None):
     summary = {}
+    scenario_signatures = {}
     for route in ROUTES:
         summary[route] = {}
         for scenario in SCENARIOS:
@@ -85,6 +88,117 @@ def assert_parity(client, ident, result):
             price = forecast["input_evidence"]["net_price_per_unit"]["value"]
             for row in rows:
                 close(row["gross_net_price_revenue"], row["treatment_units"] * price)
+            intake = case["candidate"]["research_context"]["auto_finance_intake"]
+            if source_facts is not None and intake["source_inputs"] != source_facts:
+                raise AssertionError("Scenario calculation changed original factual source inputs")
+            range_record = intake["scenario_ranges"]["scenarios"][scenario]
+            range_inputs = range_record["inputs"]
+            if range_record.get("usable_in_financial_model") is not True:
+                raise AssertionError("Selected scenario is not marked usable in the financial model")
+            if intake["scenario_ranges"]["readiness"].get("can_calculate_npv") is not True:
+                raise AssertionError("Conditional NPV proceeded while scenario readiness was blocked")
+            for required_field in (
+                "eligible_patients", "new_eligible_annual", "access_fraction", "share_fraction",
+                "packs_per_treated_patient_year", "duration_months",
+                "manufacturer_net_rub_per_pack", "monthly_discontinuation_fraction",
+            ):
+                ranged = range_inputs.get(required_field) or {}
+                assert ranged.get("value") is not None, "Missing numeric scenario range: " + required_field
+                assert ranged.get("status") == "scenario"
+                assert ranged.get("usable_in_financial_model") is True
+                assert ranged.get("provenance_tier") in {"direct", "analog", "benchmark", "stress"}
+                assert ranged.get("confidence") and ranged.get("unit")
+                assert ranged.get("method") and ranged.get("assumption")
+                assert ranged.get("scenario_id") == scenario
+            if route == ROUTES[0]:
+                scenario_signatures[scenario] = tuple(
+                    range_inputs[field]["value"] for field in (
+                        "eligible_patients", "new_eligible_annual", "access_fraction",
+                        "share_fraction", "duration_months", "manufacturer_net_rub_per_pack",
+                    )
+                )
+            forecast_map = {
+                "eligible_patients": "existing_eligible",
+                "new_eligible_annual": "new_eligible_annual",
+                "access_fraction": "access_fraction",
+                "share_fraction": "share_fraction",
+                "packs_per_treated_patient_year": "units_per_month",
+                "duration_months": "duration_months",
+                "monthly_discontinuation_fraction": "monthly_discontinuation_fraction",
+                "manufacturer_net_rub_per_pack": "net_price_per_unit",
+            }
+            for range_field, forecast_field in forecast_map.items():
+                ranged = range_inputs.get(range_field) or {}
+                if ranged.get("value") is None:
+                    continue
+                actual = forecast["input_evidence"].get(forecast_field) or {}
+                expected = ranged["value"] / 12 if range_field == "packs_per_treated_patient_year" else ranged["value"]
+                close(actual.get("value"), expected)
+                assert actual.get("provenance_tier") == ranged.get("provenance_tier")
+                assert actual.get("status") == "scenario"
+                assert actual.get("assumption") and actual.get("unit")
+                assert actual.get("confidence") and actual.get("usable_in_financial_model") is True
+            variable_field = {
+                "development": "development.product_cogs",
+                "localization": "localization.manufacturing_service",
+                "rights_acquisition": "rights_acquisition.product_cogs",
+            }.get(route, "variable_cost_per_unit")
+            ranged_variable = range_inputs.get(variable_field) or range_inputs.get("variable_cost_per_unit") or {}
+            if ranged_variable.get("value") is not None:
+                actual_variable = forecast["input_evidence"]["variable_cost_per_unit"]
+                close(actual_variable["value"], ranged_variable["value"])
+                assert actual_variable.get("provenance_tier") == ranged_variable.get("provenance_tier")
+            fixed_field = {
+                "development": "development.commercialization",
+                "rights_acquisition": "rights_acquisition.commercialization",
+            }.get(route, "fixed_annual_cost")
+            ranged_fixed = range_inputs.get(fixed_field) or {}
+            if ranged_fixed.get("value") is not None:
+                close(forecast["input_evidence"]["fixed_annual_cost"]["value"], ranged_fixed["value"])
+            royalty_field = {
+                "licensing": "licensing.royalty",
+                "rights_acquisition": "rights_acquisition.royalty",
+            }.get(route)
+            if royalty_field:
+                ranged_royalty = range_inputs.get(royalty_field) or {}
+                if ranged_royalty.get("value") is not None:
+                    close(forecast["input_evidence"]["royalty_fraction"]["value"], ranged_royalty["value"])
+            upfront_ranges = {
+                "regulatory": ("development.regulatory" if route == "development" else "regulatory"),
+                "clinical_development": "development.clinical_development",
+                "license_upfront": "licensing.license_upfront",
+                "license_milestone": "licensing.license_milestone",
+                "rights_acquisition": "rights_acquisition.rights_acquisition",
+                "acquisition_milestone": "rights_acquisition.acquisition_milestone",
+                "technology_transfer_fee": "localization.technology_transfer_fee",
+                "capex": "localization.capex",
+            }
+            for flow in model["cash_flows"]:
+                range_field = upfront_ranges.get(flow["category"])
+                ranged = range_inputs.get(range_field) if range_field else None
+                if ranged and ranged.get("value") is not None:
+                    close(flow["amount"]["value"], ranged["value"])
+                    assert flow["amount"].get("provenance_tier") == ranged.get("provenance_tier")
+            for flow in model["cash_flows"]:
+                if flow["year"] <= 0:
+                    continue
+                row = rows[flow["year"] - 1]
+                category = flow["category"]
+                if category in ("product_cogs", "manufacturing_service"):
+                    expected = row["variable_manufacturing_cost"]
+                    source = forecast["input_evidence"]["variable_cost_per_unit"]
+                    close(flow["amount"]["value"], expected)
+                    assert flow["amount"].get("provenance_tier") == source.get("provenance_tier")
+                elif category == "commercialization":
+                    close(flow["amount"]["value"], row["fixed_annual_cost"])
+                    assert flow["amount"].get("provenance_tier") == forecast["input_evidence"]["fixed_annual_cost"].get("provenance_tier")
+                elif category == "royalty":
+                    close(flow["amount"]["value"], row["royalty"])
+                    assert flow["amount"].get("provenance_tier") == forecast["input_evidence"]["royalty_fraction"].get("provenance_tier")
+                elif category == "production_cogs" and route == "localization":
+                    partner_cost = range_inputs["localization.production_cogs"]
+                    close(flow["amount"]["value"], row["treatment_units"] * partner_cost["value"])
+                    assert flow["amount"].get("provenance_tier") == partner_cost.get("provenance_tier")
             owners = result["routes"][route]["scenarios"][scenario]["perspectives"]
             for owner in ("izvarino", "manufacturing_partner"):
                 if owner == "manufacturing_partner" and route != "localization":
@@ -106,8 +220,15 @@ def assert_parity(client, ident, result):
                 first_year_revenue=rows[0]["gross_net_price_revenue"],
                 first_year_patients=rows[0]["treatment_starts"],
                 first_year_units=rows[0]["treatment_units"])
-        summary[route]["threshold"] = result["decision"]["break_even"][route]["break_even_net_price_per_unit"]
-        assert summary[route]["threshold"] is not None
+        threshold_record = result["decision"]["break_even"][route]
+        threshold = threshold_record.get("break_even_net_price_per_unit")
+        if threshold is None:
+            raise AssertionError(
+                "Break-even net-price threshold missing for " + route + ": "
+                + json.dumps(threshold_record, ensure_ascii=False)
+            )
+        summary[route]["threshold"] = threshold
+    assert len(set(scenario_signatures.values())) == 3, "Pessimistic/base/optimistic inputs collapsed to identical coordinates"
     assert result["decision"]["first_route_to_study"] is None
     assert result["refusal"]["expected_npv"] == 0
     response = client.get("/api/v1/jobs/" + ident + "/result.xlsx")
@@ -123,6 +244,47 @@ def assert_parity(client, ident, result):
                     close(partner, summary[route][scenario]["partner_npv"])
                 else:
                     assert partner is None
+        threshold_sheet = book["Приоритет и пороги"]
+        for route in ROUTES:
+            threshold_rows = [row for row in threshold_sheet.iter_rows(min_row=2, values_only=True)
+                              if row[0] == ROUTE_NAMES[route]]
+            assert threshold_rows, "XLSX omitted route threshold: " + route
+            close(threshold_rows[0][6], summary[route]["threshold"])
+            assert threshold_rows[0][13], "XLSX omitted concrete route blocker: " + route
+        evidence_rows = list(book["Доказательства"].values)
+        for route in ROUTES:
+            for scenario in SCENARIOS:
+                case = result["calculations"][route]["cases"][scenario]
+                intake = case["candidate"]["research_context"]["auto_finance_intake"]
+                for field, ranged in intake["scenario_ranges"]["scenarios"][scenario]["inputs"].items():
+                    if ranged.get("value") is None:
+                        continue
+                    marker = _cell("scenario_ranges.scenarios." + scenario + ".inputs." + field)
+                    rows = [row for row in evidence_rows[1:] if marker in str(row[0])]
+                    assert rows, "XLSX omitted scenario-range input: " + marker
+                    row = rows[0]
+                    close(row[1], ranged["value"])
+                    assert row[2] == _cell(ranged.get("unit"))
+                    assert row[3] == _cell(ranged.get("status"))
+                    assert row[9] == _cell(ranged.get("method"))
+                    assert row[10] == _cell(ranged.get("assumption"))
+                    assert row[13] == _cell(ranged.get("provenance_tier"))
+                    assert row[14] == _cell(ranged.get("confidence"))
+        cashflow_rows = list(book["Денежные потоки"].values)
+        cashflow_headers = cashflow_rows[0]
+        assert cashflow_headers[-2:] == ("Происхождение", "Уверенность")
+        for route in ROUTES:
+            for scenario in SCENARIOS:
+                case = result["calculations"][route]["cases"][scenario]
+                for flow in case["cashflow_model"]["cash_flows"]:
+                    rows = [row for row in cashflow_rows[1:]
+                            if row[0] == _cell(route) and row[1] == _cell(scenario)
+                            and row[2] == _cell(flow["id"])]
+                    assert len(rows) == 1, "XLSX cashflow row mismatch: " + str((route, scenario, flow["id"]))
+                    row = rows[0]
+                    close(row[7], flow["amount"]["value"])
+                    assert row[20] == _cell(flow["amount"].get("provenance_tier"))
+                    assert row[21] == _cell(flow["amount"].get("confidence"))
         approvals = [row for row in book["Подтверждения"].values if row[3] == "Подтверждено"]
         assert len(approvals) == 24
         assert all(QA in row[4] for row in approvals)
@@ -136,11 +298,27 @@ def assert_parity(client, ident, result):
 def check_case(query, nct, output):
     with TemporaryDirectory(prefix="pharmaradar-live-finance-qa-") as profile:
         with TestClient(create_app(home=profile), base_url="http://localhost") as client:
-            _, dossier = require_job(client, "dossier", 240, kind="commercial", query=query, nct=nct, live=True)
+            _, dossier = require_job(client, "dossier", 360, kind="commercial", query=query, nct=nct, live=True)
             choices = [row for row in dossier.get("indication_dossiers", []) if row.get("anchor_nct") == nct and not row.get("error")]
             if len(choices) != 1:
                 raise RuntimeError("Preselected NCT missing or ambiguous: " + str([(row.get("indication"), row.get("anchor_nct")) for row in dossier.get("indication_dossiers", [])]))
             indication = choices[0]["indication"]
+            if output:
+                output.mkdir(parents=True, exist_ok=True)
+                row = choices[0]
+                snapshot = {
+                    "query": dossier.get("query"), "molecule": dossier.get("molecule"),
+                    "search_terms": dossier.get("search_terms"),
+                    "identity_resolution": dossier.get("identity_resolution"),
+                    "indication_dossier": {key: row.get(key) for key in (
+                        "indication", "anchor_nct", "discovery", "cohort_estimate", "population_context",
+                        "source_market_evidence", "preliminary_potential", "therapeutic_alternatives",
+                        "regimen_source_candidates", "market_research", "error"
+                    )}
+                }
+                (output / (nct + "-DOSSIER-QA-ONLY.json")).write_text(
+                    json.dumps(snapshot, ensure_ascii=False, indent=2), encoding="utf8"
+                )
             print(json.dumps({"query": query, "stage": "dossier", "nct": nct, "indication": indication,
                   "identity": (dossier.get("identity_resolution") or {}).get("status"),
                   "literature": (dossier.get("global_literature") or {}).get("status")}, ensure_ascii=False), flush=True)
@@ -148,7 +326,83 @@ def check_case(query, nct, output):
                                      indication=indication, payload=dossier)
             intake = packet["candidate"]["research_context"]["auto_finance_intake"]
             facts = deepcopy(intake["source_inputs"])
+            availability = intake.get("source_availability") or {}
+            expected_literature = dossier.get("global_literature") or {"status": "not_supplied"}
+            expected_literature_detail = dossier.get("global_literature_detail") or {}
+            if availability.get("global_literature") != expected_literature:
+                raise AssertionError("Finance intake lost global literature status/error details")
+            if availability.get("global_literature_detail") != expected_literature_detail:
+                raise AssertionError("Finance intake lost global literature source outcome")
+            if (availability.get("cohort") or {}).get("protocol_applicability") != intake["scope"].get("protocol_applicability"):
+                raise AssertionError("Finance intake lost protocol applicability")
+            ranges = deepcopy(intake.get("scenario_ranges") or {})
+            if set((ranges.get("scenarios") or {})) != set(SCENARIOS):
+                raise AssertionError("Scenario-range helper did not return all three numeric scenarios")
+            readiness = ranges.get("readiness") or {}
+            if readiness.get("can_calculate_npv") is not True:
+                raise AssertionError("Live case is not conditionally calculable: " + json.dumps(
+                    readiness.get("calculation_blockers"), ensure_ascii=False
+                ))
+            for scenario in SCENARIOS:
+                scenario_record = ranges["scenarios"][scenario]
+                if scenario_record.get("usable_in_financial_model") is not True:
+                    raise AssertionError("Scenario is not usable: " + scenario)
+                for field in readiness.get("required_fields") or ():
+                    item = scenario_record["inputs"].get(field) or {}
+                    if (item.get("value") is None or item.get("usable_in_financial_model") is not True
+                            or item.get("scenario_id") != scenario or not item.get("unit")
+                            or not item.get("method") or not item.get("assumption")
+                            or not item.get("confidence") or not item.get("provenance_tier")):
+                        raise AssertionError("Required scenario coordinate incomplete: " + scenario + "/" + field)
+            input_ranges = ranges.get("input_ranges") or {}
+            if not input_ranges:
+                raise AssertionError("Scenario-range helper returned no input provenance")
+            for field, item in input_ranges.items():
+                if not isinstance(item, dict) or not item.get("unit") or not item.get("status"):
+                    raise AssertionError("Scenario range is missing unit/status: " + str(field))
+                if not item.get("confidence") or not item.get("provenance_tier"):
+                    raise AssertionError("Scenario range is missing confidence/provenance: " + str(field))
+            if output:
+                (output / (nct + "-INTAKE-QA-ONLY.json")).write_text(
+                    json.dumps(intake, ensure_ascii=False, indent=2), encoding="utf8"
+                )
+
+            blocked_packet = deepcopy(packet)
+            blocked_intake = blocked_packet["candidate"]["research_context"]["auto_finance_intake"]
+            blocked_ranges = blocked_intake["scenario_ranges"]
+            for scenario in SCENARIOS:
+                price = blocked_ranges["scenarios"][scenario]["inputs"]["manufacturer_net_rub_per_pack"]
+                price.update(value=None, status="missing", usable_in_financial_model=False,
+                             missing_reason="QA intentionally removed required net price.")
+                blocked_ranges["scenarios"][scenario]["usable_in_financial_model"] = False
+                blocked_ranges["scenarios"][scenario]["calculation_blockers"] = [{
+                    "field": "manufacturer_net_rub_per_pack",
+                    "reason": "Required net price deliberately removed by QA.",
+                }]
+            blocked_ranges["readiness"].update(
+                status="partial", can_calculate_npv=False,
+                calculation_blockers=[
+                    {"scenario": scenario, "field": "manufacturer_net_rub_per_pack",
+                     "reason": "Required net price deliberately removed by QA."}
+                    for scenario in SCENARIOS
+                ],
+            )
+            blocked = post(client, "finance-route-draft", blocked_packet)
+            if blocked.get("status") != "blocked" or blocked.get("routes") != {}:
+                raise AssertionError("Missing net price did not block route draft: " + json.dumps(blocked, ensure_ascii=False)[:1500])
+            if not any(row.get("field") == "manufacturer_net_rub_per_pack" for row in blocked.get("blockers", [])):
+                raise AssertionError("Blocked route draft omitted the missing net-price reason")
+            blocked_id, blocked_state = job(
+                client, 60, kind="finance", query="", operation="route-comparison", payload=blocked
+            )
+            if blocked_state.get("status") != "failed":
+                raise AssertionError("Route-comparison API accepted incomplete scenario inputs")
+            if client.get("/api/v1/jobs/" + blocked_id + "/result.xlsx").status_code == 200:
+                raise AssertionError("Blocked route-comparison unexpectedly produced an XLSX")
+
             draft = post(client, "finance-route-draft", packet)
+            if draft.get("status") != "ready" or draft.get("readiness", {}).get("can_calculate_npv") is not True:
+                raise AssertionError("Complete live scenario draft is not ready: " + json.dumps(draft.get("blockers"), ensure_ascii=False)[:1500])
             assert draft["conditional_policy"] == POLICY
             for route in ROUTES:
                 for name in SCENARIOS:
@@ -165,14 +419,24 @@ def check_case(query, nct, output):
             ident, state = calculate(signed)
             if state["status"] != "done":
                 raise RuntimeError("finance: " + str(state.get("error") or state["status"])[:2000])
-            summary, workbook = assert_parity(client, ident, state["result"])
+            if output:
+                (output / (nct + "-FINANCE-RESULT-QA-ONLY.json")).write_text(
+                    json.dumps(state["result"], ensure_ascii=False, indent=2), encoding="utf8"
+                )
+            summary, workbook = assert_parity(client, ident, state["result"], facts)
             edited = deepcopy(signed)
             edited["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"] += 1
             assert calculate(edited)[1]["status"] == "failed"
-            result = dict(query=query, nct=nct, indication=indication, status="passed_conditional_QA",
-                          notice=QA, source_facts={key: {"value": value.get("value"), "status": value.get("status")}
-                                                   for key, value in facts.items() if isinstance(value, dict)},
-                          scenarios=summary, xlsx_parity=True, approval_rows=24, stale_rejected=True)
+            result = dict(query=query, nct=nct, indication=indication, status="passed_conditional_scenario_QA",
+                           notice=QA, source_facts={key: {field: value.get(field) for field in
+                                ("value", "unit", "status", "source", "method", "assumption", "source_date", "missing_reason")}
+                                for key, value in facts.items() if isinstance(value, dict)},
+                           scenario_ranges=ranges, scenarios=summary, xlsx_parity=True,
+                           commercial_decision=deepcopy(state["result"]["decision"]),
+                           route_feasibility={route: deepcopy(state["result"]["routes"][route]["scenarios"]["base"]["feasibility"])
+                                              for route in ROUTES},
+                           refusal=deepcopy(state["result"]["refusal"]),
+                           approval_rows=24, stale_rejected=True)
             if output:
                 output.mkdir(parents=True, exist_ok=True)
                 (output / (nct + "-QA-ONLY.xlsx")).write_bytes(workbook)
@@ -183,17 +447,21 @@ def check_case(query, nct, output):
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, help="Optional isolated QA-only report directory")
+    parser.add_argument("--case", choices=tuple(CASE_MAP), help="Run one case independently for staged acceptance")
     args = parser.parse_args()
+    selected_cases = (CASE_MAP[args.case],) if args.case else CASES
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
     failures = []
-    for query, nct in CASES:
+    for query, nct in selected_cases:
         try:
             report = check_case(query, nct, args.output)
         except Exception as exc:
             report = dict(query=query, nct=nct, status="failed", error=type(exc).__name__ + ": " + str(exc)[:2000])
             failures.append(report)
         print(json.dumps(report, ensure_ascii=False), flush=True)
-    print(json.dumps({"summary": "live conditional finance QA", "passed": len(CASES)-len(failures),
-                      "total": len(CASES), "failed": failures, "notice": QA}, ensure_ascii=False), flush=True)
+    print(json.dumps({"summary": "live conditional finance QA", "passed": len(selected_cases)-len(failures),
+                      "total": len(selected_cases), "failed": failures, "notice": QA}, ensure_ascii=False), flush=True)
     if failures:
         raise SystemExit(1)
 

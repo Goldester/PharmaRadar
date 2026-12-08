@@ -556,18 +556,24 @@ def run(store, op, job):
         def replay(c, p, s):
             return registry(c, p, s, packet.get("identity_resolution") or {}, packet.get("requested_nct"))
 
-        try:
-            from radar.commercial.auto_finance import attach_auto_finance_intake
+        from radar.commercial.auto_finance import attach_auto_finance_intake
 
+        try:
             review_packet = bind(
                 direct_review.prepare_direct_review,
                 resolve_molecule=resolve,
                 discover_program=replay,
                 search_alternatives=alternatives,
             )(packet, client, op.indication, op.nct)
+        except ValueError as exc:
+            # Keep the exact failed replay invariant in the isolated QA job
+            # instead of conflating it with the subsequent finance adapter.
+            raise Problem("cached_review_direct_replay: " + str(exc)) from None
+
+        try:
             return attach_auto_finance_intake(review_packet, packet, op.indication, op.nct)
-        except ValueError:
-            raise Problem("Досье не прошло повторную сверку. Проверь NCT, показание и версии данных.") from None
+        except (ValueError, KeyError, TypeError) as exc:
+            raise Problem("auto_finance_intake_attach: " + str(exc)) from None
     if not op.query.strip():
         raise Problem("Укажи молекулу.")
     job.progress("Сверяю молекулу с активным каталогом")

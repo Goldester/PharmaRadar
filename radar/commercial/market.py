@@ -31,6 +31,8 @@ def number(inputs, key, fraction=False, positive=False):
     if value is None:
         return None
     status = raw.get("status")
+    if raw.get("usable_in_financial_model") is False:
+        raise ValueError(f"{key}: input is explicitly marked unusable in the financial model")
     if status not in {"verified", "estimate", "scenario"}:
         raise ValueError(f"{key}: candidate or unverified inputs cannot be used")
     if status in {"verified", "estimate"}:

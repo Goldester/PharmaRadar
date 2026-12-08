@@ -58,6 +58,20 @@ def _same_text(left, right):
     )
 
 
+def _same_indication(left, right):
+    """Compare indication labels without treating unrelated indications as aliases."""
+    aliases = {
+        "pah": "pulmonary arterial hypertension",
+        "pulmonary arterial hypertension": "pulmonary arterial hypertension",
+    }
+    def canonical(value):
+        if not isinstance(value, str):
+            return None
+        normalized = " ".join(value.casefold().replace("ё", "е").split())
+        return aliases.get(normalized, normalized)
+    return canonical(left) is not None and canonical(left) == canonical(right)
+
+
 def _number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
@@ -211,6 +225,175 @@ def _scenario_rows(contract):
         }
     return output
 
+
+def _scenario_range_stress_inputs(scenario_rows):
+    """Keep the existing sensitivity coordinates explicitly separate from evidence."""
+    from .scenario_ranges import FIELD_UNITS
+    from .auto_route_draft import GRID
+
+    output = {}
+
+    def add(field, values, method, assumption, source_records=None):
+        numbers = [_number(value) for value in values]
+        if len(numbers) != 3 or any(value is None or value < 0 for value in numbers):
+            return
+        low, high = min(numbers), max(numbers)
+        base = numbers[1]
+        if not low <= base <= high:
+            return
+        source_records = [record for record in (source_records or []) if isinstance(record, dict)]
+        sources = [deepcopy(record.get("source")) for record in source_records if record.get("source") is not None]
+        dates = [deepcopy(record.get("source_date")) for record in source_records if record.get("source_date") is not None]
+        output[field] = {
+            "low": low, "base": base, "high": high,
+            "unit": FIELD_UNITS[field], "status": "scenario_range",
+            "source": sources or None, "source_date": dates or None,
+            "source_statuses": [record.get("status") for record in source_records],
+            "source_methods": [record.get("method") for record in source_records],
+            "source_assumptions": [record.get("assumption") for record in source_records],
+            "method": method, "assumption": assumption,
+        }
+
+    # Existing contract scenarios take precedence over the generic stress grid,
+    # but remain stress-only unless an exact/analogue/benchmark source wins first.
+    scenario_fields = {
+        "eligible_patients": "eligible_patients",
+        "access_fraction": "access_fraction",
+        "share_fraction": "share_fraction",
+        "packs_per_treated_patient_year": "packs_per_treated_patient_year",
+        "manufacturer_net_rub_per_pack": "net_rub_per_pack",
+    }
+    for field, source_field in scenario_fields.items():
+        records = [
+            _mapping(_mapping(scenario_rows.get(name)).get("inputs")).get(source_field)
+            for name in SCENARIOS
+        ]
+        if all(
+            isinstance(record, dict)
+            and record.get("status") == "scenario"
+            and _number(record.get("value")) is not None
+            and isinstance(record.get("method"), str) and record.get("method").strip()
+            and isinstance(record.get("assumption"), str) and record.get("assumption").strip()
+            for record in records
+        ):
+            add(
+                field, [record["value"] for record in records],
+                "Existing pessimistic/base/optimistic dossier scenario inputs; not an observed fact.",
+                "Retained as an explicit scenario-only range. " + " ".join(
+                    dict.fromkeys(str(record.get("assumption")) for record in records)
+                ),
+                source_records=records,
+            )
+
+    grid_fields = {
+        "eligible_patients": ("existing_eligible", "Explicit model-population stress coordinate; not a Russian eligible-patient estimate or trial enrollment."),
+        "new_eligible_annual": ("new_eligible_annual", "Explicit annual new-eligible cohort stress coordinate; not measured incidence."),
+        "eligible_episodes_annual": ("eligible_episodes_annual", "Explicit annual eligible-episode stress coordinate; not an observed episode count."),
+        "eligible_due_annual": ("eligible_due_annual", "Explicit annual eligible-course stress coordinate; not an observed prevention cohort."),
+        "units_per_course": ("units_per_month", "Explicit model dispensing units per episode/course; not a verified pack regimen."),
+        "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "Explicit monthly discontinuation stress coordinate; not an observed persistence rate."),
+        "manufacturer_net_rub_per_pack": ("net_price_per_unit", "Explicit price sensitivity; not an observed or contracted manufacturer-net price."),
+        "access_fraction": ("access_fraction", "Conditional access sensitivity; not a measured access rate."),
+        "share_fraction": ("share_fraction", "Conditional prescribing-share sensitivity; not a measured market share."),
+        "duration_months": ("duration_months", "Accounting sensitivity only; not patient-level treatment duration."),
+        "packs_per_treated_patient_year": ("units_per_month", "One model dispensing unit per month × 12; not a verified SKU/regimen."),
+        "variable_cost_per_unit": ("variable_cost_per_unit", "Per-unit COGS stress only; not a sourced SKU cost or manufacturing quote."),
+        "regulatory": ("regulatory", "Regulatory cost stress only; not an approved budget."),
+        "royalty_fraction": ("royalty_fraction", "Hypothetical royalty sensitivity; not a market quote or contract term."),
+        "fixed_annual_cost": ("fixed_annual_cost", "Hypothetical annual operating-cost sensitivity; not an approved budget."),
+        "development.clinical_development": ("clinical_development", "Development cost stress only; not an approved budget."),
+        "development.regulatory": ("regulatory", "Regulatory cost stress only; not an approved budget."),
+        "development.product_cogs": ("variable_cost_per_unit", "Development-route product COGS stress only; not a sourced SKU cost."),
+        "development.commercialization": ("fixed_annual_cost", "Annual commercialization stress only; not an approved budget."),
+        "licensing.license_upfront": ("license_upfront", "Hypothetical license upfront; not a quote or contract term."),
+        "licensing.license_milestone": ("license_milestone", "Hypothetical license milestone; not a quote or contract term."),
+        "licensing.royalty": ("royalty_fraction", "Hypothetical licensing royalty; not a market quote or contract term."),
+        "localization.technology_transfer_fee": ("technology_transfer_fee", "Technology-transfer stress only; not a quote or contract term."),
+        "localization.capex": ("partner_capex", "Localization capex stress only; not an engineering estimate."),
+        "localization.manufacturing_service": ("manufacturing_service_per_unit", "Per-unit manufacturing-service fee stress only; not a supplier quote."),
+        "localization.production_cogs": ("partner_production_cost_per_unit", "Partner production COGS stress only; not a validated production estimate."),
+        "rights_acquisition.rights_acquisition": ("rights_acquisition", "Acquisition-cost stress only; not a seller quote or valuation."),
+        "rights_acquisition.acquisition_milestone": ("acquisition_milestone", "Acquisition milestone stress only; not a quote or contract term."),
+        "rights_acquisition.royalty": ("royalty_fraction", "Hypothetical acquisition royalty; not a market quote or contract term."),
+        "rights_acquisition.product_cogs": ("variable_cost_per_unit", "Rights-acquisition product COGS stress only; not a sourced SKU cost."),
+        "rights_acquisition.commercialization": ("fixed_annual_cost", "Annual commercialization stress only; not an approved budget."),
+    }
+    for field, (grid_key, assumption) in grid_fields.items():
+        if field in output or grid_key not in GRID:
+            continue
+        values = GRID[grid_key]
+        if grid_key == "units_per_month" and field == "packs_per_treated_patient_year":
+            values = tuple(value * 12 for value in values)
+        add(
+            field, values,
+            "Versioned conditional stress grid v1; coordinates are sensitivity inputs, not empirical benchmarks.",
+            assumption,
+        )
+    return output
+
+
+def _build_scenario_ranges(draft, indication, nct, cohort_scope, protocol, contract,
+                           actual, scenario_rows, potential, *, as_of=None):
+    """Attach the helper contract without promoting source facts or route feasibility."""
+    from .scenario_ranges import FIELD_UNITS, build_scenario_ranges
+
+    scope = deepcopy(cohort_scope)
+    scope.update(
+        molecule=draft.get("molecule") or draft.get("query"),
+        indication=indication,
+        nct=nct,
+        territory=scope.get("territory") or "RU",
+        protocol_applicability=deepcopy(protocol),
+    )
+    contract_scope = _mapping(contract.get("scope"))
+    direct = {}
+    for field in FIELD_UNITS:
+        raw = actual.get(field)
+        if isinstance(raw, dict):
+            record = deepcopy(raw)
+            if field == "eligible_patients" and not isinstance(record.get("scope"), dict) and cohort_scope:
+                # The cohort estimate is scoped by its own denominator/protocol
+                # record, not by the broader revenue-contract scope.
+                record["scope"] = deepcopy(cohort_scope)
+                record["scope"]["protocol_applicability"] = deepcopy(protocol)
+            elif not isinstance(record.get("scope"), dict) and contract_scope:
+                record["scope"] = deepcopy(contract_scope)
+            direct[field] = record
+    for source_name in ("actual_route_costs", "route_costs"):
+        for field, raw in _mapping(contract.get(source_name)).items():
+            if field in FIELD_UNITS and isinstance(raw, dict):
+                direct[field] = deepcopy(raw)
+
+    analog = _mapping(
+        contract.get("scenario_range_analog_inputs")
+        or contract.get("analog_inputs")
+        or potential.get("scenario_range_analog_inputs")
+    )
+    benchmark = _mapping(
+        contract.get("scenario_range_benchmark_inputs")
+        or contract.get("benchmark_inputs")
+        or contract.get("broad_benchmarks")
+    )
+    for field, raw in _mapping(contract.get("benchmarks")).items():
+        if field in FIELD_UNITS:
+            benchmark.setdefault(field, deepcopy(raw))
+
+    route_conditions = _mapping(
+        contract.get("route_conditions") or potential.get("route_conditions")
+    )
+    suggested_kind = _mapping(
+        _mapping(scenario_rows.get("base")).get("patient_forecast_input_suggestions")
+    ).get("suggested_demand_kind") or "chronic"
+    scope["demand_kind"] = suggested_kind
+    return build_scenario_ranges(
+        scope,
+        direct,
+        analog_inputs=analog,
+        benchmark_inputs=benchmark,
+        stress_inputs=_scenario_range_stress_inputs(scenario_rows),
+        route_conditions=route_conditions,
+        as_of=as_of,
+    )
 
 
 def _scenario_input_suggestions(scenario, suggested_kind):
@@ -406,12 +589,16 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
     # Older or partially collected dossiers must remain reviewable; a missing
     # revenue contract produces missing inputs, never an invented fact.
     contract_scope = _mapping(contract.get("scope"))
-    if contract_scope.get("indication") not in (None, indication):
-        raise ValueError("Revenue contract indication does not match the selected indication")
+    contract_indication = contract_scope.get("indication")
+    if contract_indication is not None and not _same_indication(contract_indication, indication):
+        raise ValueError(
+            "Revenue contract indication does not match the selected indication "
+            + "(contract=" + repr(contract_indication) + "; selected=" + repr(indication) + ")"
+        )
 
     scope_ok = (
         str(cohort_scope.get("territory") or "").upper() == "RU"
-        and _same_text(cohort_scope.get("indication"), indication)
+        and _same_indication(cohort_scope.get("indication"), indication)
     )
     protocol_ok = _protocol_verified(protocol)
     actual = _mapping(contract.get("actual_estimate"))
@@ -525,6 +712,10 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
         action = "review_route_terms_and_owner_cashflows"
         action_text = "Передать три сценария на экспертную проверку и заполнить денежные потоки владельцев по каждому маршруту."
 
+    scenario_ranges = _build_scenario_ranges(
+        draft, indication, nct, cohort_scope, protocol, contract, actual,
+        scenario_rows, potential, as_of=as_of,
+    )
     generated = as_of or date.today().isoformat()
     return {
         "schema": SCHEMA,
@@ -557,6 +748,26 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             "limitation": "Disease prevalence, first-diagnosis incidence, denominators and historical scenarios are context only; none is promoted to eligible treated patients without exact protocol and population matching.",
         },
         "source_inputs": facts,
+        "source_availability": {
+            "global_literature": deepcopy(
+                draft.get("global_literature") or {"status": "not_supplied"}
+            ),
+            "global_literature_detail": deepcopy(draft.get("global_literature_detail") or {}),
+            "cohort": {
+                "status": cohort.get("status") or "not_supplied",
+                "scope_status": "verified" if scope_ok else "unverified",
+                "eligible_patients": deepcopy(facts["eligible_patients"]),
+                "protocol_applicability": deepcopy(protocol),
+            },
+            "registration": deepcopy(
+                draft.get("registration") or contract.get("registration")
+                or potential.get("registration")
+                or {"status": "not_supplied", "missing_reason": "No registration-status evidence was supplied."}
+            ),
+            "access": deepcopy(facts["access_fraction"]),
+            "regimen": deepcopy(facts["packs_per_treated_patient_year"]),
+            "price": deepcopy(facts["manufacturer_net_rub_per_pack"]),
+        },
         "price_context": {
             "manufacturer_net_price_range": price_range,
             "exact_registered_ceiling": ceiling,
@@ -571,6 +782,7 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             ),
         },
         "scenarios": scenario_rows,
+        "scenario_ranges": scenario_ranges,
         "scenario_basis": deepcopy(contract.get("scenario_assumptions") or {}),
         "multi_year_forecast": {
             "status": "draft_input_mapping" if suggested_kind else "needs_demand_model_selection",
@@ -672,6 +884,11 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             "scoped_market_status": _mapping(funnel.get("scoped_market_funnel")).get("status"),
             "foreign_price_reference_status": foreign.get("status"),
             "source_market_evidence_status": source_market.get("status"),
+            "global_literature_status": _mapping(draft.get("global_literature")).get("status") or "not_supplied",
+            "global_literature_error": _mapping(draft.get("global_literature")).get("error"),
+            "global_literature_recovery_error": _mapping(draft.get("global_literature")).get("recovery_error"),
+            "global_literature_source_outcome": _mapping(draft.get("global_literature_detail")).get("source_outcome"),
+            "global_literature_recovery_source_outcome": _mapping(draft.get("global_literature_detail")).get("recovery_source_outcome"),
         },
         "limitations": [
             "The fixed 52-week revenue scenarios are not a multi-year patient forecast.",
@@ -694,11 +911,76 @@ def forecast_prefill(intake, scenario_name):
     suggestions = _mapping(scenario.get("patient_forecast_input_suggestions"))
     source = _mapping(suggestions.get("inputs"))
     kind = suggestions.get("suggested_demand_kind")
+    effective_kind = kind or "chronic"
     fields = ("access_fraction", "share_fraction")
-    if kind == "chronic":
-        fields += ("existing_eligible", "units_per_month", "net_price_per_unit")
+    if effective_kind in ("chronic", "staged", "one_time"):
+        fields += ("existing_eligible", "new_eligible_annual")
+    elif effective_kind == "acute":
+        fields += ("eligible_episodes_annual",)
+    elif effective_kind == "prevention":
+        fields += ("eligible_due_annual",)
+    if effective_kind in ("chronic", "staged"):
+        fields += ("units_per_month", "duration_months", "monthly_discontinuation_fraction", "net_price_per_unit")
+    else:
+        fields += ("units_per_month", "net_price_per_unit")
     output = {}
+
+    # Explicit stress coordinates may enter a conditional sensitivity forecast
+    # only when the range helper marks that exact scenario coordinate usable.
+    # They remain scenario-only and never change source_inputs.
+    range_scenario = _mapping(_mapping(intake.get("scenario_ranges")).get("scenarios"))
+    range_inputs = _mapping(_mapping(range_scenario.get(scenario_name)).get("inputs"))
+    range_fields = {
+        "existing_eligible": ("eligible_patients", "patients"),
+        "new_eligible_annual": ("new_eligible_annual", "patients_per_year"),
+        "eligible_episodes_annual": ("eligible_episodes_annual", "episodes_per_year"),
+        "eligible_due_annual": ("eligible_due_annual", "courses_per_year"),
+        "access_fraction": ("access_fraction", "fraction"),
+        "share_fraction": ("share_fraction", "fraction"),
+        "units_per_month": (
+            ("packs_per_treated_patient_year" if effective_kind in ("chronic", "staged") else "units_per_course"),
+            ("packs_per_active_patient_month" if effective_kind in ("chronic", "staged") else "packs_per_course"),
+        ),
+        "duration_months": ("duration_months", "months"),
+        "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "fraction"),
+        "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
+    }
+    for target, (source_field, unit) in range_fields.items():
+        if target not in fields:
+            continue
+        raw = _mapping(range_inputs.get(source_field))
+        value = _number(raw.get("value"))
+        tier = raw.get("provenance_tier")
+        if (
+            value is None or value < 0 or raw.get("status") != "scenario"
+            or raw.get("usable_in_financial_model") is not True
+            or tier not in {"direct", "analog", "benchmark", "stress"}
+        ):
+            continue
+        if target.endswith("_fraction") and value > 1:
+            continue
+        if target in {"units_per_month", "duration_months", "net_price_per_unit"} and value <= 0:
+            continue
+        record = deepcopy(raw)
+        method = str(raw.get("method") or "Evidence-tiered scenario range.")
+        assumption = str(raw.get("assumption") or "")
+        if target == "units_per_month" and effective_kind in ("chronic", "staged"):
+            value /= 12
+            method += " 52-week pack equivalents divided by 12 months."
+            assumption += " Constant monthly dispensing; expert confirmation required."
+        record.update(
+            value=value, unit=unit, status="scenario", method=method,
+            assumption="Explicit preliminary scenario; expert review required. " + assumption,
+            usable_in_financial_model=True,
+            original_status=raw.get("original_status"),
+            provenance_tier=tier, scenario_id=scenario_name, intake_scenario=scenario_name,
+            prefill_basis="scenario_ranges",
+        )
+        output[target] = record
+
     for key in fields:
+        if key in output:
+            continue
         raw = _mapping(source.get(key))
         value = _number(raw.get("value"))
         if value is None or value < 0 or (key.endswith("_fraction") and value > 1):
@@ -706,6 +988,8 @@ def forecast_prefill(intake, scenario_name):
         if key == "units_per_month" and value <= 0:
             continue
         status = raw.get("status")
+        if raw.get("usable_in_financial_model") is False:
+            continue
         if status not in {"scenario", "verified", "estimate", "derived_estimate"}:
             continue
         method = raw.get("method") or raw.get("assumption")
@@ -714,15 +998,17 @@ def forecast_prefill(intake, scenario_name):
         if status != "scenario" and raw.get("source") is None:
             continue
         record = deepcopy(raw)
-        record.update(value=value, status="scenario",
+        record.update(value=value, unit=raw.get("unit") or range_fields.get(key, (None, None))[1],
+            status="scenario",
             assumption="Preliminary " + scenario_name + " scenario; expert review required. "
                        + str(raw.get("assumption") or method),
             confidence="low" if status == "scenario" or status == "derived_estimate" else "medium",
             original_status=status,
+            usable_in_financial_model=True,
             provenance_tier=("direct" if status == "verified" else
                              "source_estimate" if status == "estimate" else
                              "scenario_sensitivity"),
-            intake_scenario=scenario_name)
+            scenario_id=scenario_name, intake_scenario=scenario_name)
         output[key] = record
     return {"kind": kind, "inputs": output}
 

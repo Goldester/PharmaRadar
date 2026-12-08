@@ -193,6 +193,29 @@ test("README launch from clean unpacked ZIP uses the packaged client without ove
 })
 
 
+test("incomplete scenario package shows the exact route-draft blocker",async({page})=>{
+  await page.goto(url+"#commercial?tab=1")
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  await editor.fill(JSON.stringify({
+    schema:"pharmaradar.commercial.route_comparison.v1",
+    conditional_policy:"pharmaradar.conditional_stress_grid.v1",
+    status:"blocked",
+    readiness:{reason:"Не хватает обязательной цены нетто.",calculation_blockers:[
+      {scenario:"base",field:"manufacturer_net_rub_per_pack",reason:"Нет проверенной цены нетто производителя."}
+    ]},
+    blockers:[
+      {scenario:"base",field:"manufacturer_net_rub_per_pack",reason:"Нет проверенной цены нетто производителя."}
+    ],
+    routes:{}
+  }))
+  const alert=page.getByRole("alert",{name:"Блокировка финансового расчёта"})
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText("Финансовый расчёт заблокирован")
+  await expect(alert).toContainText("Базовый")
+  await expect(alert).toContainText("manufacturer_net_rub_per_pack")
+  await expect(alert).toContainText("Нет проверенной цены нетто производителя.")
+})
+
 test("structured assumptions preserve identity and invalidate only commercial approval",async({page})=>{
   await page.goto(url+"/#commercial?tab=1")
   const editor=page.getByRole("textbox",{name:"Пакет проверки"})
@@ -232,7 +255,11 @@ test("structured assumptions preserve identity and invalidate only commercial ap
   await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
   await expect(editor).toBeEnabled()
   const saved=JSON.parse(await editor.inputValue())
-  expect(saved.patient_forecast.inputs.access_fraction).toEqual({status:"scenario",value:0,assumption:"Synthetic zero access"})
+  expect(saved.patient_forecast.inputs.access_fraction).toMatchObject({
+    status:"scenario",value:0,assumption:"Synthetic zero access",unit:"fraction",
+    confidence:"low",provenance_tier:"manual_scenario",usable_in_financial_model:true,
+    scenario_id:"base",intake_scenario:"base",method:"User-entered scenario assumption."
+  })
   expect(saved.cashflow_model.cash_flows[0]).toMatchObject({id:"test-cost",owner:"izvarino",category:"license_upfront",year:0,amount:{status:"missing",value:null,missing_reason:"No term sheet"}})
   expect(saved.candidate.identity_review).toEqual(packet.candidate.identity_review)
   expect(saved.candidate.discovery).toEqual(packet.candidate.discovery)

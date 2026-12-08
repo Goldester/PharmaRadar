@@ -6,6 +6,7 @@ import unittest
 from openpyxl import load_workbook
 
 from radar.commercial.auto_finance import (
+    _scenario_range_stress_inputs,
     attach_auto_finance_intake,
     build_auto_finance_intake,
 )
@@ -268,6 +269,105 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertIn("cohort_scope_RU_indication", intake["financial_readiness"]["missing_inputs"])
         self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
 
+    def test_revenue_contract_indication_scope_is_case_insensitive_but_not_cross_indication(self):
+        draft = _draft()
+        contract = draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
+        contract["scope"]["indication"] = INDICATION.upper()
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        self.assertEqual(intake["scope"]["indication"], INDICATION)
+        self.assertEqual(intake["scope"]["contract_scope"]["indication"], INDICATION.upper())
+
+        contract["scope"]["indication"] = "Unrelated indication"
+        with self.assertRaisesRegex(ValueError, "Revenue contract indication does not match"):
+            build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+
+    def test_pah_abbreviation_matches_expanded_revenue_contract_indication(self):
+        draft = _draft()
+        row = draft["indication_dossiers"][0]
+        row["indication"] = "PAH"
+        row["preliminary_potential"]["indication_funnel"]["cohort_estimate"]["scope"]["indication"] = "PAH"
+        row["preliminary_potential"]["revenue_contract"]["scope"]["indication"] = "pulmonary arterial hypertension"
+        intake = build_auto_finance_intake(draft, "PAH", NCT, as_of="2026-12-08")
+        self.assertEqual(intake["scope"]["indication"], "PAH")
+        self.assertEqual(intake["scope"]["contract_scope"]["indication"], "pulmonary arterial hypertension")
+
+    def test_scenario_range_contract_is_attached_without_promoting_facts(self):
+        draft = _draft()
+        actual_before = deepcopy(
+            draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["actual_estimate"]
+        )
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        ranges = intake["scenario_ranges"]
+        self.assertEqual(ranges["schema"], "pharmaradar.commercial.scenario_ranges.v1")
+        self.assertEqual(ranges["readiness"]["scenario_count"], 3)
+        self.assertTrue(ranges["readiness"]["can_calculate_npv"])
+        self.assertEqual(ranges["readiness"]["status"], "conditional_scenario_ready")
+        self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
+        self.assertEqual(ranges["input_ranges"]["access_fraction"]["provenance_tier"], "stress")
+        self.assertEqual(
+            (ranges["input_ranges"]["access_fraction"]["low"],
+             ranges["input_ranges"]["access_fraction"]["base"],
+             ranges["input_ranges"]["access_fraction"]["high"]),
+            (0.25, 0.50, 0.75),
+        )
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["provenance_tier"], "direct")
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["original_status"], "estimate")
+        self.assertEqual(ranges["input_ranges"]["eligible_patients"]["confidence"], "medium")
+        self.assertNotIn("eligible_patients", ranges["readiness"]["missing_inputs"])
+        self.assertEqual(ranges["route_conditions"]["localization"]["feasibility"]["status"], "unverified")
+        self.assertEqual(
+            draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]["actual_estimate"],
+            actual_before,
+        )
+        self.assertEqual(intake["source_inputs"]["eligible_patients"]["value"], 1000)
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
+
+    def test_sparse_protocol_keeps_cohort_missing_in_scenario_range_helper(self):
+        intake = build_auto_finance_intake(
+            _draft(cohort=False, scenarios=False, price=False),
+            INDICATION, NCT, as_of="2026-12-05",
+        )
+        cohort = intake["scenario_ranges"]["input_ranges"]["eligible_patients"]
+        self.assertEqual(cohort["status"], "scenario_range")
+        self.assertEqual(cohort["provenance_tier"], "stress")
+        self.assertEqual(cohort["confidence"], "very_low")
+        self.assertNotIn("eligible_patients", intake["scenario_ranges"]["readiness"]["missing_inputs"])
+        self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
+        self.assertTrue(intake["scenario_ranges"]["readiness"]["can_calculate_npv"])
+        self.assertEqual(intake["scenario_ranges"]["readiness"]["status"], "conditional_scenario_ready")
+        self.assertFalse(intake["financial_readiness"]["can_calculate_npv"])
+
+    def test_analogue_range_is_prefilled_as_scenario_with_provenance(self):
+        draft = _draft()
+        contract = draft["indication_dossiers"][0]["preliminary_potential"]["revenue_contract"]
+        contract["scenario_range_analog_inputs"] = {
+            "access_fraction": [{
+                "value": 0.60,
+                "unit": "fraction_of_eligible",
+                "status": "reference_only",
+                "scope_match": "same_indication",
+                "scope": {"territory": "RU", "indication": INDICATION},
+                "source": {"url": "https://example.org/analog-access", "locator": "table-1"},
+                "source_date": "2025-01-01",
+                "method": "Same-indication Russian registry therapy-access observation.",
+                "assumption": "Analogue only; not product-specific access.",
+            }]
+        }
+        packet = _packet()
+        packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
+        packet["patient_forecast"] = {"inputs": {}}
+        result = attach_auto_finance_intake(packet, draft, INDICATION, NCT, as_of="2026-12-05")
+        intake = result["candidate"]["research_context"]["auto_finance_intake"]
+        base_range = intake["scenario_ranges"]["scenarios"]["base"]["inputs"]["access_fraction"]
+        forecast_input = result["patient_forecast"]["inputs"]["access_fraction"]
+        self.assertEqual(base_range["provenance_tier"], "analog")
+        self.assertEqual(base_range["original_status"], "reference_only")
+        self.assertEqual(base_range["value"], 0.60)
+        self.assertEqual(forecast_input["status"], "scenario")
+        self.assertEqual(forecast_input["provenance_tier"], "analog")
+        self.assertEqual(forecast_input["source"]["url"], "https://example.org/analog-access")
+        self.assertEqual(intake["source_inputs"]["access_fraction"]["value"], 0.50)
+
     def test_attach_preserves_both_pending_approvals_and_existing_xlsx_exports_sources(self):
         packet = attach_auto_finance_intake(
             _packet(), _draft(), INDICATION, NCT, as_of="2026-12-05",
@@ -309,9 +409,18 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual(inputs["units_per_month"]["value"], 1)
         self.assertEqual(inputs["net_price_per_unit"]["value"], 700)
         self.assertEqual(inputs["net_price_per_unit"]["status"], "scenario")
-        self.assertEqual(inputs["net_price_per_unit"]["confidence"], "low")
-        self.assertNotIn("duration_months", inputs)
-        self.assertNotIn("new_eligible_annual", inputs)
+        self.assertEqual(inputs["net_price_per_unit"]["confidence"], "very_low")
+        self.assertEqual(inputs["net_price_per_unit"]["provenance_tier"], "stress")
+        self.assertIn("duration_months", inputs)
+        self.assertEqual(inputs["duration_months"]["value"], 12)
+        self.assertEqual(inputs["duration_months"]["unit"], "months")
+        self.assertEqual(inputs["duration_months"]["provenance_tier"], "stress")
+        self.assertEqual(inputs["duration_months"]["confidence"], "very_low")
+        self.assertIn("new_eligible_annual", inputs)
+        self.assertIsNotNone(inputs["new_eligible_annual"]["value"])
+        self.assertEqual(inputs["new_eligible_annual"]["status"], "scenario")
+        self.assertEqual(inputs["new_eligible_annual"]["provenance_tier"], "stress")
+        self.assertTrue(inputs["new_eligible_annual"]["usable_in_financial_model"])
         self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
         self.assertEqual(candidate["identity_review"]["status"], "pending")
         self.assertEqual(candidate["review"]["status"], "pending")
@@ -342,15 +451,25 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertAlmostEqual(first["operating_contribution"], 339500)
         self.assertEqual(forecast["input_evidence"]["net_price_per_unit"]["status"], "scenario")
 
-    def test_missing_or_incompatible_population_does_not_prefill_pack_or_cohort(self):
-        for draft in (_draft(cohort=False, scenarios=False, price=False), _draft(scope_territory="DE")):
-            packet = _packet()
-            packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
-            packet["patient_forecast"] = {"inputs": {}}
-            result = attach_auto_finance_intake(packet, draft, INDICATION, NCT, as_of="2026-12-05")
-            self.assertIsNone(result["candidate"]["review_decisions"]["kind"])
-            for key in ("existing_eligible", "units_per_month", "net_price_per_unit"):
-                self.assertNotIn(key, result["patient_forecast"]["inputs"])
+    def test_sparse_ru_case_uses_explicit_stress_but_keeps_source_facts_missing(self):
+        draft = _draft(cohort=False, scenarios=False, price=False)
+        packet = _packet()
+        packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
+        packet["patient_forecast"] = {"inputs": {}}
+        result = attach_auto_finance_intake(packet, draft, INDICATION, NCT, as_of="2026-12-05")
+        intake = result["candidate"]["research_context"]["auto_finance_intake"]
+        self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["eligible_patients"]["provenance_tier"], "stress")
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["manufacturer_net_rub_per_pack"]["provenance_tier"], "stress")
+        self.assertEqual(intake["scenario_ranges"]["scenarios"]["base"]["inputs"]["eligible_patients"]["value"], 1000)
+        self.assertEqual(intake["scenario_ranges"]["scenarios"]["base"]["inputs"]["manufacturer_net_rub_per_pack"]["value"], 10000)
+
+    def test_non_ru_scope_does_not_receive_ru_stress_population_or_price(self):
+        draft = _draft(scope_territory="DE")
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["eligible_patients"]["status"], "missing")
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
 
     def test_prefill_does_not_overwrite_existing_expert_values(self):
         packet = _packet()
@@ -365,6 +484,52 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         packet["candidate"]["identity_review"]["status"] = "approved"
         with self.assertRaisesRegex(ValueError, "before either expert approval"):
             attach_auto_finance_intake(packet, _draft(), INDICATION, NCT)
+
+    def test_units_per_course_are_not_multiplied_by_twelve(self):
+        stress = _scenario_range_stress_inputs({})
+        self.assertEqual(stress["units_per_course"]["low"], 1)
+        self.assertEqual(stress["units_per_course"]["base"], 1)
+        self.assertEqual(stress["units_per_course"]["high"], 1)
+        self.assertEqual(stress["units_per_course"]["unit"], "packs_per_course")
+
+    def test_source_availability_preserves_literature_failures_and_missing_reasons(self):
+        draft = _draft(cohort=False, scenarios=False, price=False)
+        draft["global_literature"] = {
+            "status": "error",
+            "error": "www.ebi.ac.uk · истекло время ожидания ответа",
+            "source_outcome": "timeout",
+            "recovery_error": "www.ebi.ac.uk · истекло время ожидания ответа",
+            "recovery_source_outcome": "timeout",
+        }
+        draft["global_literature_detail"] = {
+            "source_outcome": "timeout",
+            "recovery_error": "www.ebi.ac.uk · истекло время ожидания ответа",
+            "recovery_source_outcome": "timeout",
+        }
+        draft["registration"] = {
+            "status": "not_supplied",
+            "missing_reason": "No current registration record was supplied.",
+        }
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        availability = intake["source_availability"]
+        self.assertEqual(availability["global_literature"], draft["global_literature"])
+        self.assertEqual(availability["global_literature_detail"], draft["global_literature_detail"])
+        self.assertEqual(availability["registration"], draft["registration"])
+        self.assertEqual(
+            availability["cohort"]["protocol_applicability"],
+            intake["scope"]["protocol_applicability"],
+        )
+        self.assertEqual(availability["access"], intake["source_inputs"]["access_fraction"])
+        self.assertEqual(availability["regimen"], intake["source_inputs"]["packs_per_treated_patient_year"])
+        self.assertEqual(availability["price"], intake["source_inputs"]["manufacturer_net_rub_per_pack"])
+        self.assertTrue(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["missing_reason"])
+        self.assertEqual(intake["generated_from"]["global_literature_status"], "error")
+        self.assertEqual(intake["generated_from"]["global_literature_error"], "www.ebi.ac.uk · истекло время ожидания ответа")
+        self.assertEqual(intake["generated_from"]["global_literature_recovery_error"], "www.ebi.ac.uk · истекло время ожидания ответа")
+        self.assertEqual(intake["generated_from"]["global_literature_source_outcome"], "timeout")
+        self.assertEqual(intake["generated_from"]["global_literature_recovery_source_outcome"], "timeout")
+        self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
 
     def test_numeric_cost_change_changes_route_study_priority(self):
         package = build_demo_package()
