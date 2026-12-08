@@ -983,7 +983,8 @@ def forecast_prefill(intake, scenario_name):
         if status != "scenario" and raw.get("source") is None:
             continue
         record = deepcopy(raw)
-        record.update(value=value, status="scenario",
+        record.update(value=value, unit=raw.get("unit") or range_fields.get(key, (None, None))[1],
+            status="scenario",
             assumption="Preliminary " + scenario_name + " scenario; expert review required. "
                        + str(raw.get("assumption") or method),
             confidence="low" if status == "scenario" or status == "derived_estimate" else "medium",
