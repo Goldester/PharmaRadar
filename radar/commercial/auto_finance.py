@@ -308,7 +308,7 @@ def _scenario_range_stress_inputs(scenario_rows):
         if field in output or grid_key not in GRID:
             continue
         values = GRID[grid_key]
-        if grid_key == "units_per_month":
+        if grid_key == "units_per_month" and field == "packs_per_treated_patient_year":
             values = tuple(value * 12 for value in values)
         add(
             field, values,

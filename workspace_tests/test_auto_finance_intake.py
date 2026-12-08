@@ -6,6 +6,7 @@ import unittest
 from openpyxl import load_workbook
 
 from radar.commercial.auto_finance import (
+    _scenario_range_stress_inputs,
     attach_auto_finance_intake,
     build_auto_finance_intake,
 )
@@ -473,6 +474,13 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         packet["candidate"]["identity_review"]["status"] = "approved"
         with self.assertRaisesRegex(ValueError, "before either expert approval"):
             attach_auto_finance_intake(packet, _draft(), INDICATION, NCT)
+
+    def test_units_per_course_are_not_multiplied_by_twelve(self):
+        stress = _scenario_range_stress_inputs({})
+        self.assertEqual(stress["units_per_course"]["low"], 1)
+        self.assertEqual(stress["units_per_course"]["base"], 1)
+        self.assertEqual(stress["units_per_course"]["high"], 1)
+        self.assertEqual(stress["units_per_course"]["unit"], "packs_per_course")
 
     def test_source_availability_preserves_literature_failures_and_missing_reasons(self):
         draft = _draft(cohort=False, scenarios=False, price=False)
