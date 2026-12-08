@@ -236,7 +236,7 @@ class FinanceApiTests(unittest.TestCase):
             response = client.post("/api/v1/finance-route-draft",headers=HEADERS,json=packet)
             self.assertEqual(response.status_code,200,response.text)
             draft=response.json()
-            self.assertEqual(draft["status"],"ready")
+            self.assertEqual(draft["status"],"ready",draft)
             self.assertTrue(draft["readiness"]["can_calculate_npv"])
             self.assertEqual(draft["conditional_policy"], POLICY)
             self.assertEqual(set(draft["routes"]),set(ROUTES))
