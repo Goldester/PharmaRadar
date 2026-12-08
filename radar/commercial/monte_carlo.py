@@ -12,7 +12,7 @@ from statistics import fmean, stdev
 from time import perf_counter
 
 from .cashflow_engine import (
-    IZVARINO_ROUTES, PARTNER_ROUTE, PERSPECTIVES,
+    IZVARINO_ROUTES, MAX_EVENTS, PARTNER_ROUTE, PERSPECTIVES,
     calculate as calculate_cashflow,
 )
 from .patient_cashflow_adapter import attach_patient_forecast_sales
@@ -209,9 +209,11 @@ def _rng(seed, key):
     return Random(int.from_bytes(digest[:8], "big"))
 
 
-def _event_order(events):
-    if not isinstance(events, list):
-        raise ValueError("Monte Carlo blocked: events must be a list")
+def _event_order(events, horizon):
+    if not isinstance(events, list) or len(events) > MAX_EVENTS:
+        raise ValueError(f"Monte Carlo blocked: events must be a list of at most {MAX_EVENTS} entries")
+    if isinstance(horizon, bool) or not isinstance(horizon, int) or horizon < 0:
+        raise ValueError("Monte Carlo blocked: cash-flow horizon must be a non-negative integer")
     by_id, order = {}, []
     for index, event in enumerate(events):
         if not isinstance(event, dict):
@@ -223,8 +225,8 @@ def _event_order(events):
         if parent is not None:
             _text(parent, f"events[{index}].parent_event_id")
         year = event.get("year")
-        if isinstance(year, bool) or not isinstance(year, int) or year < 0:
-            raise ValueError(f"Monte Carlo blocked: events[{index}].year must be a non-negative integer")
+        if isinstance(year, bool) or not isinstance(year, int) or not 0 <= year <= horizon:
+            raise ValueError(f"Monte Carlo blocked: events[{index}].year must be an integer within the cash-flow horizon")
         probability = _usable(
             event.get("conditional_probability"),
             f"event.{event_id}.conditional_probability",
@@ -285,7 +287,10 @@ def _validate_route(route_id, route):
         raise ValueError(f"Monte Carlo blocked: {route_id}.cashflow_model.routes is required")
     unknown_owners = set(route_map) - set(PERSPECTIVES)
     if unknown_owners:
-        raise ValueError(f"Monte Carlo blocked: {route_id} has unsupported owners {sorted(unknown_owners)}")
+        raise ValueError(
+            f"Monte Carlo blocked: {route_id} has unsupported owners "
+            f"{sorted(str(owner) for owner in unknown_owners)}"
+        )
     if route_map.get("izvarino") not in IZVARINO_ROUTES:
         raise ValueError(f"Monte Carlo blocked: {route_id} requires a supported Izvarino route")
     if route_map.get("manufacturing_partner") not in (None, PARTNER_ROUTE):
@@ -298,7 +303,7 @@ def _validate_route(route_id, route):
             rate = _usable(rates.get(owner), f"{route_id}.discount_rate.{owner}")
             if rate <= -1:
                 raise ValueError(f"Monte Carlo blocked: {route_id}.discount_rate.{owner} must be greater than -100%")
-    event_graph = _event_order(model.get("events"))
+    event_graph = _event_order(model.get("events"), model.get("horizon_years"))
     if integration["launch_event_id"] not in event_graph[0]:
         raise ValueError(f"Monte Carlo blocked: {route_id} launch event {integration['launch_event_id']} is not defined")
     for flow in model.get("cash_flows") or []:

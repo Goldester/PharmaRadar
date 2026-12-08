@@ -240,6 +240,7 @@ class MonteCarloTests(unittest.TestCase):
     def test_shared_uniform_groups_require_multiple_variables_and_exact_schema(self):
         singleton = build_synthetic_model(seed=109, simulations=10)
         spec = next(item for item in singleton["variables"] if item["id"] == "access_fraction")
+        spec["dependence"] = deepcopy(spec["dependence"])
         spec["dependence"]["group"] = "single_member_group"
         with self.assertRaisesRegex(ValueError, "must contain at least two variables"):
             run_monte_carlo(singleton)
@@ -253,7 +254,19 @@ class MonteCarloTests(unittest.TestCase):
     def test_invalid_route_owner_mapping_is_rejected(self):
         model = build_synthetic_model(seed=111, simulations=10)
         model["routes"]["development"]["cashflow_model"]["routes"]["izvarino"] = "contract_manufacturing"
-        with self.assertRaisesRegex(ValueError, "unsupported Izvarino route"):
+        with self.assertRaisesRegex(ValueError, "supported Izvarino route"):
+            run_monte_carlo(model)
+
+    def test_monte_carlo_does_not_mutate_the_caller_model(self):
+        model = build_synthetic_model(seed=114, simulations=50)
+        original = deepcopy(model)
+        run_monte_carlo(model)
+        self.assertEqual(model, original)
+
+    def test_shared_event_id_must_keep_parent_and_year_across_routes(self):
+        model = build_synthetic_model(seed=115, simulations=10)
+        model["routes"]["licensing"]["cashflow_model"]["events"][0]["year"] = 1
+        with self.assertRaisesRegex(ValueError, "inconsistent parent/year"):
             run_monte_carlo(model)
 
     def test_confidence_intervals_and_rank_sensitivity_are_reported(self):

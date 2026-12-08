@@ -129,7 +129,7 @@ def build_synthetic_model(*, seed=20261208, simulations=2500):
             "distribution": distribution, "parameters": parameters,
             "unit": unit, "bounds": bounds,
             "source": deepcopy(SYNTHETIC_SOURCE), "assumption": assumption,
-            "confidence": "very_low", "dependence": dependence,
+            "confidence": "very_low", "dependence": deepcopy(dependence),
         }
         return item
 
