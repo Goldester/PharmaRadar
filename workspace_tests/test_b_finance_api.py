@@ -171,13 +171,22 @@ class FinanceApiTests(unittest.TestCase):
                 for name in SCENARIOS
             }
             c["review_decisions"].update(kind="chronic", nct=c["nct"], reviews={}, assumptions={})
+            manual_price = {
+                "value": 12345, "unit": "RUB_per_pack", "status": "scenario",
+                "method": "User-entered scenario override for API regression only.",
+                "assumption": "Manual net-price override belongs only to the base scenario.",
+                "confidence": "low", "provenance_tier": "manual_scenario",
+                "usable_in_financial_model": True, "scenario_id": "base", "intake_scenario": "base",
+            }
+            scenarios["base"]["forecast_prefill"]["inputs"]["net_price_per_unit"] = deepcopy(manual_price)
             c["research_context"] = {"auto_finance_intake": {
                 "schema": "pharmaradar.commercial.auto_finance_intake.v1",
                 "scope": scope, "source_inputs": facts, "scenarios": scenarios,
+                "selected_forecast_scenario": "base",
                 "scenario_ranges": ranges,
                 "multi_year_forecast": {"suggested_demand_kind": "chronic"},
             }}
-            packet["patient_forecast"]["inputs"] = {}
+            packet["patient_forecast"]["inputs"] = {"net_price_per_unit": deepcopy(manual_price)}
             return packet
 
         with TemporaryDirectory() as home, TestClient(create_app(home),base_url="http://localhost") as client:
@@ -253,6 +262,10 @@ class FinanceApiTests(unittest.TestCase):
                 self.assertTrue(forecast_inputs["net_price_per_unit"]["usable_in_financial_model"])
                 self.assertEqual(forecast_inputs["net_price_per_unit"]["status"],"scenario")
                 self.assertTrue(forecast_inputs["net_price_per_unit"]["assumption"])
+                self.assertEqual(
+                    forecast_inputs["net_price_per_unit"]["value"],
+                    {"pessimistic": 1000, "base": 12345, "optimistic": 100000}[name],
+                )
                 signatures.add((
                     forecast_inputs["existing_eligible"]["value"],
                     forecast_inputs["new_eligible_annual"]["value"],
@@ -304,10 +317,10 @@ class FinanceApiTests(unittest.TestCase):
             self.assertIsNotNone(result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["manufacturing_partner"]["expected_npv"])
 
             # The API route-comparison job must reject a numerically present
-            # forecast coordinate explicitly marked unusable, even after both
-            # reviewers sign that exact packet.
+            # forecast coordinate without an explicit usable marker, even after
+            # both reviewers sign that exact packet.
             unusable = deepcopy(draft)
-            unusable["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["access_fraction"]["usable_in_financial_model"] = False
+            unusable["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["access_fraction"].pop("usable_in_financial_model", None)
             identity_unusable = approve(unusable,"identity")
             if identity_unusable.status_code == 200:
                 commercial_unusable = approve(identity_unusable.json(),"commercial")
@@ -318,6 +331,19 @@ class FinanceApiTests(unittest.TestCase):
                     self.assertNotEqual(commercial_unusable.status_code,200)
             else:
                 self.assertNotEqual(identity_unusable.status_code,200)
+
+            from radar.commercial.auto_route_draft import validate_conditional_ledger
+            for kind in ("discount_rate", "event_probability", "cashflow_amount"):
+                unmarked_case=deepcopy(draft["routes"]["development"]["cases"]["base"])
+                if kind=="discount_rate":
+                    record=unmarked_case["cashflow_model"]["discount_rate"]["izvarino"]
+                elif kind=="event_probability":
+                    record=unmarked_case["cashflow_model"]["events"][0]["conditional_probability"]
+                else:
+                    record=unmarked_case["cashflow_model"]["cash_flows"][0]["amount"]
+                record.pop("usable_in_financial_model",None)
+                with self.assertRaisesRegex(ValueError,"explicit usable approval"):
+                    validate_conditional_ledger(unmarked_case)
 
             response=client.get("/api/v1/jobs/"+ident+"/result.xlsx")
             self.assertEqual(response.status_code,200,response.text if response.status_code!=200 else "")
