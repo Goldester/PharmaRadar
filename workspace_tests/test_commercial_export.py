@@ -543,6 +543,7 @@ class CommercialExportTest(unittest.TestCase):
             )
             self.assertEqual(row[1], "Условно рассчитано · стресс-допущения")
             self.assertIn("Нужны доказательства", str(row[13]))
+            self.assertIn("Статус полного допуска маршрута: Заблокировано", str(row[13]))
             self.assertIn("Территориальные права", str(row[13]))
             self.assertIn("Свобода действий", str(row[13]))
             self.assertIn("Verify territorial rights", str(row[14]))
