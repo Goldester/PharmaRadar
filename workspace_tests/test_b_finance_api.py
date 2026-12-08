@@ -390,6 +390,7 @@ class FinanceApiTests(unittest.TestCase):
             approved=[row for row in book["Подтверждения"].values if row[3]=="Подтверждено"]
             self.assertEqual(len(approved),24)
             self.assertTrue(all(isinstance(row[6],str) and len(row[6])==64 for row in approved))
+            self.assertTrue(all(row[8]=="Тестовое подтверждение · QA ONLY · не экспертное" for row in approved))
             self.assertTrue(any(row[0]=="Условный экономический приоритет" for row in book["Итог"].values))
             evidence_rows=list(book["Доказательства"].values)[1:]
             base_range=draft["routes"]["development"]["cases"]["base"]["candidate"]["research_context"]["auto_finance_intake"]["scenario_ranges"]["scenarios"]["base"]["inputs"]["eligible_patients"]
@@ -403,6 +404,8 @@ class FinanceApiTests(unittest.TestCase):
             self.assertEqual(matching[0][10],_cell(base_range["assumption"]))
             self.assertEqual(matching[0][13],_cell(base_range["provenance_tier"]))
             self.assertEqual(matching[0][14],_cell(base_range["confidence"]))
+            self.assertEqual(matching[0][15], "Стресс-допущение")
+            self.assertEqual(matching[0][16], "Очень низкая")
             threshold_sheet=book["Приоритет и пороги"]
             for route in ROUTES:
                 threshold_rows=[row for row in threshold_sheet.iter_rows(min_row=2,values_only=True)

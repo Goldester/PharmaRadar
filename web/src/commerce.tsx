@@ -17,6 +17,10 @@ function diagnostics(report: unknown, result = new Set<string>()): Set<string> {
   }
   return result
 }
+const confidenceLabel = (value: unknown) => ({
+  very_low: "Очень низкая", low: "Низкая", medium: "Средняя", high: "Высокая",
+} as Record<string, string>)[str(value)] || str(value)
+
 export function Warnings({ report }: { report: Obj }) {
   const messages = Array.from(diagnostics(report))
   return messages.length ? (
@@ -920,7 +924,7 @@ function ConditionalRouteDraft({text}: {text:string}) {
         return <details key={name} className="line my-2"><summary>{scenarios[name]||name}</summary>
           <p>Тип спроса: {str(object(candidate.review_decisions).kind)} · {str(object(item.integration).treatment_unit)}</p>
           <div className="scrollTable"><table><thead><tr><th>Параметр</th><th>Значение</th><th>Статус</th><th>Уверенность</th><th>Основание</th></tr></thead><tbody>
-            {Object.entries(inputs).map(([field,value])=>{const row=object(value);return <tr key={field}><th scope="row">{labels[field]||field}</th><td>{formatted(row.value)}</td><td>{term(row.status)}</td><td>{row.confidence==="low"?"Низкая":str(row.confidence)}</td><td>{str(row.assumption||row.method)}{row.source!=null&&<Evidence label="Источник" value={row.source}/>}</td></tr>})}
+            {Object.entries(inputs).map(([field,value])=>{const row=object(value);return <tr key={field}><th scope="row">{labels[field]||field}</th><td>{formatted(row.value)}</td><td>{term(row.status)}</td><td>{confidenceLabel(row.confidence)}</td><td>{str(row.assumption||row.method)}{row.source!=null&&<Evidence label="Источник" value={row.source}/>}</td></tr>})}
           </tbody></table></div>
           <Evidence label="Дисконтирование и вероятность запуска (условные)" value={{discount_rate:model.discount_rate,events:model.events}}/>
           <div className="scrollTable"><table><thead><tr><th>Год модели</th><th>Владелец</th><th>Категория</th><th>Направление</th><th>Сумма, ₽</th><th>Основание</th></tr></thead><tbody>
