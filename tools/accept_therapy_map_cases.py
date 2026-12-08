@@ -252,7 +252,7 @@ def main():
                             timeout_receipt = next((
                                 receipt for receipt in target_receipts
                                 if receipt.get("status") in {"error", "source_unavailable"}
-                                and receipt.get("source_outcome") in {"timeout", "source_budget_exhausted", "source_unavailable"}
+                                and receipt.get("source_outcome") in {"timeout", "source_budget_exhausted", "source_unavailable", "invalid_response"}
                                 and not receipt.get("sha256")
                             ), None)
                             if timeout_receipt:
@@ -291,7 +291,7 @@ def main():
                                 outcome = receipt.get("source_outcome")
                                 failed = not (
                                     status in {"error", "source_unavailable"}
-                                    and outcome in {"timeout", "source_budget_exhausted", "source_unavailable"}
+                                    and outcome in {"timeout", "source_budget_exhausted", "source_unavailable", "invalid_response"}
                                     and not receipt.get("sha256")
                                 ) and not (
                                     status in {"downloaded", "cache", "found"}
