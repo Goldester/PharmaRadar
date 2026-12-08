@@ -3,7 +3,7 @@ on:
   pull_request:
     paths:
       - "radar/commercial/monte_carlo.py"
-      - "workspace_tests/test_monte_carlo.py"
+      - "prototype_tests/test_monte_carlo.py"
       - "tools/run_monte_carlo_example.py"
       - "docs/finance-monte-carlo.md"
       - ".github/workflows/monte-carlo-validation.yml"
@@ -31,7 +31,7 @@ jobs:
       - name: Compile Monte Carlo module
         run: python -m py_compile radar/commercial/monte_carlo.py tools/run_monte_carlo_example.py
       - name: Run Monte Carlo regressions
-        run: python -m unittest discover -s workspace_tests -p 'test_monte_carlo.py'
+        run: python -m unittest discover -s prototype_tests -p 'test_monte_carlo.py'
       - name: Run fixed-seed synthetic example and sensitivity
         run: |
           python tools/run_monte_carlo_example.py \
