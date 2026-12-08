@@ -5,7 +5,7 @@ import unittest
 
 from examples.monte_carlo_synthetic import build_synthetic_model
 from radar.commercial.cashflow_engine import calculate as calculate_cashflow
-from radar.commercial.monte_carlo import run_monte_carlo
+from radar.commercial.monte_carlo import _apply_variable, run_monte_carlo
 from radar.commercial.patient_cashflow_adapter import attach_patient_forecast_sales
 from radar.commercial.patient_forecast import calculate_forecast
 
@@ -86,6 +86,13 @@ class MonteCarloTests(unittest.TestCase):
         self.assertEqual(tiers["access_fraction"], "analyst_assumption")
         self.assertEqual(tiers["new_eligible_annual"], "source")
         self.assertEqual(tiers["share_fraction"], "synthetic")
+
+        route = deepcopy(model["routes"]["development"])
+        _apply_variable(route, "development", variables["access_fraction"], 0.4)
+        assumption_record = _target_record(route, variables["access_fraction"]["target"])
+        self.assertEqual(assumption_record["provenance_tier"], "analyst_assumption")
+        self.assertNotIn("source", assumption_record)
+        self.assertNotIn("method", assumption_record)
 
     def test_seed_reproduces_metrics_and_route_comparisons(self):
         model = build_synthetic_model(seed=91, simulations=250)

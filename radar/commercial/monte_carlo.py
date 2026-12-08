@@ -459,8 +459,11 @@ def _apply_variable(route, route_id, spec, value):
     record["usable_in_financial_model"] = True
     record["provenance_tier"] = _provenance_tier(spec.get("source"))
     record["confidence"] = spec.get("confidence", "very_low")
-    if spec.get("source") is not None:
-        record["source"] = deepcopy(spec["source"])
+    if source is not None:
+        record["source"] = deepcopy(source)
+    else:
+        record.pop("source", None)
+        record.pop("method", None)
     _usable(record, name)
 
 
