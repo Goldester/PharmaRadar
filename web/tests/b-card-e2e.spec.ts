@@ -309,9 +309,10 @@ test("very_low confidence is rendered as Очень низкая in the conditio
     }}}},
   }
   await editor.fill(JSON.stringify(packet))
-  await page.getByText("Разработка",{exact:true}).click()
-  await page.getByText("Базовый",{exact:true}).click()
-  const table=page.locator("table").filter({hasText:"Исходная условная когорта"})
+  const routeDraft=page.getByRole("region",{name:"Условный пакет четырёх маршрутов"})
+  await routeDraft.getByText("Разработка",{exact:true}).click()
+  await routeDraft.getByText("Базовый",{exact:true}).click()
+  const table=routeDraft.locator("table").filter({hasText:"Исходная условная когорта"})
   await expect(table).toContainText("Очень низкая")
 })
 
