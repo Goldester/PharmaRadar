@@ -12,6 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from time import monotonic, sleep
 import json
+import traceback
 import math
 
 from fastapi.testclient import TestClient
@@ -468,7 +469,8 @@ def main():
         try:
             report = check_case(query, nct, args.output)
         except Exception as exc:
-            report = dict(query=query, nct=nct, status="failed", error=type(exc).__name__ + ": " + str(exc)[:2000])
+            report = dict(query=query, nct=nct, status="failed", error=type(exc).__name__ + ": " + str(exc)[:2000],
+                          traceback=traceback.format_exc()[-5000:])
             failures.append(report)
         print(json.dumps(report, ensure_ascii=False), flush=True)
     print(json.dumps({"summary": "live conditional finance QA", "passed": len(selected_cases)-len(failures),
