@@ -209,12 +209,23 @@ def fetch_curated_oa_full_text(doc, net):
 
     def verify(raw, meta):
         final = urlsplit(meta.get("final", url))
-        if final.scheme != "https" or final.netloc.lower() != "www.ebi.ac.uk":
-            raise ValueError("Unexpected full-text response host")
+        if (
+            final.scheme != "https"
+            or final.netloc.lower() != "www.ebi.ac.uk"
+            or not final.path.endswith("/" + pmcid + "/fullTextXML")
+        ):
+            raise ValueError("Unexpected full-text response host or PMCID locator")
         try:
             article, license_url = checked_article(raw, pmid)
         except ParseError as exc:
             raise ValueError("Invalid article XML") from exc
+        observed_pmcids = {
+            (node.text or "").strip()
+            for node in article.findall(".//article-id")
+            if (str(node.get("pub-id-type") or "").lower() in {"pmcid", "pmc"}
+        }
+        if observed_pmcids and pmcid not in observed_pmcids:
+            raise ValueError("Full-text PMCID does not match the curated record")
         if license_url != expected_license:
             raise ValueError("Article-level licence differs from the checked catalogue licence")
         if article.find("./body") is None:
