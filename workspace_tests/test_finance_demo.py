@@ -207,12 +207,12 @@ class FinanceDemoTest(unittest.TestCase):
             self.assertTrue(row[16])
             self.assertTrue(row[17])
         self.assertIn("Права на производство", localization[16])
-        self.assertIn("Квалификация производственной площадки", localization[13])
-        self.assertIn("Не моделируется", localization[13])
-        self.assertIn("график денежных потоков производителя / партнёра", localization[13])
+        self.assertIn("Квалификация производственной площадки", localization[16])
+        self.assertIn("Не моделируется", localization[16])
+        self.assertIn("график денежных потоков производителя / партнёра", localization[16])
         self.assertIn("Территориальные права", rights[16])
-        self.assertIn("Условия приобретения прав", rights[13])
-        self.assertIn("Свобода действий", rights[13])
+        self.assertIn("Условия приобретения прав", rights[16])
+        self.assertIn("Свобода действий", rights[16])
 
     def test_partial_route_xlsx_preserves_missing_net_price_and_blocked_threshold(self):
         package = build_demo_package()
