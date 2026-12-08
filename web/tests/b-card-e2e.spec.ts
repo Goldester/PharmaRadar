@@ -216,6 +216,80 @@ test("incomplete scenario package shows the exact route-draft blocker",async({pa
   await expect(alert).toContainText("Нет проверенной цены нетто производителя.")
 })
 
+test("numeric route scenarios with both approvals stay blocked when readiness is false",async({page})=>{
+  await page.goto(url+"#commercial?tab=1")
+  const scenarioNames=["pessimistic","base","optimistic"] as const
+  const routeNames=["development","licensing","localization","rights_acquisition"] as const
+  const numericInputs={
+    existing_eligible:[100,120,140],
+    new_eligible_annual:[10,20,30],
+    access_fraction:[0.5,0.6,0.7],
+    share_fraction:[0.1,0.15,0.2],
+    units_per_month:[1,1,1],
+    duration_months:[6,9,12],
+    net_price_per_unit:[5000,10000,15000],
+    variable_cost_per_unit:[1000,1000,1000],
+    royalty_fraction:[0.05,0.05,0.05],
+    fixed_annual_cost:[1000000,1000000,1000000],
+    monthly_discontinuation_fraction:[0.1,0.05,0.02],
+  } as const
+  const units:Record<string,string>={
+    existing_eligible:"patients",new_eligible_annual:"patients/year",
+    access_fraction:"fraction",share_fraction:"fraction",units_per_month:"units/month",
+    duration_months:"months",net_price_per_unit:"RUB/unit",variable_cost_per_unit:"RUB/unit",
+    royalty_fraction:"fraction",fixed_annual_cost:"RUB/year",
+    monthly_discontinuation_fraction:"fraction",
+  }
+  const cases=Object.fromEntries(scenarioNames.map((scenario,index)=>[
+    scenario,{
+      candidate:{
+        identity_review:{status:"approved",approved_evidence_sha256:"a".repeat(64)},
+        review:{status:"approved",approved_input_sha256:"b".repeat(64)},
+      },
+      patient_forecast:{inputs:Object.fromEntries(Object.entries(numericInputs).map(([field,values])=>[
+        field,{status:"scenario",value:values[index],unit:units[field],assumption:"Synthetic QA input",
+          method:"Browser regression fixture",confidence:"very_low",provenance_tier:"stress",
+          usable_in_financial_model:true,scenario_id:scenario},
+      ]))},
+      cashflow_model:{cash_flows:[{
+        id:"qa-upfront",owner:"izvarino",category:"license_upfront",direction:"outflow",year:0,
+        amount:{status:"scenario",value:100000,unit:"RUB",assumption:"Synthetic QA cash flow",
+          method:"Browser regression fixture",confidence:"very_low",provenance_tier:"stress",
+          usable_in_financial_model:true},
+      }]},
+    },
+  ]))
+  const routes=Object.fromEntries(routeNames.map(route=>[route,{cases}]))
+  const blockers=[{
+    scenario:"base",field:"manufacturer_net_rub_per_pack",
+    reason:"Нет проверенной цены нетто производителя.",
+  }]
+  const packet={
+    schema:"pharmaradar.commercial.route_comparison.v1",
+    conditional_policy:"pharmaradar.conditional_stress_grid.v1",
+    status:"blocked",
+    readiness:{
+      status:"partial",can_calculate_npv:false,
+      reason:"Проверка QA: расчёт запрещён, несмотря на заполненные входы и оба подтверждения.",
+      calculation_blockers:blockers,
+    },
+    blockers,routes,
+  }
+  // The fixture intentionally contains numeric inputs for all 12 route/scenario
+  // combinations and both approvals. Only the authoritative readiness gate is false.
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  await editor.fill(JSON.stringify(packet))
+  const alert=page.getByRole("alert",{name:"Блокировка финансового расчёта"})
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText("Финансовый расчёт заблокирован")
+  await expect(alert).toContainText("Проверка QA: расчёт запрещён")
+  await expect(alert).toContainText("Базовый")
+  await expect(alert).toContainText("manufacturer_net_rub_per_pack")
+  await expect(alert).toContainText("Нет проверенной цены нетто производителя.")
+  await expect(page.getByRole("link",{name:"Скачать XLSX",exact:true})).toHaveCount(0)
+  await expect(page.getByRole("heading",{name:/Пациенты и сценарная выручка/})).toHaveCount(0)
+})
+
 test("structured assumptions preserve identity and invalidate only commercial approval",async({page})=>{
   await page.goto(url+"/#commercial?tab=1")
   const editor=page.getByRole("textbox",{name:"Пакет проверки"})
