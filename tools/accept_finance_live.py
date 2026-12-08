@@ -73,6 +73,9 @@ def close(a, b):
 
 
 def assert_parity(client, ident, result):
+    assert result.get("financial_admission", {}).get("can_calculate_npv") is True
+    assert result.get("financial_admission", {}).get("both_independent_gates_approved") is True
+    assert result.get("financial_admission", {}).get("source_facts_promoted") is False
     summary = {}
     for route in ROUTES:
         summary[route] = {}
@@ -89,9 +92,9 @@ def assert_parity(client, ident, result):
             intake = case["candidate"]["research_context"]["auto_finance_intake"]
             range_inputs = intake["scenario_ranges"]["scenarios"][scenario]["inputs"]
             for required_field in (
-                "eligible_patients", "access_fraction", "share_fraction",
+                "eligible_patients", "new_eligible_annual", "access_fraction", "share_fraction",
                 "packs_per_treated_patient_year", "duration_months",
-                "manufacturer_net_rub_per_pack",
+                "monthly_discontinuation_fraction", "manufacturer_net_rub_per_pack",
             ):
                 ranged = range_inputs.get(required_field) or {}
                 assert ranged.get("value") is not None, "Missing numeric scenario range: " + required_field
@@ -99,10 +102,12 @@ def assert_parity(client, ident, result):
                 assert ranged.get("confidence")
             forecast_map = {
                 "eligible_patients": "existing_eligible",
+                "new_eligible_annual": "new_eligible_annual",
                 "access_fraction": "access_fraction",
                 "share_fraction": "share_fraction",
                 "packs_per_treated_patient_year": "units_per_month",
                 "duration_months": "duration_months",
+                "monthly_discontinuation_fraction": "monthly_discontinuation_fraction",
                 "manufacturer_net_rub_per_pack": "net_price_per_unit",
             }
             for range_field, forecast_field in forecast_map.items():
@@ -113,6 +118,8 @@ def assert_parity(client, ident, result):
                 expected = ranged["value"] / 12 if range_field == "packs_per_treated_patient_year" else ranged["value"]
                 close(actual.get("value"), expected)
                 assert actual.get("provenance_tier") == ranged.get("provenance_tier")
+                assert actual.get("usable_in_financial_model") is True
+                assert actual.get("scenario_id") == scenario
             variable_field = {
                 "development": "development.product_cogs",
                 "localization": "localization.manufacturing_service",
@@ -308,8 +315,29 @@ def check_case(query, nct, output):
                 (output / (nct + "-INTAKE-QA-ONLY.json")).write_text(
                     json.dumps(intake, ensure_ascii=False, indent=2), encoding="utf8"
                 )
+            # Prove the incomplete branch first: remove the base scenario's
+            # price from every candidate source. The API must return a concrete
+            # blocker, not substitute a generic GRID value or create an XLSX.
+            incomplete = deepcopy(packet)
+            incomplete_intake = incomplete["candidate"]["research_context"]["auto_finance_intake"]
+            incomplete_ranges = incomplete_intake["scenario_ranges"]["scenarios"]["base"]["inputs"]
+            incomplete_ranges.pop("manufacturer_net_rub_per_pack", None)
+            incomplete_prefill = incomplete_intake["scenarios"]["base"]["forecast_prefill"]["inputs"]
+            incomplete_prefill.pop("net_price_per_unit", None)
+            incomplete["patient_forecast"]["inputs"].pop("net_price_per_unit", None)
+            blocked_response = client.post("/api/v1/finance-route-draft", headers=HEADERS, json=incomplete)
+            if blocked_response.is_success or "base.net_price_per_unit" not in blocked_response.text:
+                raise AssertionError("Incomplete scenario was not blocked with the exact base.net_price_per_unit reason: "
+                                     + blocked_response.text[:2000])
+            incomplete_blocker = {"status_code": blocked_response.status_code,
+                                  "message": blocked_response.text[:2000],
+                                  "field": "base.net_price_per_unit"}
+
             draft = post(client, "finance-route-draft", packet)
             assert draft["conditional_policy"] == POLICY
+            assert draft["financial_admission"]["status"] == "ready_for_two_expert_approvals"
+            assert draft["financial_admission"]["can_calculate_npv"] is False
+            assert draft["financial_admission"]["scenario_inputs_complete"] is True
             for route in ROUTES:
                 for name in SCENARIOS:
                     case = draft["routes"][route]["cases"][name]
@@ -330,7 +358,9 @@ def check_case(query, nct, output):
             edited["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"] += 1
             assert calculate(edited)[1]["status"] == "failed"
             result = dict(query=query, nct=nct, indication=indication, status="passed_conditional_QA",
-                           notice=QA, source_facts={key: {field: value.get(field) for field in
+                           notice=QA, incomplete_inputs_blocked=incomplete_blocker,
+                           financial_admission=deepcopy(state["result"]["financial_admission"]),
+                           source_facts={key: {field: value.get(field) for field in
                                 ("value", "unit", "status", "source", "method", "assumption", "source_date", "reason")}
                                 for key, value in facts.items() if isinstance(value, dict)},
                            scenario_ranges=ranges, scenarios=summary, xlsx_parity=True,
