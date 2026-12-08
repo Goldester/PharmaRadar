@@ -49,15 +49,63 @@ OWNERS = ("izvarino", "manufacturing_partner")
 ROUTE_CODES = {"development": "own_development", "licensing": "license_in",
                "localization": "own_development", "rights_acquisition": "rights_acquisition"}
 CONDITION = {"event_id": "commercial_launch", "outcome": "success"}
+FORECAST_UNITS = {
+    "base_year": "year", "horizon_years": "years",
+    "existing_eligible": "patients", "new_eligible_annual": "patients/year",
+    "eligible_episodes_annual": "episodes/year", "eligible_due_annual": "courses/year",
+    "access_fraction": "fraction", "share_fraction": "fraction",
+    "units_per_month": "packs_per_active_patient_month", "duration_months": "months",
+    "monthly_discontinuation_fraction": "fraction",
+    "net_price_per_unit": "RUB_per_pack", "variable_cost_per_unit": "RUB_per_pack",
+    "royalty_fraction": "fraction", "fixed_annual_cost": "RUB_per_year",
+}
+
+
+def _core_fields(kind):
+    fields = (*REQUIRED[kind], *COMMON)
+    if kind not in ("chronic", "staged"):
+        fields = tuple(field for field in fields if field != "duration_months")
+    else:
+        fields += ("monthly_discontinuation_fraction",)
+    return fields
+
+
+def _scenario_input_error(raw, field, scenario):
+    if not isinstance(raw, dict):
+        return "не задано"
+    value = _number(raw.get("value"))
+    if value is None:
+        return str(raw.get("missing_reason") or "числовое значение отсутствует")
+    if raw.get("usable_in_financial_model") is not True:
+        return "вход не отмечен как допустимый для финансовой модели"
+    if raw.get("status") not in {"verified", "estimate", "scenario"}:
+        return "недопустимый статус входа"
+    expected_unit = FORECAST_UNITS.get(field)
+    if expected_unit and raw.get("unit") != expected_unit:
+        return "единица должна быть " + expected_unit
+    if raw.get("scenario_id") != scenario:
+        return "вход не привязан к сценарию " + scenario
+    if raw.get("status") in {"verified", "estimate"}:
+        if not raw.get("source") or not isinstance(raw.get("method"), str) or not raw["method"].strip():
+            return "для факта/оценки нужны источник и метод"
+    elif not isinstance(raw.get("assumption"), str) or not raw["assumption"].strip():
+        return "для сценарного значения нужно явное обоснование"
+    if raw.get("confidence") not in {"high", "medium", "low", "very_low"}:
+        return "не указана уверенность"
+    return None
 
 
 def _assumption(value, field, detail, *, source=None, tier="broad_stress_grid"):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError("Non-finite conditional input: " + field)
-    return {"value": value, "status": "scenario", "confidence": "low",
-            "provenance_tier": tier, "policy_version": POLICY,
-            "source": deepcopy(source), "method": detail,
-            "assumption": NOTICE + " " + field + ": " + detail}
+    result = {"value": value, "status": "scenario", "confidence": "low",
+              "provenance_tier": tier, "policy_version": POLICY,
+              "source": deepcopy(source), "method": detail,
+              "assumption": NOTICE + " " + field + ": " + detail,
+              "usable_in_financial_model": True, "review_required": True}
+    if field in FORECAST_UNITS:
+        result["unit"] = FORECAST_UNITS[field]
+    return result
 
 
 def _grid(field, index):
@@ -83,15 +131,32 @@ def _manual_inputs(packet):
     selected = intake.get("selected_forecast_scenario") or "base"
     prior = _mapping(_mapping(_mapping(intake.get("scenarios")).get(selected)).get("forecast_prefill"))
     prior_inputs = _mapping(prior.get("inputs"))
-    # Preserve edits even when the editor retained the prefill provenance metadata.
-    return {k: deepcopy(v) for k, v in source.items()
-            if isinstance(v, dict) and v.get("value") is not None and v != prior_inputs.get(k)}
+    # An edited value belongs only to the scenario selected in the editor.
+    manual = {k: deepcopy(v) for k, v in source.items()
+              if isinstance(v, dict) and v.get("value") is not None and v != prior_inputs.get(k)}
+    return selected, manual
+
+
+def _scenario_blockers(packet, intake, kind):
+    selected, manual = _manual_inputs(packet)
+    blockers = []
+    for name in SCENARIOS:
+        preferred = _mapping(_mapping(_mapping(intake.get("scenarios")).get(name)).get("forecast_prefill")).get("inputs")
+        preferred = _mapping(preferred)
+        for field in _core_fields(kind):
+            raw = manual.get(field) if name == selected else None
+            if raw is None:
+                raw = preferred.get(field)
+            reason = _scenario_input_error(raw, field, name)
+            if reason:
+                blockers.append(name + "." + field + ": " + reason)
+    return blockers
 
 
 def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     scenario = _mapping(_mapping(intake.get("scenarios")).get(name))
     preferred = _mapping(_mapping(scenario.get("forecast_prefill")).get("inputs"))
-    manual = _manual_inputs(packet)
+    selected, manual = _manual_inputs(packet)
     fields = (*REQUIRED[kind], *COMMON, *COSTS)
     if kind in ("chronic", "staged"):
         fields += ("monthly_discontinuation_fraction",)
@@ -99,16 +164,17 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     for field in fields:
         if field in ("variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost"):
             continue
-        if field in manual:
-            raw = manual[field]
-            if raw.get("status") not in ("verified", "estimate", "scenario"):
-                raise ValueError("Unsupported manual forecast evidence: " + field)
-            inputs[field] = raw
-            continue
-        raw = preferred.get(field)
-        if isinstance(raw, dict) and (field in ("access_fraction", "share_fraction") or kind == "chronic"):
+        raw = manual.get(field) if name == selected else None
+        if raw is None:
+            raw = preferred.get(field)
+        if isinstance(raw, dict) and raw.get("value") is not None:
+            reason = _scenario_input_error(raw, field, name)
+            if reason:
+                raise ValueError(name + "." + field + ": " + reason)
             inputs[field] = deepcopy(raw)
             continue
+        if field in _core_fields(kind):
+            raise ValueError(name + "." + field + ": required explicit scenario input is missing")
         if field == "duration_months" and kind not in ("chronic", "staged"):
             inputs[field] = _assumption(1, field, "Single course accounting period, not clinical duration.")
         else:
@@ -148,7 +214,13 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     inputs["royalty_fraction"] = deepcopy(manual.get("royalty_fraction") if route == "licensing" else None) or (
         _grid("royalty_fraction", index) if route == "licensing" else
         _assumption(0, "royalty_fraction", "No separate royalty in this hypothetical non-licensing structure."))
-    inputs["fixed_annual_cost"] = deepcopy(manual.get("fixed_annual_cost") or _grid("fixed_annual_cost", index))
+    fixed_manual = manual.get("fixed_annual_cost") if name == selected else None
+    inputs["fixed_annual_cost"] = deepcopy(fixed_manual or _grid("fixed_annual_cost", index))
+    for field, record in inputs.items():
+        if isinstance(record, dict):
+            record.setdefault("scenario_id", name)
+            record.setdefault("usable_in_financial_model", True)
+            record.setdefault("review_required", True)
     return inputs
 
 
@@ -260,9 +332,12 @@ def build_route_draft(packet, *, as_of=None):
     kind = decisions.get("kind") or _mapping(intake.get("multi_year_forecast")).get("suggested_demand_kind") or "chronic"
     if kind not in REQUIRED:
         raise ValueError("Unknown demand kind")
-    manual = _manual_inputs(packet)
-    start = manual.get("base_year", {}).get("value")
-    years = manual.get("horizon_years", {}).get("value")
+    blockers = _scenario_blockers(packet, intake, kind)
+    if blockers:
+        raise ValueError("NPV заблокирован: для каждого сценария нужны полные явные входы. " + "; ".join(blockers))
+    selected, manual = _manual_inputs(packet)
+    start = manual.get("base_year", {}).get("value") if selected == (intake.get("selected_forecast_scenario") or "base") else None
+    years = manual.get("horizon_years", {}).get("value") if selected == (intake.get("selected_forecast_scenario") or "base") else None
     base_year = int(start) - 1 if start is not None and isinstance(start, (int, float)) and int(start) == start else (date.fromisoformat(as_of).year + 1 if as_of else date.today().year + 1)
     horizon = int(years) if years is not None and isinstance(years, (int, float)) and int(years) == years else 5
     if not 1900 <= base_year <= 2199 or not 1 <= horizon <= 29:
