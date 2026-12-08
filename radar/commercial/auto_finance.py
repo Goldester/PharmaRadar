@@ -958,7 +958,7 @@ def forecast_prefill(intake, scenario_name):
             assumption="Explicit preliminary scenario; expert review required. " + assumption,
             usable_in_financial_model=True,
             original_status=raw.get("original_status"),
-            provenance_tier=tier, intake_scenario=scenario_name,
+            provenance_tier=tier, scenario_id=scenario_name, intake_scenario=scenario_name,
             prefill_basis="scenario_ranges",
         )
         output[target] = record
@@ -992,7 +992,7 @@ def forecast_prefill(intake, scenario_name):
             provenance_tier=("direct" if status == "verified" else
                              "source_estimate" if status == "estimate" else
                              "scenario_sensitivity"),
-            intake_scenario=scenario_name)
+            scenario_id=scenario_name, intake_scenario=scenario_name)
         output[key] = record
     return {"kind": kind, "inputs": output}
 
