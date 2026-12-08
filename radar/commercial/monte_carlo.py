@@ -132,6 +132,9 @@ def _validate_spec(spec):
     shared = spec.get("shared_distributions")
     if not isinstance(shared, dict):
         raise ValueError("shared_distributions: required")
+    from .dossier import COMPARISON_ROUTES
+    if tuple(COMPARISON_ROUTES) != ROUTES:
+        raise ValueError("Monte Carlo route identifiers must match dossier.COMPARISON_ROUTES")
     missing = sorted(_REQUIRED_SHARED - set(shared))
     if missing:
         raise ValueError("Missing mandatory shared distributions: " + ", ".join(missing))
@@ -221,7 +224,6 @@ def _flow(identifier, owner, category, year, amount, *, conditional=False,
 
 def _build_route_case(spec, shared, route, route_values):
     """Build one route from a shared market draw and its route-specific draw."""
-    from .cashflow_engine import calculate as calculate_cashflow
     from .dossier import _ROUTE_ENGINE
     from .patient_cashflow_adapter import attach_patient_forecast_sales
     from .patient_forecast import calculate_forecast
@@ -284,7 +286,7 @@ def _build_route_case(spec, shared, route, route_values):
                                                "Synthetic common partner discount-rate assumption."),
         },
         "routes": {
-            "izvarino": route_codes[route],
+            "izvarino": route_codes.get(route, "own_development"),
             "manufacturing_partner": "contract_manufacturing" if route == "localization" else None,
         },
         "events": [{
@@ -466,6 +468,7 @@ def run_monte_carlo(spec):
                 base_result = calculate_cashflow(case["cashflow_model"])
                 success_result = calculate_cashflow(_with_launch_probability(case["cashflow_model"], 1.0))
                 failure_result = calculate_cashflow(_with_launch_probability(case["cashflow_model"], 0.0))
+                pending = {}
                 for owner in OWNERS:
                     base_owner = _owner_result(base_result, owner)
                     if base_owner is None:
@@ -488,15 +491,18 @@ def run_monte_carlo(spec):
                     if not isclose(base_owner["probability_positive_npv"], positive_from_paths,
                                    rel_tol=1e-9, abs_tol=1e-9):
                         raise ArithmeticError("Launch event probability was not applied exactly once to P(NPV>0)")
+                    pending[owner] = {
+                        "base": base_owner, "success": success_owner, "failure": failure_owner,
+                    }
+                for owner, record in pending.items():
                     accumulator = accumulators[route][owner]
+                    base_owner = record["base"]
+                    success_owner = record["success"]
+                    failure_owner = record["failure"]
                     accumulator["expected_npvs"].append(base_owner["expected_npv"])
                     accumulator["positive_probability"] += base_owner["probability_positive_npv"]
-                    accumulator["weighted_npvs"].append(
-                        (success_owner["expected_npv"], probability)
-                    )
-                    accumulator["weighted_npvs"].append(
-                        (failure_owner["expected_npv"], 1 - probability)
-                    )
+                    accumulator["weighted_npvs"].append((success_owner["expected_npv"], probability))
+                    accumulator["weighted_npvs"].append((failure_owner["expected_npv"], 1 - probability))
                     accumulator["successful_simulations"] += 1
                     if iteration < 3:
                         draw_trace["routes"].setdefault(route, {})[owner] = {
@@ -507,12 +513,14 @@ def run_monte_carlo(spec):
                         }
             except (ArithmeticError, KeyError, TypeError, ValueError) as exc:
                 for owner in OWNERS:
-                    if accumulators[route][owner]["successful_simulations"] == iteration:
-                        accumulators[route][owner]["failed_simulations"] += 1
-                        if len(accumulators[route][owner]["errors"]) < 5:
-                            accumulators[route][owner]["errors"].append(
-                                "iteration " + str(iteration + 1) + ": " + str(exc)
-                            )
+                    if owner == "manufacturing_partner" and route != "localization":
+                        continue
+                    accumulator = accumulators[route][owner]
+                    accumulator["failed_simulations"] += 1
+                    if len(accumulator["errors"]) < 5:
+                        accumulator["errors"].append(
+                            "iteration " + str(iteration + 1) + ": " + str(exc)
+                        )
         if iteration < 3:
             sample_trace.append(draw_trace)
 
