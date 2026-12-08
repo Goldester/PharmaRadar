@@ -207,14 +207,28 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
                   horizon_years=_assumption(horizon, "horizon_years", "Explicit multi-year sensitivity horizon."))
     price = _v(inputs["net_price_per_unit"])
     rate = _grid("partner_fee_fraction" if route == "localization" else "cogs_fraction", index)
-    inputs["variable_cost_per_unit"] = deepcopy(manual.get("variable_cost_per_unit") or _assumption(
+    variable_manual = manual.get("variable_cost_per_unit") if name == selected else None
+    if variable_manual is not None:
+        reason = _scenario_input_error(variable_manual, "variable_cost_per_unit", name)
+        if reason:
+            raise ValueError(name + ".variable_cost_per_unit: " + reason)
+    inputs["variable_cost_per_unit"] = deepcopy(variable_manual or _assumption(
         price * _v(rate), "variable_cost_per_unit",
         "Scenario net price × " + str(_v(rate)) + " fixed RUB per model unit; " +
         ("contract manufacturing fee" if route == "localization" else "product COGS")))
-    inputs["royalty_fraction"] = deepcopy(manual.get("royalty_fraction") if route == "licensing" else None) or (
+    royalty_manual = manual.get("royalty_fraction") if name == selected and route == "licensing" else None
+    if royalty_manual is not None:
+        reason = _scenario_input_error(royalty_manual, "royalty_fraction", name)
+        if reason:
+            raise ValueError(name + ".royalty_fraction: " + reason)
+    inputs["royalty_fraction"] = deepcopy(royalty_manual) or (
         _grid("royalty_fraction", index) if route == "licensing" else
         _assumption(0, "royalty_fraction", "No separate royalty in this hypothetical non-licensing structure."))
     fixed_manual = manual.get("fixed_annual_cost") if name == selected else None
+    if fixed_manual is not None:
+        reason = _scenario_input_error(fixed_manual, "fixed_annual_cost", name)
+        if reason:
+            raise ValueError(name + ".fixed_annual_cost: " + reason)
     inputs["fixed_annual_cost"] = deepcopy(fixed_manual or _grid("fixed_annual_cost", index))
     for field, record in inputs.items():
         if isinstance(record, dict):
@@ -355,6 +369,25 @@ def validate_conditional_ledger(case, route, scenario):
         raise ValueError("Conditional policy, route or scenario mismatch")
     inputs = case["patient_forecast"]["inputs"]
     kind = case["candidate"]["review_decisions"]["kind"]
+    for field in _core_fields(kind):
+        reason = _scenario_input_error(inputs.get(field), field, scenario)
+        if reason:
+            raise ValueError("Conditional forecast input is not admissible: " + scenario + "." + field + ": " + reason)
+    for field, record in inputs.items():
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional forecast consumed an unusable input: " + scenario + "." + str(field))
+    model_inputs = case.get("cashflow_model") or {}
+    for owner, record in _mapping(model_inputs.get("discount_rate")).items():
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional cash flow consumed an unusable discount rate: " + owner)
+    for event in model_inputs.get("events") or []:
+        record = _mapping(event).get("conditional_probability")
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional cash flow consumed an unusable event probability: " + str(_mapping(event).get("id")))
+    for flow in model_inputs.get("cash_flows") or []:
+        record = _mapping(flow).get("amount")
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional cash flow consumed an unusable amount: " + str(_mapping(flow).get("id")))
     annual = calculate_forecast(kind, inputs)["annual_schedule"]
     model = case["cashflow_model"]
     if (_v(inputs["base_year"]) != model["base_year"] + 1 or
