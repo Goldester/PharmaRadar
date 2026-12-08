@@ -128,6 +128,10 @@ class MonteCarloTests(unittest.TestCase):
         self.assertLess(perspective["probability_positive_npv"], 0.55)
         self.assertGreater(event["success_rate_when_attempted"], 0.45)
         self.assertLess(event["success_rate_when_attempted"], 0.55)
+        event_ci = event["success_rate_when_attempted_ci95_wilson"]
+        self.assertEqual(len(event_ci), 2)
+        self.assertLessEqual(event_ci[0], event["success_rate_when_attempted"])
+        self.assertGreaterEqual(event_ci[1], event["success_rate_when_attempted"])
         self.assertAlmostEqual(
             perspective["expected_npv"],
             ordinary["perspectives"]["izvarino"]["metrics"]["expected_npv"],
@@ -160,10 +164,19 @@ class MonteCarloTests(unittest.TestCase):
         price["parameters"] = {"value": 12000}
         price["bounds"] = [12000, 12000]
         sensitivity = run_monte_carlo(higher_price)
-        self.assertGreater(
-            sensitivity["routes"]["development"]["perspectives"]["izvarino"]["expected_npv"],
-            baseline["routes"]["development"]["perspectives"]["izvarino"]["expected_npv"],
-        )
+        for route_id, route_result in baseline["routes"].items():
+            for owner, metrics_before in route_result["perspectives"].items():
+                metrics_after = sensitivity["routes"][route_id]["perspectives"][owner]
+                if owner == "izvarino":
+                    self.assertGreater(
+                        metrics_after["expected_npv"], metrics_before["expected_npv"],
+                        msg=f"{route_id}/{owner} should benefit from a 20% price increase",
+                    )
+                else:
+                    self.assertAlmostEqual(
+                        metrics_after["expected_npv"], metrics_before["expected_npv"], places=6,
+                        msg=f"{route_id}/{owner} should not receive manufacturer net-price revenue",
+                    )
 
     def test_missing_required_input_and_false_readiness_remain_blocked(self):
         missing = build_synthetic_model(seed=96, simulations=10)
@@ -294,7 +307,9 @@ class MonteCarloTests(unittest.TestCase):
                 route: {
                     owner: {
                         key: value[key] for key in (
-                            "expected_npv", "probability_positive_npv", "npv_p10",
+                            "expected_npv", "expected_npv_standard_error",
+                            "expected_npv_ci95_normal_approx", "probability_positive_npv",
+                            "probability_positive_npv_ci95_wilson", "npv_p10",
                             "npv_p50", "npv_p90", "successful_simulations",
                         )
                     }

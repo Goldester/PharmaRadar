@@ -85,3 +85,6 @@ The expected-NPV confidence interval is a normal approximation based on the samp
 
 
 The caller's input model is treated as immutable: each simulation mutates only the copied cash-flow model returned by the patient-sales adapter. Event validation also enforces the engine's maximum event count and requires event years to fall inside the cash-flow horizon.
+
+
+Event outcome summaries also include a 95% Wilson interval for the conditional success rate among attempted events. The four-route CI example logs mean-NPV standard errors and confidence intervals, Wilson intervals for P(NPV > 0), and checks that a 20% net-price increase improves each Izvarino owner perspective while leaving the manufacturing partner perspective unchanged.

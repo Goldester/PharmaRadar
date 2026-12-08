@@ -666,6 +666,9 @@ def run_monte_carlo(model):
                     "success_rate_when_attempted": (
                         stats["successes"] / stats["attempted"] if stats["attempted"] else None
                     ),
+                    "success_rate_when_attempted_ci95_wilson": _wilson_interval(
+                        stats["successes"], stats["attempted"]
+                    ),
                 }
                 for event_id, stats in event_counts[route_id].items()
             },
