@@ -500,7 +500,10 @@ class CommercialExportTest(unittest.TestCase):
             scenarios = {
                 name: {"feasibility": {
                     "status": "needs_evidence",
-                    "missing_evidence": ["territorial_rights"],
+                    "missing_evidence": [
+                        "clinical_benefit", "manufacturing_rights", "site_qualification",
+                        "tech_transfer", "contract_terms", "territorial_rights",
+                    ],
                     "blocking_evidence": ["freedom_to_operate"],
                 }}
                 for name in ("pessimistic", "base", "optimistic")
