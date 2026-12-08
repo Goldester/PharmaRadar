@@ -1007,7 +1007,11 @@ def build(store, request, job):
         version=version,
         updated=now(),
         sources=list(net.log.values()),
-        literature_budget=net.literature_budget_report() if net.europe_pmc_budget else None,
+        literature_budget=(
+            net.literature_budget_report()
+            if getattr(net, "europe_pmc_budget", None) and hasattr(net, "literature_budget_report")
+            else None
+        ),
     )
     personal_index.update(index)
     personal_index.setdefault("maps", {})[code] = result
