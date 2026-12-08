@@ -51,9 +51,8 @@ jobs:
           retention-days: 7
 
   second-case:
-    name: Ralinepag sparse-data QA (after first-case success)
-    needs: first-case
-    if: needs.first-case.result == 'success' && (github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository)
+    name: Ralinepag sparse-data QA (independent of first case)
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     env:
