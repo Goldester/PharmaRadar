@@ -343,7 +343,7 @@ class FinanceApiTests(unittest.TestCase):
                     record=unmarked_case["cashflow_model"]["cash_flows"][0]["amount"]
                 record.pop("usable_in_financial_model",None)
                 with self.assertRaisesRegex(ValueError,"explicit usable approval"):
-                    validate_conditional_ledger(unmarked_case)
+                    validate_conditional_ledger(unmarked_case,"development","base")
 
             response=client.get("/api/v1/jobs/"+ident+"/result.xlsx")
             self.assertEqual(response.status_code,200,response.text if response.status_code!=200 else "")
