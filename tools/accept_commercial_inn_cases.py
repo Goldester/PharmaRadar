@@ -43,6 +43,13 @@ def classify_probe(summary):
         substage_errors.append(f"global_literature_{literature_status}")
     if any(row.get("error") for row in summary.get("indications", [])):
         substage_errors.append("indication_dossier_error")
+    card = summary.get("card_projection") or {}
+    if card.get("status") != "preliminary_not_approved" or not card.get("card_count"):
+        substage_errors.append("commercial_card_unavailable")
+    elif literature_status in {"partial", "error", "source_unavailable", "timeout"}:
+        rows = card.get("literature_rows") or []
+        if len(rows) < card.get("card_count", 0) or any(not row.get("reason") for row in rows):
+            substage_errors.append("commercial_card_literature_reason_missing")
     job_status = summary.get("job")
     probe_status = (
         "timeout" if job_status == "timeout"
@@ -52,8 +59,22 @@ def classify_probe(summary):
     return probe_status, substage_errors
 
 
-def detail_summary(result):
+def detail_summary(result, card_projection=None):
     summary = commerce_summary(result)
+    if card_projection is not None:
+        cards = card_projection.get("cards") or []
+        literature_rows = []
+        for card in cards:
+            for row in card.get("rows") or []:
+                if row.get("path") == "/global_literature":
+                    literature_rows.append({
+                        "index": card.get("index"), "status": row.get("status"),
+                        "reason": row.get("reason"), "source": row.get("links"),
+                    })
+        summary["card_projection"] = {
+            "status": card_projection.get("status"), "card_count": len(cards),
+            "literature_rows": literature_rows,
+        }
     summary["identity_resolution_detail"] = result.get("identity_resolution")
     summary["global_literature_detail"] = result.get("global_literature")
     summary["literature_budget"] = result.get("literature_budget")
@@ -86,9 +107,15 @@ def main():
                 for inn in MOLECULE_CASES:
                     result = run(
                         client, kind="commercial", query=inn, live=True,
-                        timeout=CASE_TIMEOUT_SECONDS,
+                        timeout=CASE_TIMEOUT_SECONDS, return_job_id=True,
                     )
-                    summary = detail_summary(result)
+                    job_id = result.pop("_acceptance_job_id", None)
+                    card_projection = None
+                    if job_id:
+                        card_response = client.get("/api/v1/jobs/" + job_id + "/card")
+                        card_response.raise_for_status()
+                        card_projection = card_response.json()
+                    summary = detail_summary(result, card_projection)
                     probe_status, substage_errors = classify_probe(summary)
                     summary["substage_errors"] = substage_errors
                     summary["probe_status"] = probe_status

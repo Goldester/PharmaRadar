@@ -135,6 +135,7 @@ const labels: Record<string, string> = {
 }
 export const terms: Record<string, string> = {
   source_unavailable: "Источник недоступен",
+  timeout: "Таймаут",
   downloaded: "Загружен из сети",
   cache: "Проверенный кеш",
   stale: "Проверенный кеш · обновление не удалось",

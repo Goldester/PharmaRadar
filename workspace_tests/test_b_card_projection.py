@@ -40,6 +40,23 @@ class CardProjectionTests(unittest.TestCase):
                          [(r['path'], r['value'], r['status']) for r in exported
                           if r['group'] == 'Экспертный разбор когорты'])
 
+    def test_global_literature_timeout_is_visible_in_preliminary_card_and_xlsx(self):
+        dossier = fixture('Synthetic molecule', 'Synthetic condition', 'NCT00000001', [None]*6)
+        dossier['global_literature'] = {
+            'status': 'partial', 'source': {'url': 'https://www.ebi.ac.uk/europepmc/webservices/rest/search'},
+            'error': 'www.ebi.ac.uk · истекло время ожидания ответа', 'source_outcome': 'timeout',
+        }
+        projection = project(dossier)
+        row = next(r for r in projection['cards'][0]['rows'] if r['path'] == '/global_literature')
+        self.assertEqual(row['status'], 'partial')
+        self.assertIn('истекло время ожидания ответа', row['reason'])
+        self.assertIn('timeout', row['reason'])
+        self.assertIn('https://www.ebi.ac.uk/europepmc', row['links'])
+        sheet = load_workbook(BytesIO(workbook(projection))).active
+        exported = [dict(zip(COLS, values)) for values in sheet.values]
+        visible = next(r for r in exported if r['path'] == '/global_literature')
+        self.assertEqual(visible['reason'], row['reason'])
+
     def test_review_draft_retains_receipt_and_leaves_expert_decisions_open(self):
         dossier = fixture('Synthetic molecule', 'Synthetic condition', 'NCT00000001', [None]*6)
         observation = dict(id='candidate-1', metric='clinical_eligibility', unit_family='percent',

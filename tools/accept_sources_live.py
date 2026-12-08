@@ -13,15 +13,19 @@ from fastapi.testclient import TestClient
 from pharmaradar.api import create_app
 
 
-def run(client, *, timeout=150, **operation):
+def run(client, *, timeout=150, return_job_id=False, **operation):
     submit = client.post("/api/v1/jobs", json=operation, headers={"X-PharmaRadar": "1"})
     submit.raise_for_status()
-    url = "/api/v1/jobs/" + submit.json()["id"]
+    ident = submit.json()["id"]
+    url = "/api/v1/jobs/" + ident
     deadline = monotonic() + timeout
     while monotonic() < deadline:
         job = client.get(url).json()
         if job["status"] == "done":
-            return job["result"]
+            result = job["result"]
+            if return_job_id and isinstance(result, dict):
+                result = dict(result, _acceptance_job_id=ident)
+            return result
         if job["status"] in ("failed", "cancelled"):
             partial = job.get("partial") or {}
             return {
@@ -47,7 +51,10 @@ def run(client, *, timeout=150, **operation):
     # live acceptance run; otherwise a timeout erases the only useful evidence.
     snapshot = client.get(url).json()
     if snapshot.get("status") == "done":
-        return snapshot["result"]
+        result = snapshot["result"]
+        if return_job_id and isinstance(result, dict):
+            result = dict(result, _acceptance_job_id=ident)
+        return result
     partial = snapshot.get("partial") or {}
     diagnostics = {
         "status": snapshot.get("status"),
