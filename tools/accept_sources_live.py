@@ -23,13 +23,19 @@ def run(client, *, timeout=150, **operation):
         if job["status"] == "done":
             return job["result"]
         if job["status"] in ("failed", "cancelled"):
+            partial = job.get("partial") or {}
             return {
                 "job_status": job["status"],
                 "error": job["error"],
                 "_acceptance_diagnostics": {
                     "status": job.get("status"),
                     "progress": job.get("progress"),
-                    "partial": job.get("partial") or {},
+                    "partial_stages": list(partial),
+                    "source_receipts": [
+                        {k: row[k] for k in ("url", "status", "source_outcome", "error", "sha256") if k in row}
+                        for row in (partial.get("Источники") or [])[-12:]
+                        if isinstance(row, dict)
+                    ],
                 },
             }
         sleep(0.5)
@@ -37,15 +43,24 @@ def run(client, *, timeout=150, **operation):
     # last completed progress stage and country/source previews for a timed-out
     # live acceptance run; otherwise a timeout erases the only useful evidence.
     snapshot = client.get(url).json()
+    if snapshot.get("status") == "done":
+        return snapshot["result"]
+    partial = snapshot.get("partial") or {}
+    diagnostics = {
+        "status": snapshot.get("status"),
+        "progress": snapshot.get("progress"),
+        "partial_stages": list(partial),
+        "source_receipts": [
+            {k: row[k] for k in ("url", "status", "source_outcome", "error", "sha256") if k in row}
+            for row in (partial.get("Источники") or [])[-12:]
+            if isinstance(row, dict)
+        ],
+    }
     client.delete(url, headers={"X-PharmaRadar": "1"}).raise_for_status()
     return {
         "job_status": "timeout",
         "error": snapshot.get("error"),
-        "_acceptance_diagnostics": {
-            "status": snapshot.get("status"),
-            "progress": snapshot.get("progress"),
-            "partial": snapshot.get("partial") or {},
-        },
+        "_acceptance_diagnostics": diagnostics,
     }
 
 
