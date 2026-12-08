@@ -19,7 +19,7 @@ from openpyxl import load_workbook
 
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
-from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
+from radar.commercial.auto_route_draft import ROUTES, ROUTE_NAMES, SCENARIOS, POLICY
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))
@@ -246,7 +246,7 @@ def assert_parity(client, ident, result, source_facts=None):
         threshold_sheet = book["Приоритет и пороги"]
         for route in ROUTES:
             threshold_rows = [row for row in threshold_sheet.iter_rows(min_row=2, values_only=True)
-                              if row[0] == route]
+                              if row[0] == ROUTE_NAMES[route]]
             assert threshold_rows, "XLSX omitted route threshold: " + route
             close(threshold_rows[0][6], summary[route]["threshold"])
             assert threshold_rows[0][13], "XLSX omitted concrete route blocker: " + route

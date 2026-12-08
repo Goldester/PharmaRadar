@@ -105,7 +105,7 @@ class FinanceApiTests(unittest.TestCase):
     def test_conditional_route_draft_two_approvals_and_standard_xlsx(self):
         from io import BytesIO
         from openpyxl import load_workbook
-        from radar.commercial.auto_route_draft import POLICY, ROUTES, SCENARIOS
+        from radar.commercial.auto_route_draft import POLICY, ROUTES, ROUTE_NAMES, SCENARIOS
         from radar.commercial.scenario_ranges import FIELD_UNITS, build_scenario_ranges
 
         def attach_complete_intake(packet):
@@ -329,6 +329,17 @@ class FinanceApiTests(unittest.TestCase):
             self.assertEqual(len(approved),24)
             self.assertTrue(all(isinstance(row[6],str) and len(row[6])==64 for row in approved))
             self.assertTrue(any(row[0]=="Условный экономический приоритет" for row in book["Итог"].values))
+            threshold_sheet=book["Приоритет и пороги"]
+            for route in ROUTES:
+                threshold_rows=[row for row in threshold_sheet.iter_rows(min_row=2,values_only=True)
+                                if row[0]==ROUTE_NAMES[route]]
+                self.assertTrue(threshold_rows,route)
+                self.assertAlmostEqual(
+                    threshold_rows[0][6],
+                    result["decision"]["break_even"][route]["break_even_net_price_per_unit"],
+                    places=4,
+                )
+                self.assertTrue(threshold_rows[0][13],route)
             book.close()
 
             stale=deepcopy(signed)
