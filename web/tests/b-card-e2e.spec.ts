@@ -290,6 +290,31 @@ test("numeric route scenarios with both approvals stay blocked when readiness is
   await expect(page.getByRole("heading",{name:/Пациенты и сценарная выручка/})).toHaveCount(0)
 })
 
+test("very_low confidence is rendered as Очень низкая in the conditional route draft",async({page})=>{
+  await page.goto(url+"#commercial?tab=1")
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  const packet={
+    schema:"pharmaradar.commercial.route_comparison.v1",
+    conditional_policy:"pharmaradar.conditional_stress_grid.v1",
+    status:"draft",
+    conditional_notice:"Synthetic QA fixture; not a commercial conclusion.",
+    routes:{development:{cases:{base:{
+      candidate:{review_decisions:{kind:"chronic"}},
+      patient_forecast:{inputs:{
+        existing_eligible:{value:100,unit:"patients",status:"scenario",confidence:"very_low",
+          provenance_tier:"stress",assumption:"Synthetic low-confidence input"},
+      }},
+      integration:{treatment_unit:"pack"},
+      cashflow_model:{discount_rate:{},events:[],cash_flows:[]},
+    }}}},
+  }
+  await editor.fill(JSON.stringify(packet))
+  await page.getByText("Разработка",{exact:true}).click()
+  await page.getByText("Базовый",{exact:true}).click()
+  const table=page.locator("table").filter({hasText:"Исходная условная когорта"})
+  await expect(table).toContainText("Очень низкая")
+})
+
 test("structured assumptions preserve identity and invalidate only commercial approval",async({page})=>{
   await page.goto(url+"/#commercial?tab=1")
   const editor=page.getByRole("textbox",{name:"Пакет проверки"})
