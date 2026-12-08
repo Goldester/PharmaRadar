@@ -234,12 +234,19 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         raw["intake_scenario"] = name
         inputs[field] = raw
 
-    inputs.update(
-        base_year=_assumption(start, "base_year", "First conditional launch calendar year.", tier="stress"),
-        horizon_years=_assumption(horizon, "horizon_years", "Explicit multi-year sensitivity horizon.", tier="stress"),
-    )
-    inputs["base_year"].update(unit="calendar_year", scenario_id=name, intake_scenario=name)
-    inputs["horizon_years"].update(unit="years", scenario_id=name, intake_scenario=name)
+    for field, value, unit, detail in (
+        ("base_year", start, "calendar_year", "First conditional launch calendar year."),
+        ("horizon_years", horizon, "years", "Explicit multi-year sensitivity horizon."),
+    ):
+        raw = deepcopy(manual[field]) if field in manual else _assumption(value, field, detail, tier="stress")
+        if (raw.get("status") not in ("verified", "estimate", "scenario")
+                or _number(raw.get("value")) is None
+                or raw.get("usable_in_financial_model") is not True
+                or not raw.get("confidence") or not raw.get("provenance_tier")
+                or raw.get("scenario_id") not in (None, name)):
+            raise ValueError("Conditional accounting input lacks explicit usable evidence: " + field)
+        raw.update(value=value, unit=unit, scenario_id=name, intake_scenario=name)
+        inputs[field] = raw
 
     variable_field = {
         "development": "development.product_cogs",
@@ -446,10 +453,22 @@ def build_route_draft(packet, *, as_of=None):
         }
     selected_scenario = intake.get("selected_forecast_scenario") or "base"
     manual = _manual_inputs(packet, selected_scenario)
-    start = manual.get("base_year", {}).get("value")
-    years = manual.get("horizon_years", {}).get("value")
-    base_year = int(start) - 1 if start is not None and isinstance(start, (int, float)) and int(start) == start else (date.fromisoformat(as_of).year + 1 if as_of else date.today().year + 1)
-    horizon = int(years) if years is not None and isinstance(years, (int, float)) and int(years) == years else 5
+    def accounting_value(field, default, unit):
+        record = manual.get(field)
+        if record is None:
+            return default
+        if (record.get("status") not in ("verified", "estimate", "scenario")
+                or _number(record.get("value")) is None
+                or record.get("usable_in_financial_model") is not True
+                or record.get("unit") != unit
+                or not record.get("confidence") or not record.get("provenance_tier")
+                or record.get("scenario_id") != selected_scenario):
+            raise ValueError("Conditional accounting input lacks explicit usable evidence: " + field)
+        return record["value"]
+    start = accounting_value("base_year", (date.fromisoformat(as_of).year + 1 if as_of else date.today().year + 1), "calendar_year")
+    years = accounting_value("horizon_years", 5, "years")
+    start, years = int(start), int(years)
+    base_year, horizon = start - 1, years
     if not 1900 <= base_year <= 2199 or not 1 <= horizon <= 29:
         raise ValueError("Недопустимый год или горизонт условного прогноза.")
     routes = {}
@@ -496,6 +515,7 @@ def validate_conditional_ledger(case, route, scenario):
     required_inputs = (*REQUIRED[kind], *COMMON, *COSTS)
     if kind in ("chronic", "staged"):
         required_inputs += ("monthly_discontinuation_fraction",)
+    required_inputs += ("base_year", "horizon_years")
     unit_by_field = {
         "existing_eligible": "patients",
         "new_eligible_annual": "patients_per_year",
@@ -510,6 +530,8 @@ def validate_conditional_ledger(case, route, scenario):
         "variable_cost_per_unit": "RUB_per_treatment_unit",
         "royalty_fraction": "fraction",
         "fixed_annual_cost": "RUB_per_year",
+        "base_year": "calendar_year",
+        "horizon_years": "years",
     }
     for field in required_inputs:
         record = _mapping(inputs.get(field))
