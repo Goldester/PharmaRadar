@@ -495,14 +495,16 @@ class AutoFinanceIntakeTest(unittest.TestCase):
     def test_source_availability_preserves_literature_failures_and_missing_reasons(self):
         draft = _draft(cohort=False, scenarios=False, price=False)
         draft["global_literature"] = {
-            "status": "partial",
-            "error": "Provider timeout",
-            "recovery_error": "Saved-copy lookup unavailable",
+            "status": "error",
+            "error": "www.ebi.ac.uk · истекло время ожидания ответа",
+            "source_outcome": "timeout",
+            "recovery_error": "www.ebi.ac.uk · истекло время ожидания ответа",
+            "recovery_source_outcome": "timeout",
         }
         draft["global_literature_detail"] = {
-            "source_outcome": "unavailable",
-            "recovery_error": "Saved-copy lookup unavailable",
-            "recovery_source_outcome": "cache_miss",
+            "source_outcome": "timeout",
+            "recovery_error": "www.ebi.ac.uk · истекло время ожидания ответа",
+            "recovery_source_outcome": "timeout",
         }
         draft["registration"] = {
             "status": "not_supplied",
@@ -521,10 +523,13 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual(availability["regimen"], intake["source_inputs"]["packs_per_treated_patient_year"])
         self.assertEqual(availability["price"], intake["source_inputs"]["manufacturer_net_rub_per_pack"])
         self.assertTrue(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["missing_reason"])
-        self.assertEqual(intake["generated_from"]["global_literature_status"], "partial")
-        self.assertEqual(intake["generated_from"]["global_literature_error"], "Provider timeout")
-        self.assertEqual(intake["generated_from"]["global_literature_source_outcome"], "unavailable")
-        self.assertEqual(intake["generated_from"]["global_literature_recovery_source_outcome"], "cache_miss")
+        self.assertEqual(intake["generated_from"]["global_literature_status"], "error")
+        self.assertEqual(intake["generated_from"]["global_literature_error"], "www.ebi.ac.uk · истекло время ожидания ответа")
+        self.assertEqual(intake["generated_from"]["global_literature_recovery_error"], "www.ebi.ac.uk · истекло время ожидания ответа")
+        self.assertEqual(intake["generated_from"]["global_literature_source_outcome"], "timeout")
+        self.assertEqual(intake["generated_from"]["global_literature_recovery_source_outcome"], "timeout")
+        self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
 
     def test_numeric_cost_change_changes_route_study_priority(self):
         package = build_demo_package()
