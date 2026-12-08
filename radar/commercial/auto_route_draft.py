@@ -148,8 +148,9 @@ def _manual_inputs(packet, scenario=None):
     # Other scenarios read only their own persisted prefill/override map.
     if name == selected:
         values.update(deepcopy(_mapping(_mapping(packet.get("patient_forecast")).get("inputs"))))
-    return {key: value for key, value in values.items()
-            if isinstance(value, dict) and value.get("value") is not None}
+    # Preserve explicit missing markers: they must block, not silently fall back
+    # to a stress-grid coordinate for the same field.
+    return {key: value for key, value in values.items() if isinstance(value, dict)}
 
 
 def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
