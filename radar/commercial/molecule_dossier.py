@@ -10,7 +10,7 @@ from pathlib import Path
 from .catboost import discover_program
 from .competitors import build_competitor_report
 from .discovery import discover, plan, candidates
-from .sources import SourceError
+from .sources import SourceError, source_failure_kind
 from .workflow import commercial_actions
 from .identity_resolution import resolve_molecule
 from .therapeutic_alternatives import search_alternatives, select_related_ncts
@@ -316,8 +316,14 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 row["cohort_discovery"] = cohort_search(client, group["condition"],
                     aliases=indication_aliases if indication else ())
             except (SourceError, OSError, ValueError, KeyError, TypeError) as exc:
-                row["cohort_discovery"] = dict(status="source_unavailable", documents=[], candidates=[],
-                    reason=type(exc).__name__, usable_in_financial_model=False)
+                row["cohort_discovery"] = dict(
+                    status="source_unavailable",
+                    documents=[],
+                    candidates=[],
+                    reason=str(exc)[:180],
+                    source_outcome=source_failure_kind(exc),
+                    usable_in_financial_model=False,
+                )
             emit({"stage": "cohort_literature", "status": row["cohort_discovery"]["status"], "condition": group["condition"]})
         emit({"stage": "official_statistics", "status": "started", "condition": group["condition"]})
         try:
@@ -327,13 +333,20 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
             row["official_statistics_search"] = found.get("search") if isinstance(found, dict) else None
             search_status = found.get("status", "unknown") if isinstance(found, dict) else "needs_manual_review"
         except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-            row["official_statistics_search"] = dict(status="source_unavailable", reason=type(exc).__name__)
+            failure = dict(
+                status="source_unavailable",
+                reason=str(exc)[:180],
+                source_outcome=source_failure_kind(exc),
+                usable_in_financial_model=False,
+            )
+            row["official_statistics_search"] = failure
             _merge_official_statistics(cohort_bundle, {
                 "status": "source_unavailable",
                 "search": {"provider": "diaregistry", "status": "source_unavailable",
                            "value": 0, "unit": "observations", "network_status": "error",
                            "matched_indication": group["condition"],
-                           "reason": type(exc).__name__, "usable_in_financial_model": False},
+                           "reason": str(exc)[:180], "source_outcome": source_failure_kind(exc),
+                           "usable_in_financial_model": False},
             })
             search_status = "source_unavailable"
         emit({"stage": "official_statistics", "status": search_status, "condition": group["condition"]})
@@ -360,7 +373,11 @@ def collect_molecule(client, molecule, *, aliases=(), indication=None,
                 "doi": article.get("doi"), "publication_year": article.get("pubYear"),
                 "license": article.get("license"), "status": "candidate"})
     except (SourceError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        global_search.update(status="error", error=str(exc))
+        global_search.update(
+            status="error",
+            error=str(exc),
+            source_outcome=source_failure_kind(exc),
+        )
 
     emit({"stage": "global_literature", "status": global_search["status"]})
     russian = []
