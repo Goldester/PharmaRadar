@@ -315,8 +315,11 @@ class AutoFinanceIntakeTest(unittest.TestCase):
             INDICATION, NCT, as_of="2026-12-05",
         )
         cohort = intake["scenario_ranges"]["input_ranges"]["eligible_patients"]
-        self.assertEqual(cohort["status"], "missing")
-        self.assertIn("eligible_patients", intake["scenario_ranges"]["readiness"]["missing_inputs"])
+        self.assertEqual(cohort["status"], "scenario_range")
+        self.assertEqual(cohort["provenance_tier"], "stress")
+        self.assertEqual(cohort["confidence"], "very_low")
+        self.assertNotIn("eligible_patients", intake["scenario_ranges"]["readiness"]["missing_inputs"])
+        self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
         self.assertFalse(intake["scenario_ranges"]["readiness"]["can_calculate_npv"])
 
     def test_analogue_range_is_prefilled_as_scenario_with_provenance(self):
@@ -424,15 +427,25 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertAlmostEqual(first["operating_contribution"], 339500)
         self.assertEqual(forecast["input_evidence"]["net_price_per_unit"]["status"], "scenario")
 
-    def test_missing_or_incompatible_population_does_not_prefill_pack_or_cohort(self):
-        for draft in (_draft(cohort=False, scenarios=False, price=False), _draft(scope_territory="DE")):
-            packet = _packet()
-            packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
-            packet["patient_forecast"] = {"inputs": {}}
-            result = attach_auto_finance_intake(packet, draft, INDICATION, NCT, as_of="2026-12-05")
-            self.assertIsNone(result["candidate"]["review_decisions"]["kind"])
-            for key in ("existing_eligible", "units_per_month", "net_price_per_unit"):
-                self.assertNotIn(key, result["patient_forecast"]["inputs"])
+    def test_sparse_ru_case_uses_explicit_stress_but_keeps_source_facts_missing(self):
+        draft = _draft(cohort=False, scenarios=False, price=False)
+        packet = _packet()
+        packet["candidate"]["review_decisions"] = {"kind": None, "reviews": {}, "assumptions": {}}
+        packet["patient_forecast"] = {"inputs": {}}
+        result = attach_auto_finance_intake(packet, draft, INDICATION, NCT, as_of="2026-12-05")
+        intake = result["candidate"]["research_context"]["auto_finance_intake"]
+        self.assertIsNone(intake["source_inputs"]["eligible_patients"]["value"])
+        self.assertIsNone(intake["source_inputs"]["manufacturer_net_rub_per_pack"]["value"])
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["eligible_patients"]["provenance_tier"], "stress")
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["manufacturer_net_rub_per_pack"]["provenance_tier"], "stress")
+        self.assertEqual(intake["scenario_ranges"]["scenarios"]["base"]["inputs"]["eligible_patients"]["value"], 1000)
+        self.assertEqual(intake["scenario_ranges"]["scenarios"]["base"]["inputs"]["manufacturer_net_rub_per_pack"]["value"], 10000)
+
+    def test_non_ru_scope_does_not_receive_ru_stress_population_or_price(self):
+        draft = _draft(scope_territory="DE")
+        intake = build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["eligible_patients"]["status"], "missing")
+        self.assertEqual(intake["scenario_ranges"]["input_ranges"]["manufacturer_net_rub_per_pack"]["status"], "missing")
 
     def test_prefill_does_not_overwrite_existing_expert_values(self):
         packet = _packet()

@@ -965,5 +965,54 @@ class ScenarioRangeTests(unittest.TestCase):
         self.assertEqual(result["input_ranges"]["access_fraction"]["status"], "missing")
 
 
+
+    def test_explicit_stress_can_fill_unverified_cohort_and_price_without_promoting_facts(self):
+        scope = dict(SCOPE, protocol_applicability={
+            "status": "partial", "missing_criteria": ["national_denominator", "target_subgroup"],
+        })
+        stress = {
+            "eligible_patients": {
+                "low": 100, "base": 1000, "high": 10000,
+                "unit": "patients_RU", "status": "scenario_range",
+                "method": "Explicit population stress coordinates; not a prevalence estimate.",
+                "assumption": "Stress only; not Russian eligible patients or trial enrollment.",
+            },
+            "manufacturer_net_rub_per_pack": {
+                "low": 1000, "base": 10000, "high": 100000,
+                "unit": "RUB_per_pack_manufacturer_net", "status": "scenario_range",
+                "method": "Explicit price stress coordinates; not a registered or net price observation.",
+                "assumption": "Stress only; not a manufacturer quote or contract price.",
+            },
+        }
+        prevalence = _fact(
+            384.7, "cases_per_100000_population", status="estimate",
+            metric="all_age_prevalence_per_100000",
+        )
+        ceiling = _fact(
+            71597.65, "RUB_per_pack_manufacturer_net", status="benchmark",
+            price_basis="registered_ceiling",
+        )
+        result = build_scenario_ranges(
+            scope,
+            {"eligible_patients": prevalence, "manufacturer_net_rub_per_pack": ceiling},
+            stress_inputs=stress,
+        )
+        cohort = result["input_ranges"]["eligible_patients"]
+        price = result["input_ranges"]["manufacturer_net_rub_per_pack"]
+        self.assertEqual(cohort["provenance_tier"], "stress")
+        self.assertEqual(price["provenance_tier"], "stress")
+        self.assertEqual((cohort["low"], cohort["base"], cohort["high"]), (100, 1000, 10000))
+        self.assertEqual((price["low"], price["base"], price["high"]), (1000, 10000, 100000))
+        self.assertEqual(cohort["confidence"], "very_low")
+        self.assertEqual(price["confidence"], "very_low")
+        self.assertIn("not Russian eligible patients", cohort["assumption"])
+        self.assertIn("not a manufacturer quote", price["assumption"])
+        self.assertEqual(
+            [result["scenarios"][name]["inputs"]["eligible_patients"]["value"]
+             for name in ("pessimistic", "base", "optimistic")],
+            [100, 1000, 10000],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

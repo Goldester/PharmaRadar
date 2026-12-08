@@ -32,6 +32,10 @@ GRID = {
     "cogs_fraction": (.60, .35, .20),
     "partner_fee_fraction": (.65, .45, .30),
     "partner_cost_fraction": (.85, .70, .55),
+    # Per-unit cost sensitivities are deliberately adverse/base/favourable.
+    "variable_cost_per_unit": (20000, 3500, 600),
+    "manufacturing_service_per_unit": (30000, 4500, 650),
+    "partner_production_cost_per_unit": (16500, 3150, 552.5),
     "royalty_fraction": (.15, .08, .03),
     "fixed_annual_cost": (30e6, 15e6, 5e6),
     "discount_rate": (.25, .18, .12),
@@ -49,6 +53,23 @@ OWNERS = ("izvarino", "manufacturing_partner")
 ROUTE_CODES = {"development": "own_development", "licensing": "license_in",
                "localization": "own_development", "rights_acquisition": "rights_acquisition"}
 CONDITION = {"event_id": "commercial_launch", "outcome": "success"}
+GRID_UNITS = {
+    "existing_eligible": "patients", "new_eligible_annual": "patients_per_year",
+    "eligible_episodes_annual": "episodes_per_year", "eligible_due_annual": "courses_per_year",
+    "access_fraction": "fraction", "share_fraction": "fraction",
+    "units_per_month": "packs_per_active_patient_month", "duration_months": "months",
+    "monthly_discontinuation_fraction": "fraction", "net_price_per_unit": "RUB_per_treatment_unit",
+    "cogs_fraction": "fraction", "partner_fee_fraction": "fraction", "partner_cost_fraction": "fraction",
+    "royalty_fraction": "fraction_of_net_sales", "fixed_annual_cost": "RUB_per_year",
+    "discount_rate": "fraction", "launch_probability": "fraction",
+    "clinical_development": "RUB_total", "regulatory": "RUB_total",
+    "license_upfront": "RUB_total", "license_milestone": "RUB_per_milestone",
+    "technology_transfer_fee": "RUB_total", "partner_capex": "RUB_total",
+    "rights_acquisition": "RUB_total", "acquisition_milestone": "RUB_per_milestone",
+    "variable_cost_per_unit": "RUB_per_treatment_unit",
+    "manufacturing_service_per_unit": "RUB_per_treatment_unit",
+    "partner_production_cost_per_unit": "RUB_per_treatment_unit",
+}
 
 
 def _assumption(value, field, detail, *, source=None, tier="broad_stress_grid"):
@@ -62,7 +83,14 @@ def _assumption(value, field, detail, *, source=None, tier="broad_stress_grid"):
 
 def _grid(field, index):
     values = GRID[field]
-    return _assumption(values[index], field, "Explicit stress coordinates " + str(values) + "; not a measured range.")
+    record = _assumption(
+        values[index], field,
+        "Explicit stress coordinates " + str(values) + "; not a measured range.",
+        tier="stress",
+    )
+    record["unit"] = GRID_UNITS.get(field)
+    record["confidence"] = "very_low"
+    return record
 
 
 def _v(record):
@@ -74,6 +102,31 @@ def _flow(identifier, owner, category, year, amount, *, conditional=False, trans
                 direction="inflow" if inflow else "outflow", currency="RUB",
                 amount=deepcopy(amount), conditional_on=deepcopy(CONDITION) if conditional else None,
                 internal_transfer=transfer is not None, transaction_id=transfer)
+
+
+def _scenario_range_input(intake, scenario_name, field):
+    scenarios = _mapping(_mapping(intake.get("scenario_ranges")).get("scenarios"))
+    inputs = _mapping(_mapping(scenarios.get(scenario_name)).get("inputs"))
+    record = _mapping(inputs.get(field))
+    if record.get("status") != "scenario" or _number(record.get("value")) is None:
+        return None
+    return deepcopy(record)
+
+
+def _derived_amount(value, field, source_record, detail):
+    source_record = _mapping(source_record)
+    tier = source_record.get("provenance_tier") or "stress"
+    result = _assumption(value, field, detail, source=deepcopy(source_record.get("source")), tier=tier)
+    source_method = source_record.get("method")
+    result.update(
+        unit="RUB",
+        source_date=deepcopy(source_record.get("source_date")),
+        confidence=source_record.get("confidence") or "very_low",
+        provenance_tier=tier,
+        method=detail + ((" " + str(source_method)) if source_method else ""),
+        assumption=source_record.get("assumption") or detail,
+    )
+    return result
 
 
 def _manual_inputs(packet):
@@ -95,6 +148,14 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     fields = (*REQUIRED[kind], *COMMON, *COSTS)
     if kind in ("chronic", "staged"):
         fields += ("monthly_discontinuation_fraction",)
+    range_fields = {
+        "existing_eligible": ("eligible_patients", "patients"),
+        "access_fraction": ("access_fraction", "fraction"),
+        "share_fraction": ("share_fraction", "fraction"),
+        "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
+        "duration_months": ("duration_months", "months"),
+        "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_treatment_unit"),
+    }
     inputs = {}
     for field in fields:
         if field in ("variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost"):
@@ -106,18 +167,33 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
             inputs[field] = raw
             continue
         raw = preferred.get(field)
+        if not isinstance(raw, dict):
+            mapping = range_fields.get(field)
+            if mapping:
+                range_field, unit = mapping
+                raw = _scenario_range_input(intake, name, range_field)
+                if raw:
+                    value = _number(raw.get("value"))
+                    if field == "units_per_month" and value is not None:
+                        value /= 12
+                    raw.update(
+                        value=value, unit=unit, status="scenario",
+                        assumption="Conditional scenario input from PR35 ranges; expert review required. "
+                                   + str(raw.get("assumption") or ""),
+                        prefill_basis="scenario_ranges", intake_scenario=name,
+                    )
         if isinstance(raw, dict) and (field in ("access_fraction", "share_fraction") or kind == "chronic"):
             inputs[field] = deepcopy(raw)
             continue
         if field == "duration_months" and kind not in ("chronic", "staged"):
-            inputs[field] = _assumption(1, field, "Single course accounting period, not clinical duration.")
+            inputs[field] = _assumption(1, field, "Single course accounting period, not clinical duration.", tier="stress")
+            inputs[field]["unit"] = "months"
         else:
             inputs[field] = _grid(field, index)
     # A comparable foreign exposure is only a price anchor. Apply explicit
     # low-confidence realization factors and the SAME model annual exposure;
     # never copy foreign list/payer price into observed Russian net.
-    if (kind == "chronic" and "net_price_per_unit" not in manual
-            and "net_price_per_unit" not in preferred):
+    if kind == "chronic" and "net_price_per_unit" not in manual and "net_price_per_unit" not in inputs:
         price_context = _mapping(intake.get("price_context"))
         band = _mapping(price_context.get("foreign_comparator_reference_band"))
         comparable = [row for row in band.get("observations", [])
@@ -132,25 +208,72 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
             factor = (.35, .55, .75)[index]
             annual_units = 12 * _v(inputs["units_per_month"])
             if annual_units > 0:
-                inputs["net_price_per_unit"] = _assumption(anchor * factor / annual_units,
-                    "net_price_per_unit",
+                inputs["net_price_per_unit"] = _assumption(
+                    anchor * factor / annual_units, "net_price_per_unit",
                     "Comparable foreign full-year exposure in RUB × hypothetical local net realization "
                     + str(factor) + " / (12 × model monthly dispensing units). Not Russian net.",
-                    source=comparable, tier="comparable_reference")
-    inputs.update(base_year=_assumption(start, "base_year", "First conditional launch calendar year."),
-                  horizon_years=_assumption(horizon, "horizon_years", "Explicit multi-year sensitivity horizon."))
-    price = _v(inputs["net_price_per_unit"])
-    rate = _grid("partner_fee_fraction" if route == "localization" else "cogs_fraction", index)
-    inputs["variable_cost_per_unit"] = deepcopy(manual.get("variable_cost_per_unit") or _assumption(
-        price * _v(rate), "variable_cost_per_unit",
-        "Scenario net price × " + str(_v(rate)) + " fixed RUB per model unit; " +
-        ("contract manufacturing fee" if route == "localization" else "product COGS")))
-    inputs["royalty_fraction"] = deepcopy(manual.get("royalty_fraction") if route == "licensing" else None) or (
-        _grid("royalty_fraction", index) if route == "licensing" else
-        _assumption(0, "royalty_fraction", "No separate royalty in this hypothetical non-licensing structure."))
-    inputs["fixed_annual_cost"] = deepcopy(manual.get("fixed_annual_cost") or _grid("fixed_annual_cost", index))
-    return inputs
+                    source=comparable, tier="comparable_reference",
+                )
+                inputs["net_price_per_unit"].update(
+                    unit="RUB_per_treatment_unit", confidence="very_low",
+                    provenance_tier="comparable_reference",
+                )
+    inputs.update(
+        base_year=_assumption(start, "base_year", "First conditional launch calendar year.", tier="stress"),
+        horizon_years=_assumption(horizon, "horizon_years", "Explicit multi-year sensitivity horizon.", tier="stress"),
+    )
+    inputs["base_year"]["unit"] = "calendar_year"
+    inputs["horizon_years"]["unit"] = "years"
 
+    variable_field = {
+        "development": "development.product_cogs",
+        "localization": "localization.manufacturing_service",
+        "rights_acquisition": "rights_acquisition.product_cogs",
+    }.get(route, "variable_cost_per_unit")
+    variable = manual.get("variable_cost_per_unit") or _scenario_range_input(intake, name, variable_field)
+    if variable is None:
+        variable = _scenario_range_input(intake, name, "variable_cost_per_unit")
+    if variable is not None:
+        variable = deepcopy(variable)
+        variable.update(unit="RUB_per_treatment_unit", status="scenario",
+                        prefill_basis="scenario_ranges", intake_scenario=name)
+        inputs["variable_cost_per_unit"] = variable
+    else:
+        price = _v(inputs["net_price_per_unit"])
+        rate = _grid("partner_fee_fraction" if route == "localization" else "cogs_fraction", index)
+        detail = (
+            "Scenario net price × " + str(_v(rate)) + " RUB per model unit; "
+            + ("contract manufacturing fee" if route == "localization" else "product COGS")
+        )
+        variable = _assumption(price * _v(rate), "variable_cost_per_unit", detail, tier="stress")
+        variable.update(unit="RUB_per_treatment_unit", confidence="very_low",
+                        provenance_tier="derived_stress", method=detail,
+                        assumption="Derived stress cost only; no observed SKU COGS or manufacturing quote.")
+        inputs["variable_cost_per_unit"] = variable
+
+    royalty_field = {
+        "licensing": "licensing.royalty",
+        "rights_acquisition": "rights_acquisition.royalty",
+    }.get(route, "royalty_fraction")
+    royalty = manual.get("royalty_fraction") or _scenario_range_input(intake, name, royalty_field)
+    if royalty is None:
+        if route in ("licensing", "rights_acquisition"):
+            royalty = _grid("royalty_fraction", index)
+        else:
+            royalty = _assumption(
+                0, "royalty_fraction",
+                "No separate royalty in this hypothetical non-licensing structure.", tier="stress",
+            )
+            royalty.update(unit="fraction_of_net_sales", confidence="very_low", provenance_tier="stress")
+    inputs["royalty_fraction"] = deepcopy(royalty)
+
+    fixed_field = {
+        "development": "development.commercialization",
+        "rights_acquisition": "rights_acquisition.commercialization",
+    }.get(route, "fixed_annual_cost")
+    fixed = manual.get("fixed_annual_cost") or _scenario_range_input(intake, name, fixed_field)
+    inputs["fixed_annual_cost"] = deepcopy(fixed or _grid("fixed_annual_cost", index))
+    return inputs
 
 def _case(packet, intake, name, index, kind, route, base_year, horizon):
     case = deepcopy(packet)
@@ -179,23 +302,25 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
                                price_basis="per_treatment_unit", launch_event_id="commercial_launch")
     rows = calculate_forecast(kind, inputs)["annual_schedule"]
     flows = []
-    def upfront(field, category=None, owner="izvarino", year=0, conditional=False):
-        flows.append(_flow(field, owner, category or field, year, _grid(field, index), conditional=conditional))
-    upfront("regulatory")
+    def upfront(field, category=None, owner="izvarino", year=0, conditional=False, range_field=None):
+        amount = _scenario_range_input(intake, name, range_field) if range_field else None
+        flows.append(_flow(field, owner, category or field, year, amount or _grid(field, index), conditional=conditional))
+    upfront("regulatory", range_field="regulatory")
     if route == "development":
-        upfront("clinical_development")
+        upfront("clinical_development", range_field="development.clinical_development")
     elif route == "licensing":
-        upfront("license_upfront")
-        upfront("license_milestone", year=1, conditional=True)
+        upfront("license_upfront", range_field="licensing.license_upfront")
+        upfront("license_milestone", year=1, conditional=True, range_field="licensing.license_milestone")
     elif route == "rights_acquisition":
-        upfront("rights_acquisition")
-        upfront("acquisition_milestone", year=1, conditional=True)
+        upfront("rights_acquisition", range_field="rights_acquisition.rights_acquisition")
+        upfront("acquisition_milestone", year=1, conditional=True,
+                range_field="rights_acquisition.acquisition_milestone")
     else:
-        transfer = _grid("technology_transfer_fee", index)
+        transfer = _scenario_range_input(intake, name, "localization.technology_transfer_fee") or _grid("technology_transfer_fee", index)
         flows.extend((_flow("transfer_paid", "izvarino", "technology_transfer_fee", 0, transfer, transfer="transfer"),
                       _flow("transfer_received", "manufacturing_partner", "technology_transfer_revenue", 0,
                             transfer, transfer="transfer", inflow=True)))
-        upfront("partner_capex", "capex", "manufacturing_partner")
+        upfront("partner_capex", "capex", "manufacturing_partner", range_field="localization.capex")
     for row in rows:
         y = row["year_index"] + 1
         units = row["treatment_units"]
@@ -204,26 +329,43 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
         fixed = row["fixed_annual_cost"]
         if any(x is None for x in (units, revenue, variable, fixed)):
             raise ValueError("Conditional forecast requires complete volume and cost assumptions")
-        cost = _assumption(variable, "operating_variable_cost",
-                           "Forecast units × fixed RUB per model unit.", source=inputs["variable_cost_per_unit"])
+        cost = _derived_amount(
+            variable, "operating_variable_cost", inputs["variable_cost_per_unit"],
+            "Forecast treatment units × per-treatment-unit cost.",
+        )
         if route == "localization":
             tx = "manufacturing_" + str(y)
             flows.extend((_flow(tx + "_paid", "izvarino", "manufacturing_service", y, cost, conditional=True, transfer=tx),
                           _flow(tx + "_received", "manufacturing_partner", "manufacturing_revenue", y, cost,
                                 conditional=True, transfer=tx, inflow=True)))
-            partner_rate = _v(_grid("partner_cost_fraction", index))
+            partner_cost_input = _scenario_range_input(intake, name, "localization.production_cogs")
+            if partner_cost_input is not None:
+                partner_amount = _derived_amount(
+                    units * _v(partner_cost_input), "partner_production_cost", partner_cost_input,
+                    "Forecast treatment units × partner production COGS per treatment unit.",
+                )
+            else:
+                partner_rate = _v(_grid("partner_cost_fraction", index))
+                partner_amount = _derived_amount(
+                    variable * partner_rate, "partner_production_cost", inputs["variable_cost_per_unit"],
+                    "Contract manufacturing fee × partner cost ratio " + str(partner_rate) + ".",
+                )
             flows.append(_flow("partner_cogs_" + str(y), "manufacturing_partner", "production_cogs", y,
-                _assumption(variable * partner_rate, "partner_production_cost",
-                            "Contract manufacturing fee × " + str(partner_rate)), conditional=True))
+                               partner_amount, conditional=True))
         else:
             flows.append(_flow("product_cogs_" + str(y), "izvarino", "product_cogs", y, cost, conditional=True))
+        fixed_amount = _derived_amount(
+            fixed, "fixed_annual_cost", inputs["fixed_annual_cost"], "Fixed annual operating cost.",
+        )
         flows.append(_flow("fixed_cost_" + str(y), "izvarino", "commercialization", y,
-                          _assumption(fixed, "fixed_annual_cost", "Fixed annual operating cost.",
-                                      source=inputs["fixed_annual_cost"]), conditional=True))
-        if route == "licensing":
+                           fixed_amount, conditional=True))
+        if route in ("licensing", "rights_acquisition"):
+            royalty_amount = _derived_amount(
+                revenue * _v(inputs["royalty_fraction"]), "royalty", inputs["royalty_fraction"],
+                "Forecast net sales × royalty rate.",
+            )
             flows.append(_flow("royalty_" + str(y), "izvarino", "royalty", y,
-                _assumption(revenue * _v(inputs["royalty_fraction"]), "royalty",
-                            "Forecast net sales × royalty rate.", source=inputs["royalty_fraction"]), conditional=True))
+                               royalty_amount, conditional=True))
     case["cashflow_model"] = dict(currency="RUB", base_year=base_year, horizon_years=horizon + 1,
         money_basis="real", discount_rate_basis="real",
         tax_treatment={owner: "pre_tax" for owner in OWNERS},
@@ -292,6 +434,8 @@ def validate_conditional_ledger(case, route, scenario):
     expected = {}
     def expect(owner, category, year, amount):
         expected[(owner, category, year)] = amount
+    intake = _mapping(_mapping(case["candidate"].get("research_context")).get("auto_finance_intake"))
+    partner_cost_input = _scenario_range_input(intake, scenario, "localization.production_cogs")
     for row in annual:
         year = row["year_index"] + 1
         variable = row["variable_manufacturing_cost"]
@@ -299,11 +443,15 @@ def validate_conditional_ledger(case, route, scenario):
         if route == "localization":
             expect("izvarino", "manufacturing_service", year, variable)
             expect("manufacturing_partner", "manufacturing_revenue", year, variable)
-            expect("manufacturing_partner", "production_cogs", year,
-                   variable * GRID["partner_cost_fraction"][SCENARIOS.index(scenario)])
+            partner_cost = (
+                row["treatment_units"] * _v(partner_cost_input)
+                if partner_cost_input is not None
+                else variable * GRID["partner_cost_fraction"][SCENARIOS.index(scenario)]
+            )
+            expect("manufacturing_partner", "production_cogs", year, partner_cost)
         else:
             expect("izvarino", "product_cogs", year, variable)
-        if route == "licensing":
+        if route in ("licensing", "rights_acquisition"):
             expect("izvarino", "royalty", year, row["royalty"])
     recurring = {"product_cogs", "manufacturing_service", "manufacturing_revenue",
                  "production_cogs", "commercialization", "royalty"}

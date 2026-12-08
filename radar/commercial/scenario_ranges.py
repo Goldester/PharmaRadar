@@ -28,6 +28,7 @@ FIELD_UNITS = {
     "variable_cost_per_unit": "RUB_per_treatment_unit",
     "royalty_fraction": "fraction_of_net_sales",
     "fixed_annual_cost": "RUB_per_year",
+    "regulatory": "RUB_total",
     "development.clinical_development": "RUB_total",
     "development.regulatory": "RUB_total",
     "development.product_cogs": "RUB_per_treatment_unit",
@@ -80,7 +81,7 @@ ROUTE_COST_FIELDS = tuple(
     field for field in FIELD_UNITS if "." in field
 )
 REVERSE_SCENARIO_FIELDS = {
-    "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost", "comparator_annual_cost_rub",
+    "variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost", "regulatory", "comparator_annual_cost_rub",
     *ROUTE_COST_FIELDS,
 }
 
@@ -424,19 +425,23 @@ def _missing(field, reason):
 
 def _resolve(field, target, direct_inputs, analog_inputs, benchmark_inputs, stress_inputs):
     unit = FIELD_UNITS[field]
-    if field in COHORT_FIELDS and not _protocol_verified(target):
-        return _missing(field, "Selected trial protocol applicability and target cohort are not verified; do not create eligible Russian patients.")
-
+    cohort_verified = _protocol_verified(target)
     tiers = (
         ("direct", direct_inputs.get(field)),
         ("analog", analog_inputs.get(field)),
         ("benchmark", benchmark_inputs.get(field)),
         ("stress", stress_inputs.get(field)),
     )
+    if field in COHORT_FIELDS and not cohort_verified:
+        # Keep source-defined eligible patients missing until protocol fit is verified.
+        # An explicitly labelled stress coordinate may still drive a conditional model.
+        tiers = (("stress", stress_inputs.get(field)),)
+    if _key(target.get("territory")) not in {"ru", "russia", "россия"}:
+        tiers = tuple((tier, raw) for tier, raw in tiers if tier != "stress")
     for tier, raw in tiers:
         if tier == "benchmark" and field in NO_GENERIC_BENCHMARK:
             continue
-        if tier == "stress" and field in {"eligible_patients", "manufacturer_net_rub_per_pack", "comparator_annual_cost_rub"}:
+        if tier == "stress" and field == "comparator_annual_cost_rub":
             continue
         records = raw if isinstance(raw, list) else [raw]
         valid = []

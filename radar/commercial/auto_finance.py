@@ -219,7 +219,7 @@ def _scenario_range_stress_inputs(scenario_rows):
 
     output = {}
 
-    def add(field, values, method, assumption):
+    def add(field, values, method, assumption, source_records=None):
         numbers = [_number(value) for value in values]
         if len(numbers) != 3 or any(value is None or value < 0 for value in numbers):
             return
@@ -227,18 +227,27 @@ def _scenario_range_stress_inputs(scenario_rows):
         base = numbers[1]
         if not low <= base <= high:
             return
+        source_records = [record for record in (source_records or []) if isinstance(record, dict)]
+        sources = [deepcopy(record.get("source")) for record in source_records if record.get("source") is not None]
+        dates = [deepcopy(record.get("source_date")) for record in source_records if record.get("source_date") is not None]
         output[field] = {
             "low": low, "base": base, "high": high,
             "unit": FIELD_UNITS[field], "status": "scenario_range",
+            "source": sources or None, "source_date": dates or None,
+            "source_statuses": [record.get("status") for record in source_records],
+            "source_methods": [record.get("method") for record in source_records],
+            "source_assumptions": [record.get("assumption") for record in source_records],
             "method": method, "assumption": assumption,
         }
 
     # Existing contract scenarios take precedence over the generic stress grid,
     # but remain stress-only unless an exact/analogue/benchmark source wins first.
     scenario_fields = {
+        "eligible_patients": "eligible_patients",
         "access_fraction": "access_fraction",
         "share_fraction": "share_fraction",
         "packs_per_treated_patient_year": "packs_per_treated_patient_year",
+        "manufacturer_net_rub_per_pack": "net_rub_per_pack",
     }
     for field, source_field in scenario_fields.items():
         records = [
@@ -259,26 +268,35 @@ def _scenario_range_stress_inputs(scenario_rows):
                 "Retained as an explicit scenario-only range. " + " ".join(
                     dict.fromkeys(str(record.get("assumption")) for record in records)
                 ),
+                source_records=records,
             )
 
     grid_fields = {
+        "eligible_patients": ("existing_eligible", "Explicit model-population stress coordinate; not a Russian eligible-patient estimate or trial enrollment."),
+        "manufacturer_net_rub_per_pack": ("net_price_per_unit", "Explicit price sensitivity; not an observed or contracted manufacturer-net price."),
         "access_fraction": ("access_fraction", "Conditional access sensitivity; not a measured access rate."),
         "share_fraction": ("share_fraction", "Conditional prescribing-share sensitivity; not a measured market share."),
         "duration_months": ("duration_months", "Accounting sensitivity only; not patient-level treatment duration."),
         "packs_per_treated_patient_year": ("units_per_month", "One model dispensing unit per month × 12; not a verified SKU/regimen."),
+        "variable_cost_per_unit": ("variable_cost_per_unit", "Per-unit COGS stress only; not a sourced SKU cost or manufacturing quote."),
+        "regulatory": ("regulatory", "Regulatory cost stress only; not an approved budget."),
         "royalty_fraction": ("royalty_fraction", "Hypothetical royalty sensitivity; not a market quote or contract term."),
         "fixed_annual_cost": ("fixed_annual_cost", "Hypothetical annual operating-cost sensitivity; not an approved budget."),
         "development.clinical_development": ("clinical_development", "Development cost stress only; not an approved budget."),
         "development.regulatory": ("regulatory", "Regulatory cost stress only; not an approved budget."),
+        "development.product_cogs": ("variable_cost_per_unit", "Development-route product COGS stress only; not a sourced SKU cost."),
         "development.commercialization": ("fixed_annual_cost", "Annual commercialization stress only; not an approved budget."),
         "licensing.license_upfront": ("license_upfront", "Hypothetical license upfront; not a quote or contract term."),
         "licensing.license_milestone": ("license_milestone", "Hypothetical license milestone; not a quote or contract term."),
-        "licensing.royalty": ("royalty_fraction", "Hypothetical licensing royalty; not a quote or contract term."),
+        "licensing.royalty": ("royalty_fraction", "Hypothetical licensing royalty; not a market quote or contract term."),
         "localization.technology_transfer_fee": ("technology_transfer_fee", "Technology-transfer stress only; not a quote or contract term."),
         "localization.capex": ("partner_capex", "Localization capex stress only; not an engineering estimate."),
+        "localization.manufacturing_service": ("manufacturing_service_per_unit", "Per-unit manufacturing-service fee stress only; not a supplier quote."),
+        "localization.production_cogs": ("partner_production_cost_per_unit", "Partner production COGS stress only; not a validated production estimate."),
         "rights_acquisition.rights_acquisition": ("rights_acquisition", "Acquisition-cost stress only; not a seller quote or valuation."),
         "rights_acquisition.acquisition_milestone": ("acquisition_milestone", "Acquisition milestone stress only; not a quote or contract term."),
-        "rights_acquisition.royalty": ("royalty_fraction", "Hypothetical acquisition royalty; not a quote or contract term."),
+        "rights_acquisition.royalty": ("royalty_fraction", "Hypothetical acquisition royalty; not a market quote or contract term."),
+        "rights_acquisition.product_cogs": ("variable_cost_per_unit", "Rights-acquisition product COGS stress only; not a sourced SKU cost."),
         "rights_acquisition.commercialization": ("fixed_annual_cost", "Annual commercialization stress only; not an approved budget."),
     }
     for field, (grid_key, assumption) in grid_fields.items():
@@ -871,7 +889,7 @@ def forecast_prefill(intake, scenario_name):
         tier = raw.get("provenance_tier")
         if (
             value is None or value < 0 or raw.get("status") != "scenario"
-            or tier not in {"direct", "analog", "benchmark"}
+            or tier not in {"direct", "analog", "benchmark", "stress"}
         ):
             continue
         if target.endswith("_fraction") and value > 1:

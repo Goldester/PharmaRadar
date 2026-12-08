@@ -830,7 +830,8 @@ def _cashflow_rows(cases):
                          amount.get("source"), amount.get("source_date") or amount.get("date"), amount.get("method"),
                          amount.get("assumption"), amount.get("missing_reason"),
                          flow.get("conditional_on"), flow.get("internal_transfer"),
-                         flow.get("transaction_id"), amount.get("input_trace")))
+                         flow.get("transaction_id"), amount.get("input_trace"),
+                          amount.get("provenance_tier"), amount.get("confidence"))
     return rows
 
 
@@ -870,7 +871,7 @@ def _evidence_rows(result):
                     value.get("source_date") or value.get("date") or value.get("observed_on"),
                     value.get("country"), value.get("date_precision"), value.get("source"), value.get("locator"),
                     value.get("method"), value.get("assumption"), value.get("missing_reason") or value.get("reason"),
-                    value.get("sha256")))
+                    value.get("sha256"), value.get("provenance_tier"), value.get("confidence"))
             url = value.get("url") or value.get("source_url")
             if isinstance(url, str) and url.startswith("https://"):
                 signature = (path, url, value.get("sha256"), value.get("observed_on"))
@@ -1046,12 +1047,12 @@ def render(result):
     _sheet(book, "Денежные потоки", ["Маршрут", "Сценарий", "ID", "Владелец", "Категория", "Год",
         "Направление", "Сумма", "Статус", "Валюта", "Единица", "Источник", "Дата источника",
         "Метод", "Допущение", "Причина пропуска", "Условие", "Внутренний перевод",
-        "ID парного перевода", "Трассировка входов"], _cashflow_rows(cases))
+        "ID парного перевода", "Трассировка входов", "Происхождение", "Уверенность"], _cashflow_rows(cases))
     _sheet(book, "Подтверждения", ["Маршрут", "Сценарий", "Проверка", "Статус", "Проверяющий",
         "Дата", "SHA-256", "Комментарий"], _approval_rows(result, cases))
     evidence, sources = _evidence_rows(result)
     _sheet(book, "Доказательства", ["Путь", "Значение", "Единица", "Статус", "Дата источника",
-        "Страна", "Точность даты", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска", "SHA-256"], evidence)
+        "Страна", "Точность даты", "Источник", "Локатор", "Метод", "Допущение", "Причина пропуска", "SHA-256", "Происхождение", "Уверенность"], evidence)
     _sheet(book, "Источники", ["Путь", "URL", "Статус", "Дата источника", "Наблюдалось",
         "Получено", "Дата снимка", "SHA-256", "Локатор", "Название"], sources)
     _format_workbook(book, summary)

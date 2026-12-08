@@ -86,6 +86,65 @@ def assert_parity(client, ident, result):
             price = forecast["input_evidence"]["net_price_per_unit"]["value"]
             for row in rows:
                 close(row["gross_net_price_revenue"], row["treatment_units"] * price)
+            intake = case["candidate"]["research_context"]["auto_finance_intake"]
+            range_inputs = intake["scenario_ranges"]["scenarios"][scenario]["inputs"]
+            forecast_map = {
+                "eligible_patients": "existing_eligible",
+                "access_fraction": "access_fraction",
+                "share_fraction": "share_fraction",
+                "packs_per_treated_patient_year": "units_per_month",
+                "duration_months": "duration_months",
+                "manufacturer_net_rub_per_pack": "net_price_per_unit",
+            }
+            for range_field, forecast_field in forecast_map.items():
+                ranged = range_inputs.get(range_field) or {}
+                if ranged.get("value") is None:
+                    continue
+                actual = forecast["input_evidence"].get(forecast_field) or {}
+                expected = ranged["value"] / 12 if range_field == "packs_per_treated_patient_year" else ranged["value"]
+                close(actual.get("value"), expected)
+                assert actual.get("provenance_tier") == ranged.get("provenance_tier")
+            variable_field = {
+                "development": "development.product_cogs",
+                "localization": "localization.manufacturing_service",
+                "rights_acquisition": "rights_acquisition.product_cogs",
+            }.get(route, "variable_cost_per_unit")
+            ranged_variable = range_inputs.get(variable_field) or range_inputs.get("variable_cost_per_unit") or {}
+            if ranged_variable.get("value") is not None:
+                actual_variable = forecast["input_evidence"]["variable_cost_per_unit"]
+                close(actual_variable["value"], ranged_variable["value"])
+                assert actual_variable.get("provenance_tier") == ranged_variable.get("provenance_tier")
+            fixed_field = {
+                "development": "development.commercialization",
+                "rights_acquisition": "rights_acquisition.commercialization",
+            }.get(route, "fixed_annual_cost")
+            ranged_fixed = range_inputs.get(fixed_field) or {}
+            if ranged_fixed.get("value") is not None:
+                close(forecast["input_evidence"]["fixed_annual_cost"]["value"], ranged_fixed["value"])
+            royalty_field = {
+                "licensing": "licensing.royalty",
+                "rights_acquisition": "rights_acquisition.royalty",
+            }.get(route)
+            if royalty_field:
+                ranged_royalty = range_inputs.get(royalty_field) or {}
+                if ranged_royalty.get("value") is not None:
+                    close(forecast["input_evidence"]["royalty_fraction"]["value"], ranged_royalty["value"])
+            upfront_ranges = {
+                "regulatory": "regulatory",
+                "clinical_development": "development.clinical_development",
+                "license_upfront": "licensing.license_upfront",
+                "license_milestone": "licensing.license_milestone",
+                "rights_acquisition": "rights_acquisition.rights_acquisition",
+                "acquisition_milestone": "rights_acquisition.acquisition_milestone",
+                "technology_transfer_fee": "localization.technology_transfer_fee",
+                "capex": "localization.capex",
+            }
+            for flow in model["cash_flows"]:
+                range_field = upfront_ranges.get(flow["category"])
+                ranged = range_inputs.get(range_field) if range_field else None
+                if ranged and ranged.get("value") is not None:
+                    close(flow["amount"]["value"], ranged["value"])
+                    assert flow["amount"].get("provenance_tier") == ranged.get("provenance_tier")
             owners = result["routes"][route]["scenarios"][scenario]["perspectives"]
             for owner in ("izvarino", "manufacturing_partner"):
                 if owner == "manufacturing_partner" and route != "localization":
@@ -124,6 +183,27 @@ def assert_parity(client, ident, result):
                     close(partner, summary[route][scenario]["partner_npv"])
                 else:
                     assert partner is None
+        evidence_rows = list(book["Доказательства"].values)
+        for route in ROUTES:
+            for scenario in SCENARIOS:
+                case = result["calculations"][route]["cases"][scenario]
+                intake = case["candidate"]["research_context"]["auto_finance_intake"]
+                for field, ranged in intake["scenario_ranges"]["scenarios"][scenario]["inputs"].items():
+                    if ranged.get("value") is None:
+                        continue
+                    marker = "scenario_ranges.scenarios." + scenario + ".inputs." + field
+                    rows = [row for row in evidence_rows[1:] if marker in str(row[0])]
+                    assert rows, "XLSX omitted scenario-range input: " + marker
+                    row = rows[0]
+                    close(row[1], ranged["value"])
+                    assert row[2] == ranged.get("unit")
+                    assert row[3] == ranged.get("status")
+                    assert row[9] == ranged.get("method")
+                    assert row[10] == ranged.get("assumption")
+                    assert row[13] == ranged.get("provenance_tier")
+                    assert row[14] == ranged.get("confidence")
+        cashflow_headers = list(book["Денежные потоки"].values)[0]
+        assert cashflow_headers[-2:] == ("Происхождение", "Уверенность")
         approvals = [row for row in book["Подтверждения"].values if row[3] == "Подтверждено"]
         assert len(approvals) == 24
         assert all(QA in row[4] for row in approvals)
