@@ -90,3 +90,6 @@ The caller's input model is treated as immutable: each simulation mutates only t
 Event outcome summaries also include a 95% Wilson interval for the conditional success rate among attempted events. The four-route CI example logs mean-NPV standard errors and confidence intervals, Wilson intervals for P(NPV > 0), and checks that a 20% net-price increase improves each Izvarino owner perspective while leaving the manufacturing partner perspective unchanged.
 
 Event outcome summaries distinguish attempted events, successful and failed attempts, and events not attempted because a parent failed. Wilson intervals are calculated only over attempted events, so the reported conditional success rate is not diluted by parent failures. Regression coverage verifies this parent-gated accounting across the four-route fixture.
+
+
+Sampled variable metadata includes an explicit provenance tier: `synthetic` for synthetic fixtures, `analyst_assumption` when no source is supplied or the source is explicitly typed as an analyst assumption, and `source` when a source reference is supplied. This prevents a real source reference from being mislabeled as an analyst assumption in the output contract.

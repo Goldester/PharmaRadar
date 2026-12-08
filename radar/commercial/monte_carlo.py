@@ -437,6 +437,16 @@ def _validate_model(model):
     return label, classification, seed, simulations, route_ids, variables, route_event_graphs
 
 
+def _provenance_tier(source):
+    if source is None:
+        return "analyst_assumption"
+    if isinstance(source, dict) and source.get("kind") == "synthetic":
+        return "synthetic"
+    if isinstance(source, dict) and source.get("kind") == "analyst_assumption":
+        return "analyst_assumption"
+    return "source"
+
+
 def _apply_variable(route, route_id, spec, value):
     record, name = _target_record(route, spec["target"], route_id)
     record["value"] = value
@@ -447,9 +457,7 @@ def _apply_variable(route, route_id, spec, value):
     )
     record["unit"] = spec["unit"]
     record["usable_in_financial_model"] = True
-    source = spec.get("source")
-    source_kind = source.get("kind") if isinstance(source, dict) else None
-    record["provenance_tier"] = "synthetic" if source_kind == "synthetic" else "analyst_assumption"
+    record["provenance_tier"] = _provenance_tier(spec.get("source"))
     record["confidence"] = spec.get("confidence", "very_low")
     if spec.get("source") is not None:
         record["source"] = deepcopy(spec["source"])
@@ -711,6 +719,7 @@ def run_monte_carlo(model):
             "distribution": spec["distribution"], "parameters": deepcopy(spec["parameters"]),
             "unit": spec["unit"], "bounds": deepcopy(spec["bounds"]),
             "source": deepcopy(spec.get("source")), "assumption": spec["assumption"],
+            "provenance_tier": _provenance_tier(spec.get("source")),
             "dependence": deepcopy(spec["dependence"]),
             "sample_summary": {"minimum": min(values), "mean": fmean(values), "maximum": max(values)},
         })

@@ -71,6 +71,22 @@ def _ordinary_npv(model, route_id):
 
 
 class MonteCarloTests(unittest.TestCase):
+    def test_variable_provenance_tier_distinguishes_source_synthetic_and_assumption(self):
+        model = build_synthetic_model(seed=117, simulations=10)
+        variables = {item["id"]: item for item in model["variables"]}
+        variables["existing_eligible"]["source"] = {
+            "kind": "primary_source", "title": "Synthetic test source record",
+            "url": "https://example.invalid/evidence",
+        }
+        variables["access_fraction"]["source"] = None
+        variables["new_eligible_annual"]["source"] = "https://example.invalid/annual-cohort"
+        result = run_monte_carlo(model)
+        tiers = {item["id"]: item["provenance_tier"] for item in result["variables"]}
+        self.assertEqual(tiers["existing_eligible"], "source")
+        self.assertEqual(tiers["access_fraction"], "analyst_assumption")
+        self.assertEqual(tiers["new_eligible_annual"], "source")
+        self.assertEqual(tiers["share_fraction"], "synthetic")
+
     def test_seed_reproduces_metrics_and_route_comparisons(self):
         model = build_synthetic_model(seed=91, simulations=250)
         first = run_monte_carlo(model)
