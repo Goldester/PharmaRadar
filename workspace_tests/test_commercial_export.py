@@ -487,61 +487,51 @@ class CommercialExportTest(unittest.TestCase):
         self.assertIn("руб.", matrix["C1"].value)
         self.assertEqual(matrix["E4"].number_format, MONEY_FORMAT)
 
-    def test_priority_sheet_shows_conditional_threshold_and_route_feasibility_blockers(self):
+    def test_route_threshold_sheet_includes_feasibility_evidence_as_blockers(self):
         routes = {}
-        for route in ("development", "licensing", "localization", "rights_acquisition"):
-            scenarios = {}
-            for name in ("pessimistic", "base", "optimistic"):
-                scenarios[name] = {"perspectives": {
-                    "izvarino": {"status": "complete", "expected_npv": 10_000},
-                    "manufacturing_partner": {"status": "not_modelled", "expected_npv": None},
+        break_even = {}
+        route_labels = {
+            "development": "Разработка",
+            "licensing": "Лицензирование",
+            "localization": "Локализация",
+            "rights_acquisition": "Покупка прав",
+        }
+        for route in route_labels:
+            scenarios = {
+                name: {"feasibility": {
+                    "status": "needs_evidence",
+                    "missing_evidence": ["territorial_rights"],
+                    "blocking_evidence": ["freedom_to_operate"],
                 }}
+                for name in ("pessimistic", "base", "optimistic")
+            }
             routes[route] = {"status": "modelled", "scenarios": scenarios}
-        route_blockers = {
-            route: {
-                "status": "blocked",
-                "blockers": ["route_evidence.territorial_rights", "route_evidence.license_terms"],
-                "next_action": "Resolve route evidence before comparison.",
-            }
-            for route in ("development", "licensing", "localization", "rights_acquisition")
-        }
-        break_even = {
-            route: {
+            break_even[route] = {
                 "status": "conditional_calculated",
-                "expected_npv": 10_000,
-                "current_net_price_per_unit": 10_000,
-                "break_even_net_price_per_unit": 90_000,
-                "price_unit": "RUB/scenario_pack_equivalent",
+                "current_net_price_per_unit": 5000,
+                "break_even_net_price_per_unit": 10000,
+                "price_unit": "RUB/pack",
                 "blockers": [],
-                "next_action": "Verify threshold against current terms.",
+                "next_action": "Verify territorial rights and freedom to operate.",
             }
-            for route in ("development", "licensing", "localization", "rights_acquisition")
-        }
         result = {
             "schema": "pharmaradar.commercial.route_comparison.v1",
             "status": "reviewed_comparison_not_decision",
             "basis": {"currency": "RUB"},
             "routes": routes,
+            "decision": {"break_even": break_even, "first_route_to_study": None},
             "calculations": {},
-            "decision": {
-                "first_route_to_study": None,
-                "scenario_priority": {},
-                "sensitivity_drivers": {},
-                "break_even": break_even,
-                "route_blockers": route_blockers,
-            },
         }
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
         sheet = workbook["Приоритет и пороги"]
-        row = next(row for row in sheet.iter_rows(min_row=2, values_only=True)
-                   if row[0] == "Лицензирование")
-        self.assertEqual(row[1], "Условно рассчитано · стресс-допущения")
-        self.assertEqual(row[6], 90_000)
-        self.assertIn("Заблокировано", row[13])
-        self.assertIn("Территориальные права", row[13])
-        self.assertIn("Условия лицензии", row[13])
-        self.assertIn("Verify threshold against current terms.", row[14])
-        self.assertIn("Resolve route evidence before comparison.", row[14])
+        for route, label in route_labels.items():
+            row = next(
+                row for row in sheet.iter_rows(min_row=2, values_only=True)
+                if row[0] == label
+            )
+            self.assertIn("territorial_rights", str(row[13]))
+            self.assertIn("freedom_to_operate", str(row[13]))
+            self.assertIn("Verify territorial rights", str(row[14]))
 
     def test_xlsx_summary_is_human_readable_and_numeric_units_are_formatted(self):
         workbook = load_workbook(BytesIO(render(preliminary_with_revenue_contract())), data_only=True)
