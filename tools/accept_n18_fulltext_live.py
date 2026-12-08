@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from pharmaradar.network import Network
-from pharmaradar.therapy import fetch_curated_oa_full_text
+from pharmaradar.therapy import configure_therapy_literature_budget, fetch_curated_oa_full_text
 from radar import jp_guideline_facts
 
 
@@ -37,6 +37,7 @@ def main():
     with TemporaryDirectory(prefix="pharmaradar-n18-fulltext-") as profile:
         job = ProbeJob()
         net = Network(SimpleNamespace(home=Path(profile)), True, job)
+        configure_therapy_literature_budget(net)
         fetch_curated_oa_full_text(doc, net)
         receipt = dict(net.log.get(key) or {})
         summary = {
@@ -50,6 +51,7 @@ def main():
             "full_text_error": doc.get("full_text_error"),
             "full_text_sha256": doc.get("full_text_sha256"),
             "full_text_license": doc.get("full_text_license"),
+            "literature_budget": net.literature_budget_report(),
             "source_receipt": receipt,
             "local_cq_rows": [
                 {
@@ -63,6 +65,12 @@ def main():
         }
         print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
 
+        full_text_budget = (summary["literature_budget"] or {}).get("full_text") or {}
+        if (
+            full_text_budget.get("budget_seconds") != 45
+            or full_text_budget.get("per_attempt_timeout_seconds") != 12
+        ):
+            raise SystemExit("N18 probe does not use the production Europe PMC fullTextXML budget")
         if not summary["local_cq_preserved"]:
             raise SystemExit("N18 local CQ 4-5 / CQ 11-3 facts changed during full-text retrieval")
         if summary["full_text_status"] == "found":
