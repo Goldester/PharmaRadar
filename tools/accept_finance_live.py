@@ -289,8 +289,16 @@ def assert_parity(client, ident, result, source_facts=None):
                     close(row[7], flow["amount"]["value"])
                     assert row[20] == _cell(flow["amount"].get("provenance_tier"))
                     assert row[21] == _cell(flow["amount"].get("confidence"))
-                    assert row[22] == _provenance_label(flow["amount"].get("provenance_tier"))
-                    assert row[23] == _label_token(flow["amount"].get("confidence"))
+                    expected_provenance = _provenance_label(flow["amount"].get("provenance_tier"))
+                    assert row[22] == expected_provenance, (
+                        "XLSX cashflow provenance label mismatch: "
+                        + str((route, scenario, flow["id"], flow["amount"].get("provenance_tier"), row[22], expected_provenance))
+                    )
+                    expected_confidence = _label_token(flow["amount"].get("confidence"))
+                    assert row[23] == expected_confidence, (
+                        "XLSX cashflow confidence label mismatch: "
+                        + str((route, scenario, flow["id"], flow["amount"].get("confidence"), row[23], expected_confidence))
+                    )
         approvals = [row for row in book["Подтверждения"].values if row[3] == "Подтверждено"]
         assert len(approvals) == 24
         assert all(QA in row[4] for row in approvals)

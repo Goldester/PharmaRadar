@@ -6,6 +6,7 @@ import unittest
 
 from pharmaradar.network import SourceError
 from pharmaradar.therapy import attach, configure_therapy_literature_budget, population_context
+from tools.accept_sources_live import source_states
 
 
 COVERAGE = {
@@ -164,6 +165,17 @@ class TherapyCountryStatusTests(unittest.TestCase):
              patch("pharmaradar.therapy.links.records", return_value=[]):
             attach(page, store)
         self.assertEqual(page["recommendations"][0]["guideline_mention"]["status"], "verified")
+
+    def test_source_rows_preserve_exact_timeout_outcome_without_sha(self):
+        rows = source_states([{
+            "source": "Europe PMC full text · PMC9810467",
+            "status": "source_unavailable", "source_outcome": "timeout",
+            "url": "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC9810467/fullTextXML",
+            "sha256": None,
+        }])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["source_outcome"], "timeout")
+        self.assertIsNone(rows[0]["sha256"])
 
 
 if __name__ == "__main__":

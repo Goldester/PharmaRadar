@@ -9,6 +9,7 @@ import unittest
 from workspace_tests.b_http_client import TestClient
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
+from radar.commercial.xlsx_export import _cashflow_rows
 
 HEADERS = {"X-PharmaRadar": "1"}
 
@@ -425,6 +426,18 @@ class FinanceApiTests(unittest.TestCase):
             stale=deepcopy(signed)
             stale.pop("refusal")
             self.assertEqual(calculate_envelope(stale)[1]["status"],"failed")
+
+    def test_cashflow_export_has_readable_provenance_and_confidence_labels(self):
+        case = {"cashflow_model": {"cash_flows": [
+            {"id": "stress", "amount": {"value": 1, "provenance_tier": "stress", "confidence": "very_low"}},
+            {"id": "missing", "amount": {"value": 0, "provenance_tier": "missing", "confidence": "very_low"}},
+        ]}}
+        rows = _cashflow_rows([("base", "development", case)])
+        self.assertEqual(rows[0][20], "stress")
+        self.assertEqual(rows[0][22], "Стресс-допущение")
+        self.assertEqual(rows[0][23], "Очень низкая")
+        self.assertEqual(rows[1][20], "missing")
+        self.assertEqual(rows[1][22], "missing")
 
 
 if __name__=="__main__":

@@ -45,7 +45,8 @@ def classify_probe(summary):
         substage_errors.append("indication_dossier_error")
     if "card_projection" in summary:
         card = summary.get("card_projection") or {}
-        if card.get("status") != "preliminary_not_approved" or not card.get("card_count"):
+        if (card.get("status") != "preliminary_not_approved" or not card.get("card_count")
+                or card.get("open_status") != "opened"):
             substage_errors.append("commercial_card_unavailable")
         elif literature_status in {"partial", "error", "source_unavailable", "timeout"}:
             rows = card.get("literature_rows") or []
@@ -76,7 +77,7 @@ def detail_summary(result, card_projection=None):
                     })
         summary["card_projection"] = {
             "status": card_projection.get("status"), "card_count": len(cards),
-            "literature_rows": literature_rows,
+            "open_status": "opened", "literature_rows": literature_rows,
         }
     summary["identity_resolution_detail"] = result.get("identity_resolution")
     summary["global_literature_detail"] = result.get("global_literature")
