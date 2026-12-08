@@ -61,7 +61,7 @@ class TherapyCountryStatusTests(unittest.TestCase):
 
     def test_population_context_keeps_exact_timeout_as_partial_source_status(self):
         store = SimpleNamespace(home=Path("/tmp/pharmaradar-test"))
-        net = SimpleNamespace(stage=lambda label: None)
+        net = SimpleNamespace(live=False, stage=lambda label: None)
         error = SourceError("www.ebi.ac.uk · истекло время ожидания ответа")
         error.source_outcome = "timeout"
         selected = {
