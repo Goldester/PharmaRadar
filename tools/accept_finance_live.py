@@ -20,7 +20,7 @@ from openpyxl import load_workbook
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
 from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
-from radar.commercial.xlsx_export import ROUTE_NAMES, _cell
+from radar.commercial.xlsx_export import ROUTE_NAMES, _cell, _label_token, _provenance_label
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))
@@ -270,9 +270,12 @@ def assert_parity(client, ident, result, source_facts=None):
                     assert row[10] == _cell(ranged.get("assumption"))
                     assert row[13] == _cell(ranged.get("provenance_tier"))
                     assert row[14] == _cell(ranged.get("confidence"))
+                    assert row[15] == _provenance_label(ranged.get("provenance_tier"))
+                    assert row[16] == _label_token(ranged.get("confidence"))
         cashflow_rows = list(book["Денежные потоки"].values)
         cashflow_headers = cashflow_rows[0]
-        assert cashflow_headers[-2:] == ("Происхождение", "Уверенность")
+        assert cashflow_headers[20:22] == ("Происхождение", "Уверенность")
+        assert cashflow_headers[22:24] == ("Происхождение · метка", "Уверенность · метка")
         for route in ROUTES:
             for scenario in SCENARIOS:
                 case = result["calculations"][route]["cases"][scenario]
@@ -285,10 +288,13 @@ def assert_parity(client, ident, result, source_facts=None):
                     close(row[7], flow["amount"]["value"])
                     assert row[20] == _cell(flow["amount"].get("provenance_tier"))
                     assert row[21] == _cell(flow["amount"].get("confidence"))
+                    assert row[22] == _provenance_label(flow["amount"].get("provenance_tier"))
+                    assert row[23] == _label_token(flow["amount"].get("confidence"))
         approvals = [row for row in book["Подтверждения"].values if row[3] == "Подтверждено"]
         assert len(approvals) == 24
         assert all(QA in row[4] for row in approvals)
         assert all(isinstance(row[6], str) and len(row[6]) == 64 for row in approvals)
+        assert all(row[8] == "Тестовое подтверждение · QA ONLY · не экспертное" for row in approvals)
         assert any(row[0] == "Условный экономический приоритет" for row in book["Итог"].values)
     finally:
         book.close()
