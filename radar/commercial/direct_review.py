@@ -60,6 +60,41 @@ def _replayed_searches(original, replayed):
     return True
 
 
+def _replayed_identity(original, replayed):
+    """Compare identity evidence while preserving failed ChEMBL cache semantics.
+
+    ChEMBL errors are not identity evidence. Failed live requests are not cached,
+    so the ordinary offline review replay can only report the expected cache miss.
+    The same source/query must still be failed on both sides; a successful response,
+    changed query, changed candidate, or any other identity-field change is rejected.
+    """
+    if original == replayed:
+        return True
+    if not isinstance(original, dict) or not isinstance(replayed, dict):
+        return False
+    old_errors, new_errors = original.get("errors"), replayed.get("errors")
+    if not isinstance(old_errors, list) or not isinstance(new_errors, list) or len(old_errors) != len(new_errors):
+        return False
+    for old, new in zip(old_errors, new_errors):
+        if old == new:
+            continue
+        if (
+            isinstance(old, dict) and isinstance(new, dict)
+            and old.get("source") == new.get("source") == "ChEMBL"
+            and old.get("query") == new.get("query")
+            and isinstance(old.get("error"), str) and old.get("error").strip()
+            and new.get("error") == "No cached response; offline mode"
+            and {key: value for key, value in old.items() if key != "error"}
+                == {key: value for key, value in new.items() if key != "error"}
+        ):
+            continue
+        return False
+    return (
+        {key: value for key, value in original.items() if key != "errors"}
+        == {key: value for key, value in replayed.items() if key != "errors"}
+    )
+
+
 def _replayed_discovery(original, replayed):
     return (_replayed_searches(original.get("searches"), replayed.get("searches"))
             and {k: v for k, v in original.items() if k != "searches"} ==
@@ -149,7 +184,7 @@ def prepare_direct_review(draft, client, indication, nct, *, page_size=None):
         # Recompute the resolver from the same source cache and pinned GRLS.
         # No failed or changed resolver response may be promoted silently.
         replayed_identity = resolve_molecule(client, identity.get("query"))
-        if identity != replayed_identity:
+        if not _replayed_identity(identity, replayed_identity):
             changed = _changed_paths(identity, replayed_identity)
             raise ValueError(
                 "Automatic identity evidence changed; regenerate the draft "
