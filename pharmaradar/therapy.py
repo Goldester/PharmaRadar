@@ -184,6 +184,76 @@ def primary(selected, net, full):
     return dict(documents=docs, guideline_evidence=rows, discovery=dict(sources=sources))
 
 
+def fetch_curated_oa_full_text(doc, net):
+    """Fetch a manually identified OA article only after verifying its identity and article-level licence."""
+    pmid = str(doc.get("pmid") or "")
+    pmcid = str(doc.get("pmcid") or "")
+    expected_license = doc.get("license_url") or doc.get("license")
+    if (
+        not pmid.isdigit()
+        or not re.fullmatch(r"PMC\\d+", pmcid)
+        or expected_license != "https://creativecommons.org/licenses/by/4.0/"
+    ):
+        doc.update(
+            full_text_status="needs_manual_review",
+            full_text_rights_status="not_confirmed",
+            full_text_error="Curated full-text identity or CC BY 4.0 licence is incomplete.",
+        )
+        return doc
+
+    from urllib.parse import urlsplit
+    from radar.commercial.sources import source_failure_kind
+
+    url = guide.EPMC + pmcid + "/fullTextXML"
+    key = hashlib.sha256(url.encode()).hexdigest()
+
+    def verify(raw, meta):
+        final = urlsplit(meta.get("final", url))
+        if final.scheme != "https" or final.netloc.lower() != "www.ebi.ac.uk":
+            raise ValueError("Unexpected full-text response host")
+        try:
+            article, license_url = checked_article(raw, pmid)
+        except ParseError as exc:
+            raise ValueError("Invalid article XML") from exc
+        if license_url != expected_license:
+            raise ValueError("Article-level licence differs from the checked catalogue licence")
+        if article.find("./body") is None:
+            raise ValueError("Full-text article body missing")
+
+    try:
+        raw, meta = net.read(url, verify, ttl=30 * 86400, limit=8_000_000)
+        article, license_url = checked_article(raw, pmid)
+        if article.find("./body") is None:
+            raise ValueError("Full-text article body missing")
+        receipt = dict(net.log.get(key) or {})
+        source = dict(meta)
+        source.update({k: receipt[k] for k in ("status", "source_outcome", "error") if k in receipt})
+        doc.update(
+            full_text_source=source,
+            full_text_url=url,
+            full_text_sha256=meta.get("sha256"),
+            full_text_license=license_url,
+            full_text_status="found",
+            full_text_rights_status="article_license_verified",
+            access="public_full_text_xml",
+        )
+        if receipt.get("status") == "stale":
+            doc["full_text_error"] = receipt.get("error")
+        else:
+            doc.pop("full_text_error", None)
+        return doc
+    except (OSError, ValueError, ParseError) as exc:
+        receipt = dict(net.log.get(key) or {})
+        doc.update(
+            full_text_source=receipt or {"url": url, "status": "error"},
+            full_text_status="source_unavailable" if isinstance(exc, OSError) else "needs_manual_review",
+            full_text_rights_status="not_confirmed",
+            full_text_source_outcome=source_failure_kind(exc),
+            full_text_error=str(exc)[:160],
+        )
+        return doc
+
+
 def va_catalogue(selected, net):
     docs = []
     receipt = dict(source="VA/DoD official guideline catalogue", query_url=va_guidelines.CATALOG,
@@ -770,6 +840,29 @@ def build(store, request, job):
         ("CN", cn_guideline_facts),
     ):
         docs, rows = source.checked_facts(s)
+        if country == "JP":
+            for doc in docs:
+                if doc.get("full_text_status") == "public_full_text_available_pending_runtime_fetch":
+                    if request.full_text:
+                        fetch_curated_oa_full_text(doc, net)
+                    else:
+                        doc["full_text_status"] = "not_requested"
+            for doc in docs:
+                if doc.get("pmcid") and doc.get("full_text_source"):
+                    receipt = doc["full_text_source"]
+                    pages[country].setdefault("discovery", {}).setdefault("sources", []).append(
+                        dict(
+                            source="Europe PMC full text · " + str(doc.get("pmcid")),
+                            status=receipt.get("status") or doc.get("full_text_status"),
+                            checked=1,
+                            matched=int(doc.get("full_text_status") == "found"),
+                            total=1,
+                            query_url=doc.get("full_text_url") or receipt.get("url"),
+                            sha256=doc.get("full_text_sha256") or receipt.get("sha256"),
+                            reason=doc.get("full_text_error") or receipt.get("error"),
+                            source_outcome=doc.get("full_text_source_outcome") or receipt.get("source_outcome"),
+                        )
+                    )
         pages[country]["documents"].extend(docs)
         pages[country].setdefault("guideline_evidence", []).extend(rows)
         if docs:
