@@ -888,6 +888,7 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             "global_literature_error": _mapping(draft.get("global_literature")).get("error"),
             "global_literature_recovery_error": _mapping(draft.get("global_literature")).get("recovery_error"),
             "global_literature_source_outcome": _mapping(draft.get("global_literature_detail")).get("source_outcome"),
+            "global_literature_recovery_source_outcome": _mapping(draft.get("global_literature_detail")).get("recovery_source_outcome"),
         },
         "limitations": [
             "The fixed 52-week revenue scenarios are not a multi-year patient forecast.",

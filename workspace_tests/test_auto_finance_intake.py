@@ -502,6 +502,7 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         draft["global_literature_detail"] = {
             "source_outcome": "unavailable",
             "recovery_error": "Saved-copy lookup unavailable",
+            "recovery_source_outcome": "cache_miss",
         }
         draft["registration"] = {
             "status": "not_supplied",
@@ -523,6 +524,7 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         self.assertEqual(intake["generated_from"]["global_literature_status"], "partial")
         self.assertEqual(intake["generated_from"]["global_literature_error"], "Provider timeout")
         self.assertEqual(intake["generated_from"]["global_literature_source_outcome"], "unavailable")
+        self.assertEqual(intake["generated_from"]["global_literature_recovery_source_outcome"], "cache_miss")
 
     def test_numeric_cost_change_changes_route_study_priority(self):
         package = build_demo_package()
