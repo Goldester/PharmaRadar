@@ -1531,6 +1531,15 @@ def build_route_comparison(payload, *, allow_demo=False):
         decision["next_action"] = "Compare hypothetical economics, then verify the leading route's actual cohort, price, terms, rights and partner economics. No conditional ranking is a feasible-route approval."
     return dict(schema=ROUTE_COMPARISON_SCHEMA, status="reviewed_comparison_not_decision",
                 **({"conditional_policy": POLICY, "conditional_notice": NOTICE} if conditional else {}),
+                **({"financial_admission": {
+                    "status": "conditional_sensitivity_calculated",
+                    "can_calculate_npv": True,
+                    "scenario_inputs_complete": True,
+                    "both_independent_gates_approved": True,
+                    "mode": "explicit_conditional_sensitivity",
+                    "source_facts_promoted": False,
+                    "note": "The scenario range helper confirms completeness, not commercial evidence. This NPV was calculated only after both independent approvals and conditional-ledger validation; stress inputs remain scenario-only.",
+                }} if conditional else {}),
                 **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
                    if payload.get("demo_profile") is True else {}),
                 basis={**basis, "demand_population_basis": demand_population_basis},
