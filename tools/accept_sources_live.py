@@ -20,7 +20,17 @@ def run(client, *, timeout=150, return_job_id=False, **operation):
     url = "/api/v1/jobs/" + ident
     deadline = monotonic() + timeout
     while monotonic() < deadline:
-        job = client.get(url).json()
+        response = client.get(url)
+        if response.status_code in {429, 500, 502, 503, 504}:
+            sleep(0.5)
+            continue
+        response.raise_for_status()
+        job = response.json()
+        if not isinstance(job, dict) or "status" not in job:
+            raise RuntimeError(
+                "Job status response missing status: HTTP "
+                + str(response.status_code) + " · " + str(job)[:600]
+            )
         if job["status"] == "done":
             result = job["result"]
             if return_job_id and isinstance(result, dict):
@@ -78,9 +88,10 @@ def run(client, *, timeout=150, return_job_id=False, **operation):
 
 
 def source_states(rows):
-    keys = ("source", "status", "url", "query_url", "final_url", "sha256", "retrieved_at",
-            "checked_at", "matched", "checked", "total", "count", "version", "snapshot_date",
-            "scope", "reason", "error")
+    keys = ("source", "status", "source_outcome", "url", "query_url", "final_url", "sha256",
+            "full_text_status", "full_text_source_outcome", "full_text_sha256", "full_text_license",
+            "full_text_error", "pmcid", "pmid", "retrieved_at", "checked_at", "matched", "checked",
+            "total", "count", "version", "snapshot_date", "scope", "reason", "error")
     return [{k: row[k] for k in keys if k in row} for row in rows]
 
 
@@ -149,6 +160,7 @@ def therapy_summary(result):
         selected=(resolution.get("selected") or {}).get("code"),
         candidates=[r["code"] for r in resolution.get("candidates", [])],
         classifiers=source_states(resolution.get("classification", {}).get("sources", {}).values()),
+        source_receipts=source_states(result.get("sources", [])),
         countries=[dict(country=p["country"], status=p["status"], documents=len(p["documents"]),
                         document_sources=[compact(d, ("id", "title", "url", "status", "edition",
                             "publication_date", "access", "full_text_status", "full_text_rights_status",

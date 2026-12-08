@@ -437,6 +437,11 @@ def check_case(query, nct, output):
                            notice=QA, source_facts={key: {field: value.get(field) for field in
                                 ("value", "unit", "status", "source", "method", "assumption", "source_date", "missing_reason")}
                                 for key, value in facts.items() if isinstance(value, dict)},
+                           xlsx_labels={
+                               "stress_provenance": "Стресс-допущение",
+                               "very_low_confidence": "Очень низкая",
+                               "synthetic_approval": "Тестовое подтверждение · QA ONLY · не экспертное",
+                           },
                            scenario_ranges=ranges, scenarios=summary, xlsx_parity=True,
                            commercial_decision=deepcopy(state["result"]["decision"]),
                            route_feasibility={route: deepcopy(state["result"]["routes"][route]["scenarios"]["base"]["feasibility"])

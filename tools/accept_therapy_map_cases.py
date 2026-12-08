@@ -30,14 +30,16 @@ run = _HELPERS.run
 therapy_summary = _HELPERS.therapy_summary
 
 THERAPY_CASES = (
+    # N18 runs first because its curated full-text receipt and partial-map behavior
+    # are release gates; a later unrelated source failure must not hide that result.
+    ("N18", "new_therapeutic_area"),
+    ("G20", "new_therapeutic_area"),
+    ("K50", "new_therapeutic_area"),
+    ("G40", "new_therapeutic_area"),
     ("E11", "control"),
     ("C34", "control"),
     # I27.0 is primary pulmonary hypertension; it is not a synonym for all PAH.
     ("I27.0", "control"),
-    ("G20", "new_therapeutic_area"),
-    ("K50", "new_therapeutic_area"),
-    ("N18", "new_therapeutic_area"),
-    ("G40", "new_therapeutic_area"),
 )
 TEXT_CASES = (
     ("Parkinson's disease", "G20"),
@@ -58,9 +60,11 @@ def compact(row, keys):
 
 def source_rows(rows):
     keys = (
-        "source", "status", "reason", "error", "query_url", "url", "matched",
+        "source", "status", "source_outcome", "reason", "error", "query_url", "url", "matched",
         "checked", "total", "coverage", "scope", "checked_at", "snapshot_date",
-        "source_receipt", "sha256", "response_origin", "redirect_verified", "doi",
+        "source_receipt", "sha256", "full_text_status", "full_text_source_outcome",
+        "full_text_sha256", "full_text_license", "full_text_error", "pmcid", "pmid",
+        "response_origin", "redirect_verified", "doi",
     )
     return [compact(row, keys) for row in rows if isinstance(row, dict)]
 
@@ -247,6 +251,34 @@ def main():
                             r for r in jp.get("guideline_evidence", [])
                             if r.get("doc_id") == "JP:JSN:CKD:2023:2024-english-digest"
                         ]
+                        additional_full_text = [
+                            receipt for receipt in summary.get("source_receipts", [])
+                            if "PMC9810467" in str(receipt)
+                        ]
+                        if not additional_full_text:
+                            failed_cases.append({
+                                "scenario": "N18",
+                                "reason": "additional_full_text_receipt_missing",
+                                "pmcid": "PMC9810467",
+                            })
+                        else:
+                            for receipt in additional_full_text:
+                                status = receipt.get("status")
+                                outcome = receipt.get("source_outcome")
+                                failed = not (
+                                    status in {"error", "source_unavailable"}
+                                    and outcome in {"timeout", "source_budget_exhausted", "source_unavailable"}
+                                    and not receipt.get("sha256")
+                                ) and not (
+                                    status in {"downloaded", "cache", "found"}
+                                    and bool(receipt.get("sha256"))
+                                )
+                                if failed:
+                                    failed_cases.append({
+                                        "scenario": "N18",
+                                        "reason": "additional_full_text_status_or_hash_invalid",
+                                        "receipt": receipt,
+                                    })
                         if len(n18_rows) != 2 or any(
                             r.get("review_status") != "source_checked_needs_clinical_review"
                             or r.get("line_status") != "not_stated_in_source"
