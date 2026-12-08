@@ -705,6 +705,17 @@ def _decision_rows(result):
     rows = []
     for route in ("development", "licensing", "localization", "rights_acquisition", "no_project"):
         item = break_even.get(route) or {"status": "not_modelled"}
+        route_record = (result.get("routes") or {}).get(route) or {}
+        route_scenarios = route_record.get("scenarios") or {}
+        base_feasibility = ((route_scenarios.get("base") or {}).get("feasibility") or {})
+        raw_blockers = item.get("blockers") or []
+        route_blockers = list(raw_blockers) if isinstance(raw_blockers, list) else [raw_blockers]
+        for evidence in (
+            list(base_feasibility.get("missing_evidence") or [])
+            + list(base_feasibility.get("blocking_evidence") or [])
+        ):
+            if evidence not in route_blockers:
+                route_blockers.append(evidence)
         populations = item.get("break_even_population_inputs") or [{}]
         for population in populations:
             if not isinstance(population, dict):
@@ -715,7 +726,7 @@ def _decision_rows(result):
                 item.get("current_net_price_per_unit"), item.get("break_even_net_price_per_unit"),
                 item.get("price_unit"), population.get("field"), population.get("current_value"),
                 population.get("break_even_value"), population.get("unit"),
-                item.get("cohort_scale_factor"), item.get("blockers"), item.get("next_action"),
+                item.get("cohort_scale_factor"), route_blockers, item.get("next_action"),
                 decision.get("scenario_priority"), sensitivity.get(route),
             ))
     return rows
