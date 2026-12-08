@@ -44,12 +44,18 @@ class TherapyCountryStatusTests(unittest.TestCase):
             def __init__(self):
                 self.budget = None
 
-            def limit_optional_literature(self, *, seconds, attempt_timeout):
-                self.budget = (seconds, attempt_timeout)
+            def limit_optional_literature(
+                self, seconds=45, attempt_timeout=8, *, full_text_seconds=45, full_text_attempt_timeout=12
+            ):
+                self.budget = {
+                    "search": (seconds, attempt_timeout),
+                    "full_text": (full_text_seconds, full_text_attempt_timeout),
+                }
 
         net = FakeNetwork()
         configure_therapy_literature_budget(net)
-        self.assertEqual(net.budget, (45, 8))
+        self.assertEqual(net.budget["search"], (45, 8))
+        self.assertEqual(net.budget["full_text"], (45, 12))
 
     def test_offline_therapy_map_does_not_create_live_budget(self):
         class FakeNetwork:
