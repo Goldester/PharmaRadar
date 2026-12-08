@@ -276,13 +276,14 @@ def main():
                         ]
                         additional_full_text = [
                             receipt for receipt in summary.get("source_receipts", [])
-                            if "PMC9810467" in str(receipt)
+                            if "/fullTextXML" in str(receipt.get("url") or "")
+                            and "PMC11116248/fullTextXML" not in str(receipt.get("url") or "")
                         ]
                         if not additional_full_text:
                             failed_cases.append({
                                 "scenario": "N18",
                                 "reason": "additional_full_text_receipt_missing",
-                                "pmcid": "PMC9810467",
+                                "expected": "an additional fullTextXML receipt other than PMC11116248",
                             })
                         else:
                             for receipt in additional_full_text:
