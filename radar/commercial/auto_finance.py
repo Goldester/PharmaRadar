@@ -734,6 +734,26 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             "limitation": "Disease prevalence, first-diagnosis incidence, denominators and historical scenarios are context only; none is promoted to eligible treated patients without exact protocol and population matching.",
         },
         "source_inputs": facts,
+        "source_availability": {
+            "global_literature": deepcopy(
+                draft.get("global_literature") or {"status": "not_supplied"}
+            ),
+            "global_literature_detail": deepcopy(draft.get("global_literature_detail") or {}),
+            "cohort": {
+                "status": cohort.get("status") or "not_supplied",
+                "scope_status": "verified" if scope_ok else "unverified",
+                "eligible_patients": deepcopy(facts["eligible_patients"]),
+                "protocol_applicability": deepcopy(protocol),
+            },
+            "registration": deepcopy(
+                draft.get("registration") or contract.get("registration")
+                or potential.get("registration")
+                or {"status": "not_supplied", "missing_reason": "No registration-status evidence was supplied."}
+            ),
+            "access": deepcopy(facts["access_fraction"]),
+            "regimen": deepcopy(facts["packs_per_treated_patient_year"]),
+            "price": deepcopy(facts["manufacturer_net_rub_per_pack"]),
+        },
         "price_context": {
             "manufacturer_net_price_range": price_range,
             "exact_registered_ceiling": ceiling,
@@ -850,6 +870,10 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
             "scoped_market_status": _mapping(funnel.get("scoped_market_funnel")).get("status"),
             "foreign_price_reference_status": foreign.get("status"),
             "source_market_evidence_status": source_market.get("status"),
+            "global_literature_status": _mapping(draft.get("global_literature")).get("status") or "not_supplied",
+            "global_literature_error": _mapping(draft.get("global_literature")).get("error"),
+            "global_literature_recovery_error": _mapping(draft.get("global_literature")).get("recovery_error"),
+            "global_literature_source_outcome": _mapping(draft.get("global_literature_detail")).get("source_outcome"),
         },
         "limitations": [
             "The fixed 52-week revenue scenarios are not a multi-year patient forecast.",

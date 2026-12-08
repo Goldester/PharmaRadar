@@ -299,6 +299,15 @@ def check_case(query, nct, output):
                                      indication=indication, payload=dossier)
             intake = packet["candidate"]["research_context"]["auto_finance_intake"]
             facts = deepcopy(intake["source_inputs"])
+            availability = intake.get("source_availability") or {}
+            expected_literature = dossier.get("global_literature") or {"status": "not_supplied"}
+            expected_literature_detail = dossier.get("global_literature_detail") or {}
+            if availability.get("global_literature") != expected_literature:
+                raise AssertionError("Finance intake lost global literature status/error details")
+            if availability.get("global_literature_detail") != expected_literature_detail:
+                raise AssertionError("Finance intake lost global literature source outcome")
+            if (availability.get("cohort") or {}).get("protocol_applicability") != intake["scope"].get("protocol_applicability"):
+                raise AssertionError("Finance intake lost protocol applicability")
             ranges = deepcopy(intake.get("scenario_ranges") or {})
             if set((ranges.get("scenarios") or {})) != set(SCENARIOS):
                 raise AssertionError("Scenario-range helper did not return all three numeric scenarios")
@@ -341,7 +350,7 @@ def check_case(query, nct, output):
             assert calculate(edited)[1]["status"] == "failed"
             result = dict(query=query, nct=nct, indication=indication, status="passed_conditional_QA",
                            notice=QA, source_facts={key: {field: value.get(field) for field in
-                                ("value", "unit", "status", "source", "method", "assumption", "source_date", "reason")}
+                                ("value", "unit", "status", "source", "method", "assumption", "source_date", "missing_reason")}
                                 for key, value in facts.items() if isinstance(value, dict)},
                            scenario_ranges=ranges, scenarios=summary, xlsx_parity=True,
                            commercial_decision=deepcopy(state["result"]["decision"]),
