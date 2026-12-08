@@ -143,6 +143,14 @@ class MonteCarloTests(unittest.TestCase):
         self.assertEqual(result["routes"], {})
         self.assertTrue(any("net_price_per_pack" in item for item in result["blockers"]))
 
+    def test_out_of_bounds_mandatory_fraction_blocks_before_simulation(self):
+        spec = synthetic_example_spec(seed=3, iterations=5)
+        spec["shared_distributions"]["access_fraction"]["bounds"] = [0.05, 1.2]
+        result = run_monte_carlo(spec)
+        self.assertEqual(result["status"], "blocked")
+        self.assertEqual(result["successful_simulations"], 0)
+        self.assertTrue(any("access_fraction" in item for item in result["blockers"]))
+
     def test_price_assumption_sensitivity_uses_paired_seed(self):
         spec = synthetic_example_spec(seed=71, iterations=80)
         revised = deepcopy(spec["shared_distributions"]["net_price_per_pack"])
