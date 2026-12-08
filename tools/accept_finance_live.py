@@ -278,12 +278,13 @@ def assert_parity(client, ident, result, source_facts=None):
                 case = result["calculations"][route]["cases"][scenario]
                 for flow in case["cashflow_model"]["cash_flows"]:
                     rows = [row for row in cashflow_rows[1:]
-                            if row[0] == route and row[1] == scenario and row[2] == flow["id"]]
+                            if row[0] == _cell(route) and row[1] == _cell(scenario)
+                            and row[2] == _cell(flow["id"])]
                     assert len(rows) == 1, "XLSX cashflow row mismatch: " + str((route, scenario, flow["id"]))
                     row = rows[0]
                     close(row[7], flow["amount"]["value"])
-                    assert row[20] == flow["amount"].get("provenance_tier")
-                    assert row[21] == flow["amount"].get("confidence")
+                    assert row[20] == _cell(flow["amount"].get("provenance_tier"))
+                    assert row[21] == _cell(flow["amount"].get("confidence"))
         approvals = [row for row in book["Подтверждения"].values if row[3] == "Подтверждено"]
         assert len(approvals) == 24
         assert all(QA in row[4] for row in approvals)
