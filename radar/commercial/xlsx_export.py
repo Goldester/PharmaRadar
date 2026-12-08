@@ -721,6 +721,10 @@ def _decision_rows(result):
             route_blockers.append(
                 "Статус осуществимости маршрута: " + _label_token(str(base_feasibility["status"]))
             )
+        if route_decision.get("status"):
+            decision_status = "Статус полного допуска маршрута: " + _label_token(str(route_decision["status"]))
+            if decision_status not in route_blockers:
+                route_blockers.append(decision_status)
         for evidence in evidence_blockers:
             if evidence not in route_blockers:
                 route_blockers.append(evidence)
