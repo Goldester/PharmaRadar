@@ -266,7 +266,7 @@ def assert_parity(client, ident, result, source_facts=None):
             assert expected_blockers, "QA fixture omitted route feasibility blockers: " + route
             blocker_cell = str(threshold_rows[0][13] or "")
             if feasibility.get("status"):
-                status_label = _cell("Статус осуществимости маршрута: " + str(feasibility["status"]))
+                status_label = _cell("Статус осуществимости маршрута: " + _label_token(str(feasibility["status"])))
                 assert status_label in blocker_cell, "XLSX omitted route feasibility status: " + route
             for blocker in expected_blockers:
                 assert _cell(blocker) in blocker_cell, (
