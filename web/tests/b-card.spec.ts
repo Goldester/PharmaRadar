@@ -12,7 +12,8 @@ test('preliminary card preserves status and exposes XLSX for selected indication
   await page.goto('/#commercial'); await page.getByRole('textbox',{name:'Вещество'}).fill('ралинепаг');
   await page.getByRole('button',{name:'Собрать досье'}).click();
   const card=page.getByRole('region',{name:'Коммерческая карточка'});await expect(card).toBeVisible();
-  await expect(card.getByRole('cell',{name:'unknown',exact:true})).toBeVisible();
+  expect(rows[0].status).toBe('unknown'); // API projection keeps the machine status.
+  await expect(card.getByRole('cell',{name:'Не установлено',exact:true})).toBeVisible();
   await expect(card.getByRole('cell',{name:'source_date: 2026-01-01'})).toBeVisible();
   await expect(card.getByRole('link',{name:'https://example.invalid/synthetic'})).toHaveAttribute('href','https://example.invalid/synthetic');
   await expect(card.getByRole('link',{name:'Скачать XLSX (все показания)'})).toHaveAttribute('href',/\/card\.xlsx$/);
