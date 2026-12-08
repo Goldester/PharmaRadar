@@ -120,7 +120,50 @@ function AutoFinanceIntake({packet}:{packet:Obj}){
   if(!intake.schema)return null
   const scenarios=record(intake.scenarios), facts=record(intake.source_inputs)
   const rangeSet=record(intake.scenario_ranges), ranges=record(rangeSet.input_ranges)
+  const rangeScenarios=record(rangeSet.scenarios)
   const routeConditions=record(rangeSet.route_conditions), readiness=record(rangeSet.readiness)
+  const financialReadiness=record(intake.financial_readiness)
+  const selectedScenario=string(intake.selected_forecast_scenario)||"base"
+  const scenarioDrivers:[string,string,string][]=[
+    ["existing_eligible","eligible_patients","Подходящая когорта пациентов"],
+    ["new_eligible_annual","new_eligible_annual","Новый поток пациентов в год"],
+    ["access_fraction","access_fraction","Доля доступа"],
+    ["share_fraction","share_fraction","Доля назначений"],
+    ["units_per_month","packs_per_treated_patient_year","Упаковки на пациента за 52 недели"],
+    ["duration_months","duration_months","Длительность лечения"],
+    ["monthly_discontinuation_fraction","monthly_discontinuation_fraction","Ежемесячное прекращение лечения"],
+    ["net_price_per_unit","manufacturer_net_rub_per_pack","Цена нетто за упаковку"],
+  ]
+  const scenarioBlockers=(name:string)=>{
+    const prefill=record(record(scenarios[name]).forecast_prefill)
+    const prefillInputs=record(prefill.inputs)
+    const rangeInputs=record(record(rangeScenarios[name]).inputs)
+    const packetInputs=record(record(packet.patient_forecast).inputs)
+    return scenarioDrivers.filter(([forecastField,rangeField])=>{
+      const raw=record(name===selectedScenario&&forecastField in packetInputs?packetInputs[forecastField]:prefillInputs[forecastField])
+      const range=record(rangeInputs[rangeField])
+      const chosen=raw.value!=null?raw:range
+      const value=chosen.value
+      const basis=chosen.method||chosen.assumption
+      const status=string(chosen.status)
+      const tier=string(chosen.provenance_tier)
+      const scenarioId=string(chosen.scenario_id)||name
+      const explicit=!!basis&&!!tier&&!!chosen.unit&&!!chosen.confidence&&scenarioId===name
+      const usable=chosen.usable_in_financial_model===true||(status==="scenario"&&range.scenario_id===name&&!!range.method&&!!range.assumption)
+      return typeof value!=="number"||!Number.isFinite(value)||!explicit||!usable||status==="missing"
+    }).map(([forecastField,,label])=>label)
+  }
+  const blockerLabels:Record<string,string>={
+    eligible_patients:"Подходящая когорта пациентов РФ",
+    access_fraction:"Доля доступа к лечению",
+    share_fraction:"Доля назначений",
+    packs_per_treated_patient_year:"Упаковки на пациента за 52 недели",
+    manufacturer_net_rub_per_pack:"Нетто-цена производителя за упаковку",
+    new_eligible_annual:"Новый поток подходящих пациентов в год",
+    monthly_discontinuation_fraction:"Ежемесячное прекращение лечения",
+    both_current_expert_approvals:"Два независимых подтверждения",
+    owner_specific_route_cashflow_ledgers:"Денежные потоки владельцев по маршрутам",
+  }
   const titles:Record<string,string>={eligible_patients:"Подходящая когорта РФ",access_fraction:"Доступ",share_fraction:"Доля назначений",packs_per_treated_patient_year:"Упаковок на пациента за 52 недели",manufacturer_net_rub_per_pack:"Цена нетто производителя",net_rub_per_pack:"Сценарная цена нетто",registered_ceiling:"Зарегистрированная предельная цена",manufacturer_revenue:"Выручка производителя за 52 недели"}
   const statusLabels:Record<string,string>={verified:"Проверено",estimate:"Оценка",derived_estimate:"Расчётная оценка",scenario:"Сценарное допущение",scenario_range:"Сценарный диапазон",estimate_range:"Диапазон оценки",missing:"Нет данных",reference_only:"Справочно",observed_not_net:"Наблюдаемая цена, не нетто",benchmark:"Ориентир"}
   const renderValue=(v:unknown)=>string(v)||(v==null?"":JSON.stringify(v))
@@ -134,8 +177,19 @@ function AutoFinanceIntake({packet}:{packet:Obj}){
     <h2>Автоматические предпосылки из досье</h2>
     <p>Предварительные сведения и сценарные предложения. Не являются подтверждённым финансовым расчётом. Требуются два экспертных подтверждения.</p>
     <details open><summary>Фактические входы и пробелы</summary>{table(facts)}</details>
+    <section className="notice warn my-3" role="status" aria-label="Допуск к условному финансовому расчёту">
+      <h3>Допуск к расчёту</h3>
+      <p>Диапазоны сами по себе не разрешают NPV. Для каждого сценария нужны численные входы с единицами и основанием; после этого расчёт остаётся закрыт до двух независимых подтверждений и проверки денежных потоков.</p>
+      {financialReadiness.can_calculate_npv!==true&&<p>Статус исходной готовности: {renderValue(financialReadiness.status)||"не готов"}; {renderValue(financialReadiness.reason)||"требуются подтверждения и денежные потоки"}.</p>}
+      {list(financialReadiness.missing_inputs).length>0&&<p>Неподтверждённые фактические данные и условия: {list(financialReadiness.missing_inputs).map(field=>blockerLabels[String(field)]||String(field)).join(", ")}.</p>}
+      {(["pessimistic","base","optimistic"] as string[]).map(name=>{
+        const missing=scenarioBlockers(name)
+        const label=name==="pessimistic"?"Пессимистичный":name==="base"?"Базовый":"Оптимистичный"
+        return <p key={name}>{label}: {missing.length? "блокеры — "+missing.join(", "):"основные входы заданы; требуется экспертная проверка"}</p>
+      })}
+    </section>
     {Object.keys(ranges).length>0&&<details open><summary>Диапазоны помощника: источники, уверенность и три сценария</summary>
-      <p>Готовность: {renderValue(readiness.status)||"не указана"} · минимальная уверенность: {renderValue(readiness.confidence_floor)||"не указана"}. Диапазоны не подтверждают факты и сами по себе не разрешают NPV: {renderValue(readiness.reason)||"требуется экспертная проверка"}.</p>
+      <p>Готовность диапазонов: {renderValue(readiness.status)||"не указана"} · минимальная уверенность: {renderValue(readiness.confidence_floor)||"не указана"}. Помощник не подтверждает факты и не разрешает NPV: {renderValue(readiness.reason)||"требуется экспертная проверка"}.</p>
       {table(ranges)}
       <h3>Осуществимость маршрутов</h3>
       {Object.entries(routeConditions).map(([route,value])=>{
