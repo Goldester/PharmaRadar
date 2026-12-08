@@ -1,9 +1,11 @@
 """Country-level therapy status must preserve search, review and outage distinctions."""
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
 
-from pharmaradar.therapy import attach
+from pharmaradar.network import SourceError
+from pharmaradar.therapy import attach, configure_therapy_literature_budget, population_context
 
 
 COVERAGE = {
@@ -33,6 +35,59 @@ class TherapyCountryStatusTests(unittest.TestCase):
         with patch("pharmaradar.therapy.va_guidelines.coverage", return_value=dict(COVERAGE)):
             attach(page, store)
         return page
+
+    def test_live_therapy_map_uses_shared_europe_pmc_budget(self):
+        class FakeNetwork:
+            live = True
+
+            def __init__(self):
+                self.budget = None
+
+            def limit_optional_literature(self, *, seconds, attempt_timeout):
+                self.budget = (seconds, attempt_timeout)
+
+        net = FakeNetwork()
+        configure_therapy_literature_budget(net)
+        self.assertEqual(net.budget, (45, 8))
+
+    def test_offline_therapy_map_does_not_create_live_budget(self):
+        class FakeNetwork:
+            live = False
+
+            def limit_optional_literature(self, **kwargs):
+                self.fail("offline map must not configure a live request budget")
+
+        configure_therapy_literature_budget(FakeNetwork())
+
+    def test_population_context_keeps_exact_timeout_as_partial_source_status(self):
+        store = SimpleNamespace(home=Path("/tmp/pharmaradar-test"))
+        net = SimpleNamespace(stage=lambda label: None)
+        error = SourceError("www.ebi.ac.uk · истекло время ожидания ответа")
+        error.source_outcome = "timeout"
+        selected = {
+            "code": "N18",
+            "name_en": "chronic kidney disease",
+            "name_ru": "хроническая болезнь почек",
+        }
+        with patch(
+            "pharmaradar.commerce.bundle",
+            return_value={"reference_records": [], "official_statistics_records": []},
+        ), patch(
+            "radar.commercial.cohort_discovery.discover",
+            side_effect=error,
+        ), patch(
+            "radar.commercial.cohort_reference.matching",
+            return_value=[],
+        ), patch(
+            "radar.commercial.official_statistics.matching",
+            return_value=[],
+        ):
+            context = population_context(store, net, selected)
+
+        self.assertEqual(context["literature"]["status"], "source_unavailable")
+        self.assertEqual(context["literature"]["source_outcome"], "timeout")
+        self.assertEqual(context["literature"]["reason"], str(error))
+        self.assertFalse(context["literature"]["usable_in_financial_model"])
 
     def test_completed_search_without_match_is_not_found(self):
         page = self.attach(self.page(["not_found_in_checked_search"]))
