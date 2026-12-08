@@ -240,6 +240,16 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     ):
         raw = (deepcopy(manual[field]) if field in manual and manual[field].get("status") != "missing"
                else _assumption(value, field, detail + " Default calendar convention; editable before approval.", tier="stress"))
+        if field not in manual or manual[field].get("status") == "missing":
+            # A visible model convention, not a source-derived fact. It may be
+            # used for this conditional calculation, but remains low-confidence
+            # and must be replaced/reviewed before commercial approval.
+            raw.update(
+                status="scenario", unit=unit, confidence="low",
+                provenance_tier="stress", usable_in_financial_model=True,
+                method="Explicit editable conditional accounting default.",
+                assumption=detail + " Illustrative default only; expert review required.",
+            )
         if (raw.get("status") not in ("verified", "estimate", "scenario")
                 or _number(raw.get("value")) is None
                 or raw.get("usable_in_financial_model") is not True
