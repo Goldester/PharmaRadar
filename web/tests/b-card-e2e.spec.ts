@@ -42,6 +42,12 @@ type Row={path:string;group:string;field:string;value:unknown;unit:string|null;s
 type Projection={cards:{index:number;rows:Row[]}[]}
 const shown=(v:unknown)=>v==null?"Не установлено":typeof v==="object"?JSON.stringify(v):String(v)
 
+const displayedStatus=(value:string)=>({
+  needs_manual_review:"Требуется проверка",
+  source_unavailable:"Источник недоступен",
+  not_found_in_checked_edition:"В проверенной редакции не найдено",
+} as Record<string,string>)[value]||value
+
 async function verifyCard(page:Page,projection:Projection,index:number){
   const card=page.getByRole("region",{name:"Коммерческая карточка"})
   await expect(card).toBeVisible()
@@ -56,7 +62,7 @@ async function verifyCard(page:Page,projection:Projection,index:number){
       context:cells[6].querySelector("pre")?.textContent}
   }))
   expect(rendered).toEqual(ordered.map(r=>({path:r.path,field:r.field,value:shown(r.value),unit:r.unit||"—",
-    status:r.status,dates:r.dates||"—",links:r.links.split("\n").filter(x=>/^https?:\/\//.test(x)),context:r.context})))
+    status:displayedStatus(r.status),dates:r.dates||"—",links:r.links.split("\n").filter(x=>/^https?:\/\//.test(x)),context:r.context})))
   return card
 }
 

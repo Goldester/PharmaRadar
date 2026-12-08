@@ -307,6 +307,21 @@ def assert_parity(client, ident, result, source_facts=None):
                     assert len(rows) == 1, "XLSX cashflow row mismatch: " + str((route, scenario, flow["id"]))
                     row = rows[0]
                     close(row[7], flow["amount"]["value"])
+                    if flow["category"] == "sales_revenue":
+                        amount = flow["amount"]
+                        trace = amount.get("input_trace") or []
+                        assert amount.get("provenance_tier"), (
+                            "Generated sales flow omitted provenance tier: "
+                            + str((route, scenario, flow["id"]))
+                        )
+                        assert amount.get("confidence"), (
+                            "Generated sales flow omitted confidence: "
+                            + str((route, scenario, flow["id"]))
+                        )
+                        assert trace and all(
+                            item.get("provenance_tier") and item.get("confidence")
+                            for item in trace
+                        ), "Generated sales flow input trace omitted provenance/confidence: " + str((route, scenario, flow["id"]))
                     assert row[20] == _cell(flow["amount"].get("provenance_tier"))
                     assert row[21] == _cell(flow["amount"].get("confidence"))
                     expected_provenance = _provenance_label(flow["amount"].get("provenance_tier"))
