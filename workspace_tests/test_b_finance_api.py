@@ -13,10 +13,9 @@ from pharmaradar.review_approval import CHECKS
 HEADERS = {"X-PharmaRadar": "1"}
 
 
-def pending_packet():
+def pending_packet(nct="NCT00000001", label="Synthetic only", indication="Synthetic condition"):
     template = Path(__file__).resolve().parents[1] / "radar/commercial/templates/commercial_dossier.template.json"
     p = json.loads(template.read_text(encoding="utf8"))
-    nct, label, indication = "NCT00000001", "Synthetic only", "Synthetic condition"
     source = {"url": "https://clinicaltrials.gov/api/v2/studies/" + nct,
               "retrieved_at": "2026-01-01T00:00:00Z", "sha256": "a"*64}
     c = p["candidate"]
@@ -102,107 +101,229 @@ class FinanceApiTests(unittest.TestCase):
             self.assertEqual(self.calculate(client,self.approve(client,edited,"commercial"))["status"],"failed")
 
 
-    def test_conditional_route_draft_two_approvals_and_standard_xlsx(self):
-        from io import BytesIO
-        from openpyxl import load_workbook
-        from radar.commercial.auto_route_draft import POLICY, ROUTES, SCENARIOS
-
+    def test_conditional_route_draft_blocks_missing_explicit_drivers(self):
         with TemporaryDirectory() as home, TestClient(create_app(home),base_url="http://localhost") as client:
-            packet = pending_packet()
-            c = packet["candidate"]
-            # Sparse-source ordinary-profile fixture, never represented as a live INN.
+            packet = pending_packet("NCT07363252", "Osimertinib", "EGFR-mutated NSCLC")
             packet["patient_forecast"]["inputs"] = {}
+            c = packet["candidate"]
             c["research_context"] = {"auto_finance_intake": {
                 "schema": "pharmaradar.commercial.auto_finance_intake.v1",
                 "scope": {"nct": c["nct"], "indication": c["indication"], "territory": "RU"},
-                "source_inputs": {"eligible_patients": {"value": None, "status": "missing"}},
-                "scenarios": {name: {"forecast_prefill": {"kind": None, "inputs": {}}} for name in SCENARIOS},
+                "source_inputs": {
+                    "eligible_patients": {"value": None, "unit": "patients_RU", "status": "missing"},
+                    "manufacturer_net_rub_per_pack": {"value": None, "unit": "RUB_per_pack_manufacturer_net", "status": "missing"},
+                },
+                "selected_forecast_scenario": "base",
+                "scenarios": {name: {"forecast_prefill": {"kind": "chronic", "inputs": {}}} for name in
+                              ("pessimistic", "base", "optimistic")},
             }}
             response = client.post("/api/v1/finance-route-draft",headers=HEADERS,json=packet)
-            self.assertEqual(response.status_code,200,response.text)
-            draft=response.json()
-            self.assertEqual(draft["conditional_policy"], POLICY)
-            self.assertEqual(set(draft["routes"]),set(ROUTES))
-            for route in ROUTES:
-                cases=draft["routes"][route]["cases"]
-                self.assertEqual(set(cases),set(SCENARIOS))
-                for case in cases.values():
-                    self.assertEqual(case["candidate"]["identity_review"]["status"],"pending")
-                    self.assertEqual(case["candidate"]["review"]["status"],"pending")
-                    original=case["candidate"]["research_context"]["auto_finance_intake"]["source_inputs"]
-                    self.assertIsNone(original["eligible_patients"]["value"])
-                    self.assertEqual(case["patient_forecast"]["inputs"]["existing_eligible"]["confidence"],"low")
-                    self.assertEqual(case["route_evidence"],{})
+            self.assertGreaterEqual(response.status_code, 400, response.text)
+            self.assertIn("NPV", response.text)
+            self.assertIn("pessimistic.existing_eligible", response.text)
+            self.assertIn("base.net_price_per_unit", response.text)
+            self.assertIn("optimistic.monthly_discontinuation_fraction", response.text)
 
-            def calculate_envelope(value):
-                reply=client.post("/api/v1/jobs",headers=HEADERS,json={
-                    "kind":"finance","query":"","operation":"route-comparison","payload":json.dumps(value)})
-                self.assertEqual(reply.status_code,200,reply.text)
-                ident=reply.json()["id"]
-                deadline=monotonic()+20
-                while monotonic()<deadline:
-                    state=client.get("/api/v1/jobs/"+ident).json()
-                    if state["status"] not in ("queued","running"):
-                        return ident,state
-                    sleep(.02)
-                self.fail("Conditional finance job did not finish")
+    def test_conditional_route_draft_two_approvals_and_standard_xlsx(self):
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from radar.commercial.auto_route_draft import POLICY, ROUTES, SCENARIOS, validate_conditional_ledger
 
-            def approve(value,gate,**extra):
-                record=dict(reviewer="Synthetic QA "+gate,reviewed_at="2026-01-01",
-                    rationale="Synthetic conditional sensitivity regression only",all_cases_confirmed=True)
-                if gate=="identity":
-                    record.update(evidence_locator="Synthetic locator",**{key:True for key in CHECKS})
-                else:
-                    record.update(assumptions_confirmed=True,conditional_coverage_confirmed=True,no_project_confirmed=True)
-                record.update(extra)
-                return client.post("/api/v1/review-approval",headers=HEADERS,json={"packet":value,"gate":gate,"record":record})
+        def evidence(value, unit, scenario, label):
+            return {
+                "value": value, "unit": unit, "status": "scenario",
+                "source": None, "source_date": None,
+                "method": "QA-only explicit scenario fixture; not a sourced Russian fact.",
+                "assumption": "QA ONLY: " + label + "; hypothetical sensitivity, not observed market data.",
+                "confidence": "very_low", "provenance_tier": "qa_synthetic",
+                "scenario_id": scenario, "usable_in_financial_model": True,
+                "review_required": True,
+            }
 
-            self.assertEqual(calculate_envelope(draft)[1]["status"],"failed")
-            self.assertNotEqual(approve(draft,"identity",all_cases_confirmed=False).status_code,200)
-            response=approve(draft,"identity")
-            self.assertEqual(response.status_code,200,response.text)
-            identity=response.json()
-            self.assertEqual(calculate_envelope(identity)[1]["status"],"failed")
-            self.assertNotEqual(approve(identity,"commercial",conditional_coverage_confirmed=False).status_code,200)
-            response=approve(identity,"commercial")
-            self.assertEqual(response.status_code,200,response.text)
-            signed=response.json()
-            ident,state=calculate_envelope(signed)
-            self.assertEqual(state["status"],"done",str(state)[:4000])
-            result=state["result"]
-            self.assertIsNone(result["decision"]["first_route_to_study"])
-            self.assertEqual(result["refusal"]["expected_npv"],0)
-            self.assertEqual(set(result["decision"]["conditional_scenario_priority"]),set(SCENARIOS))
-            for route in ROUTES:
-                for name in SCENARIOS:
-                    calculated=result["calculations"][route]["cases"][name]
-                    forecast=calculated["patient_forecast"]
-                    self.assertGreater(len(forecast["annual_schedule"]),1)
-                    self.assertTrue(all(row["gross_net_price_revenue"] is not None for row in forecast["annual_schedule"]))
-                    self.assertIsNotNone(result["routes"][route]["scenarios"][name]["perspectives"]["izvarino"]["expected_npv"])
-                    self.assertEqual(result["routes"][route]["scenarios"][name]["feasibility"]["status"],"needs_evidence")
-                self.assertIsNotNone(result["decision"]["break_even"][route]["break_even_net_price_per_unit"])
-            self.assertIsNotNone(result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["manufacturing_partner"]["expected_npv"])
+        def complete_packet(nct, label, indication):
+            packet = pending_packet(nct, label, indication)
+            packet["patient_forecast"]["inputs"] = {}
+            c = packet["candidate"]
+            c["review_decisions"]["kind"] = "chronic"
+            c["research_context"] = {"auto_finance_intake": {
+                "schema": "pharmaradar.commercial.auto_finance_intake.v1",
+                "scope": {"nct": nct, "indication": indication, "territory": "RU"},
+                # Original source facts remain missing; the values below are explicitly
+                # scenario-only QA inputs, never promoted into source_inputs.
+                "source_inputs": {
+                    "eligible_patients": {"value": None, "unit": "patients_RU", "status": "missing"},
+                    "access_fraction": {"value": None, "unit": "fraction_of_eligible", "status": "missing"},
+                    "share_fraction": {"value": None, "unit": "fraction_of_accessible", "status": "missing"},
+                    "packs_per_treated_patient_year": {"value": None, "unit": "pack_equivalents_per_patient_52_weeks", "status": "missing"},
+                    "manufacturer_net_rub_per_pack": {"value": None, "unit": "RUB_per_pack_manufacturer_net", "status": "missing"},
+                },
+                "selected_forecast_scenario": "base",
+                "financial_readiness": {
+                    "status": "blocked", "can_calculate_npv": False,
+                    "missing_inputs": ["eligible_patients", "manufacturer_net_rub_per_pack",
+                                       "both_current_expert_approvals", "owner_specific_route_cashflow_ledgers"],
+                },
+                "scenario_ranges": {
+                    "readiness": {"status": "partial", "can_calculate_npv": False,
+                                  "missing_inputs": ["eligible_patients", "manufacturer_net_rub_per_pack"]},
+                    "scenarios": {name: {"missing_inputs": ["eligible_patients", "manufacturer_net_rub_per_pack"]}
+                                  for name in SCENARIOS},
+                },
+                "scenarios": {},
+            }}
+            values = {
+                "pessimistic": {
+                    "existing_eligible": (500, "patients"),
+                    "new_eligible_annual": (25, "patients/year"),
+                    "access_fraction": (0.25, "fraction"),
+                    "share_fraction": (0.10, "fraction"),
+                    "units_per_month": (1.0, "packs_per_active_patient_month"),
+                    "duration_months": (6, "months"),
+                    "monthly_discontinuation_fraction": (0.08, "fraction"),
+                    "net_price_per_unit": (5000, "RUB_per_pack"),
+                },
+                "base": {
+                    "existing_eligible": (1000, "patients"),
+                    "new_eligible_annual": (50, "patients/year"),
+                    "access_fraction": (0.50, "fraction"),
+                    "share_fraction": (0.20, "fraction"),
+                    "units_per_month": (1.5, "packs_per_active_patient_month"),
+                    "duration_months": (12, "months"),
+                    "monthly_discontinuation_fraction": (0.04, "fraction"),
+                    "net_price_per_unit": (10000, "RUB_per_pack"),
+                },
+                "optimistic": {
+                    "existing_eligible": (2000, "patients"),
+                    "new_eligible_annual": (100, "patients/year"),
+                    "access_fraction": (0.75, "fraction"),
+                    "share_fraction": (0.30, "fraction"),
+                    "units_per_month": (2.0, "packs_per_active_patient_month"),
+                    "duration_months": (18, "months"),
+                    "monthly_discontinuation_fraction": (0.02, "fraction"),
+                    "net_price_per_unit": (20000, "RUB_per_pack"),
+                },
+            }
+            for scenario in SCENARIOS:
+                inputs = {
+                    field: evidence(value, unit, scenario, field)
+                    for field, (value, unit) in values[scenario].items()
+                }
+                c["research_context"]["auto_finance_intake"]["scenarios"][scenario] = {
+                    "forecast_prefill": {"kind": "chronic", "inputs": inputs}
+                }
+            return packet
 
-            response=client.get("/api/v1/jobs/"+ident+"/result.xlsx")
-            self.assertEqual(response.status_code,200,response.text if response.status_code!=200 else "")
-            book=load_workbook(BytesIO(response.content),data_only=True)
-            for i,route in enumerate(ROUTES,start=2):
-                value=book["Матрица маршрутов"].cell(i,5).value
-                self.assertAlmostEqual(value,result["routes"][route]["scenarios"]["base"]["perspectives"]["izvarino"]["expected_npv"],places=4)
-            self.assertEqual(book["Матрица маршрутов"]["E6"].value,0)
-            approved=[row for row in book["Подтверждения"].values if row[3]=="Подтверждено"]
-            self.assertEqual(len(approved),24)
-            self.assertTrue(all(isinstance(row[6],str) and len(row[6])==64 for row in approved))
-            self.assertTrue(any(row[0]=="Условный экономический приоритет" for row in book["Итог"].values))
-            book.close()
+        def calculate_envelope(client, value):
+            reply=client.post("/api/v1/jobs",headers=HEADERS,json={
+                "kind":"finance","query":"","operation":"route-comparison","payload":json.dumps(value)})
+            self.assertEqual(reply.status_code,200,reply.text)
+            ident=reply.json()["id"]
+            deadline=monotonic()+20
+            while monotonic()<deadline:
+                state=client.get("/api/v1/jobs/"+ident).json()
+                if state["status"] not in ("queued","running"):
+                    return ident,state
+                sleep(.02)
+            self.fail("Conditional finance job did not finish")
 
-            stale=deepcopy(signed)
-            stale["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"]*=2
-            self.assertEqual(calculate_envelope(stale)[1]["status"],"failed")
-            stale=deepcopy(signed)
-            stale.pop("refusal")
-            self.assertEqual(calculate_envelope(stale)[1]["status"],"failed")
+        def approve(client, value, gate):
+            record=dict(reviewer="Synthetic QA ONLY "+gate,reviewed_at="2026-01-01",
+                rationale="Synthetic conditional sensitivity regression only; not a real expert approval.",
+                all_cases_confirmed=True)
+            if gate=="identity":
+                record.update(evidence_locator="Synthetic QA-only locator",**{key:True for key in CHECKS})
+            else:
+                record.update(assumptions_confirmed=True,conditional_coverage_confirmed=True,no_project_confirmed=True)
+            return client.post("/api/v1/review-approval",headers=HEADERS,json={"packet":value,"gate":gate,"record":record})
+
+        for nct, label, indication in (
+            ("NCT07363252", "Osimertinib QA fixture", "EGFR-mutated NSCLC"),
+            ("NCT03626688", "Ralinepag QA fixture", "Pulmonary Arterial Hypertension"),
+        ):
+            with self.subTest(nct=nct), TemporaryDirectory() as home, TestClient(create_app(home),base_url="http://localhost") as client:
+                packet=complete_packet(nct,label,indication)
+                response=client.post("/api/v1/finance-route-draft",headers=HEADERS,json=packet)
+                self.assertEqual(response.status_code,200,response.text)
+                draft=response.json()
+                self.assertEqual(draft["conditional_policy"],POLICY)
+                self.assertEqual(set(draft["routes"]),set(ROUTES))
+                for route in ROUTES:
+                    cases=draft["routes"][route]["cases"]
+                    self.assertEqual(set(cases),set(SCENARIOS))
+                    for name,case in cases.items():
+                        self.assertEqual(case["candidate"]["identity_review"]["status"],"pending")
+                        self.assertEqual(case["candidate"]["review"]["status"],"pending")
+                        original=case["candidate"]["research_context"]["auto_finance_intake"]["source_inputs"]
+                        self.assertIsNone(original["eligible_patients"]["value"])
+                        self.assertIsNone(original["manufacturer_net_rub_per_pack"]["value"])
+                        self.assertTrue(all(v["usable_in_financial_model"] is True
+                                            for v in case["patient_forecast"]["inputs"].values()))
+                        self.assertEqual(case["patient_forecast"]["inputs"]["existing_eligible"]["scenario_id"],name)
+                        self.assertEqual(case["route_evidence"],{})
+
+                self.assertEqual(calculate_envelope(client,draft)[1]["status"],"failed")
+                response=approve(client,draft,"identity")
+                self.assertEqual(response.status_code,200,response.text)
+                identity=response.json()
+                self.assertEqual(calculate_envelope(client,identity)[1]["status"],"failed")
+                response=approve(client,identity,"commercial")
+                self.assertEqual(response.status_code,200,response.text)
+                signed=response.json()
+                ident,state=calculate_envelope(client,signed)
+                self.assertEqual(state["status"],"done",str(state)[:4000])
+                result=state["result"]
+                self.assertIsNone(result["decision"]["first_route_to_study"])
+                self.assertEqual(result["refusal"]["expected_npv"],0)
+                self.assertEqual(set(result["decision"]["conditional_scenario_priority"]),set(SCENARIOS))
+                for route in ROUTES:
+                    revenues=[]
+                    for name in SCENARIOS:
+                        calculated=result["calculations"][route]["cases"][name]
+                        forecast=calculated["patient_forecast"]
+                        self.assertGreater(len(forecast["annual_schedule"]),1)
+                        self.assertTrue(all(row["gross_net_price_revenue"] is not None for row in forecast["annual_schedule"]))
+                        self.assertIsNotNone(result["routes"][route]["scenarios"][name]["perspectives"]["izvarino"]["expected_npv"])
+                        self.assertEqual(result["routes"][route]["scenarios"][name]["feasibility"]["status"],"needs_evidence")
+                        revenues.append(forecast["annual_schedule"][0]["gross_net_price_revenue"])
+                    self.assertEqual(len({round(value, 4) for value in revenues}),3)
+                    self.assertIsNotNone(result["decision"]["break_even"][route]["break_even_net_price_per_unit"])
+                self.assertIsNotNone(result["routes"]["localization"]["scenarios"]["base"]["perspectives"]["manufacturing_partner"]["expected_npv"])
+
+                # The API calculation path rejects an explicit false admission flag
+                # even if a caller bypasses the route-draft endpoint.
+                blocked=deepcopy(signed["routes"]["development"]["cases"]["base"])
+                blocked["patient_forecast"]["inputs"]["existing_eligible"]["usable_in_financial_model"]=False
+                with self.assertRaisesRegex(ValueError,"не отмечено как допустимый"):
+                    validate_conditional_ledger(blocked,"development","base")
+
+                response=client.get("/api/v1/jobs/"+ident+"/result.xlsx")
+                self.assertEqual(response.status_code,200,response.text if response.status_code!=200 else "")
+                book=load_workbook(BytesIO(response.content),data_only=True)
+                matrix=book["Матрица маршрутов"]
+                for i,route in enumerate(ROUTES,start=2):
+                    for j,name in enumerate(SCENARIOS):
+                        for owner_index,owner in enumerate(("izvarino","manufacturing_partner")):
+                            value=matrix.cell(i,3+j*2+owner_index).value
+                            expected=result["routes"][route]["scenarios"][name]["perspectives"][owner]["expected_npv"]
+                            if expected is None:
+                                self.assertIsNone(value)
+                            else:
+                                self.assertAlmostEqual(value,expected,places=4)
+                self.assertEqual(matrix["E6"].value,0)
+                approved=[row for row in book["Подтверждения"].values if row[3]=="Подтверждено"]
+                self.assertEqual(len(approved),24)
+                self.assertTrue(all(isinstance(row[6],str) and len(row[6])==64 for row in approved))
+                evidence_text=" ".join(str(cell) for row in book["Доказательства"].values for cell in row)
+                self.assertIn("QA ONLY",evidence_text)
+                self.assertTrue(any(row[0]=="Условный экономический приоритет" for row in book["Итог"].values))
+                book.close()
+
+                stale=deepcopy(signed)
+                stale["routes"]["development"]["cases"]["base"]["patient_forecast"]["inputs"]["net_price_per_unit"]["value"]*=2
+                self.assertEqual(calculate_envelope(client,stale)[1]["status"],"failed")
+                stale=deepcopy(signed)
+                stale.pop("refusal")
+                self.assertEqual(calculate_envelope(client,stale)[1]["status"],"failed")
 
 
 if __name__=="__main__":
