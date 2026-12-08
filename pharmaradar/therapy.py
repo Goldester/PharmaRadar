@@ -832,10 +832,15 @@ def population_context(store, net, selected):
     )
 
 
-def build(store, request, job):
-    net = Network(store, request.live and request.icd_consent, job)
+def configure_therapy_literature_budget(net):
+    """Bound all Europe PMC work in one therapy-map build to a shared deadline."""
     if net.live:
         net.limit_optional_literature(seconds=45, attempt_timeout=8)
+
+
+def build(store, request, job):
+    net = Network(store, request.live and request.icd_consent, job)
+    configure_therapy_literature_budget(net)
     authorized_root = store.home / "authorized_guidelines"
     has_authorized = (authorized_root / "manifest.json").exists()
     version = cache_version(store)
