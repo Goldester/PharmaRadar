@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 from radar.commercial import identity_resolution as ids, dossier, molecule_dossier, catboost
 from radar.commercial.sources import Snapshot, SourceError
 from radar.commercial.patient_forecast import calculate_forecast
+from radar.commercial.patient_cashflow_adapter import attach_patient_forecast_sales
 from radar.commercial import cohort_evidence, cohort_estimate, indication_funnel
 from datetime import date
 from pharmaradar.commerce import interface_contract, augment_alternatives, registry
@@ -724,10 +725,21 @@ class FinanceTest(unittest.TestCase):
         self.assertGreater(out["annual_schedule"][0]["gross_net_price_revenue"], 0)
 
     def test_patient_forecast_sales_preserve_weakest_input_provenance_and_confidence(self):
-        case = payload()
-        case["patient_forecast"]["inputs"]["existing_eligible"] = scenario(
-            100, "Synthetic opening eligible cohort for provenance test."
-        )
+        inputs = {
+            "base_year": scenario(2033),
+            "horizon_years": scenario(2),
+            "existing_eligible": scenario(100),
+            "new_eligible_annual": scenario(10),
+            "access_fraction": scenario(1),
+            "share_fraction": scenario(.5),
+            "units_per_month": scenario(1),
+            "duration_months": scenario(24),
+            "monthly_discontinuation_fraction": scenario(0),
+            "net_price_per_unit": scenario(100),
+            "variable_cost_per_unit": scenario(0),
+            "royalty_fraction": scenario(0),
+            "fixed_annual_cost": scenario(0),
+        }
         ranks = {
             "existing_eligible": ("direct", "high"),
             "new_eligible_annual": ("analog", "medium"),
@@ -739,16 +751,14 @@ class FinanceTest(unittest.TestCase):
             "monthly_discontinuation_fraction": ("benchmark", "low"),
         }
         for field, (provenance_tier, confidence) in ranks.items():
-            case["patient_forecast"]["inputs"][field].update(
-                provenance_tier=provenance_tier, confidence=confidence
-            )
-        _refresh_hashes(case)
-        result = dossier.build_dossier(case)
-        sales = [
-            flow for flow in result["cashflow_model"]["cash_flows"]
-            if flow["category"] == "sales_revenue"
-        ]
-        self.assertTrue(sales)
+            inputs[field].update(provenance_tier=provenance_tier, confidence=confidence)
+        forecast = calculate_forecast("chronic", inputs)
+        model = attach_patient_forecast_sales(
+            cashflow_model(), forecast, currency="RUB", treatment_unit="vial",
+            price_basis="per_treatment_unit", launch_event_id="commercial_launch",
+        )
+        sales = [flow for flow in model["cash_flows"] if flow["category"] == "sales_revenue"]
+        self.assertEqual(len(sales), 3)
         for flow in sales:
             amount = flow["amount"]
             self.assertEqual(amount["provenance_tier"], "stress")
