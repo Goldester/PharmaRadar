@@ -351,6 +351,13 @@ def assert_parity(client, ident, result, source_facts=None):
                             "Generated patient sales flow omitted input provenance trace: "
                             + str((route, scenario, flow["id"]))
                         )
+                        assert all(
+                            isinstance(item.get("unit"), str) and item["unit"].strip()
+                            for item in trace
+                        ), (
+                            "Generated patient sales flow lost input units: "
+                            + str((route, scenario, flow["id"], trace))
+                        )
                     confidence = flow["amount"].get("confidence")
                     expected_confidence = _label_token(confidence) if confidence not in (None, "") else ""
                     assert _blank_as_empty(row[23]) == _blank_as_empty(expected_confidence), (
