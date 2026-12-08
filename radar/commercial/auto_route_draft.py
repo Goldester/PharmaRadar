@@ -91,6 +91,7 @@ def _grid(field, index):
     )
     record["unit"] = GRID_UNITS.get(field)
     record["confidence"] = "very_low"
+    record["usable_in_financial_model"] = True
     return record
 
 
@@ -128,6 +129,7 @@ def _derived_amount(value, field, source_record, detail):
         source_date=deepcopy(source_record.get("source_date")),
         confidence=source_record.get("confidence") or "very_low",
         provenance_tier=tier,
+        usable_in_financial_model=source_record.get("usable_in_financial_model") is True,
         scenario_id=source_record.get("scenario_id"),
         intake_scenario=source_record.get("intake_scenario") or source_record.get("scenario_id"),
         method=detail + ((" " + str(source_method)) if source_method else ""),
