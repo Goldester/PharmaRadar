@@ -475,6 +475,8 @@ def run(store, op, job):
     is_review = op.kind == "review"
     net = Network(store, op.live and not is_review, job)
     net.retry_missing = op.operation == "retry-missing"
+    if net.live:
+        net.limit_optional_literature(seconds=45, attempt_timeout=8)
     client = Client(store, net)
     grls = links.grls_adapter(store)
     root = store.home / "cache"
