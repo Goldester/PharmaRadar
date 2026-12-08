@@ -101,6 +101,7 @@ def detail_summary(result, card_projection=None):
 
 def main():
     failed_cases = []
+    partial_cases = []
     with TemporaryDirectory(prefix="pharmaradar-commercial-inn-") as profile:
         assert all(
             not (Path(profile) / (name + ".json")).exists()
@@ -124,20 +125,33 @@ def main():
                     summary["substage_errors"] = substage_errors
                     summary["probe_status"] = probe_status
                     report(f"INN {inn} · independent commercial source probe", summary)
-                    if summary["probe_status"] != "done":
-                        failed_cases.append({
-                            "inn": inn,
-                            "probe_status": summary["probe_status"],
-                            "job": summary["job"],
-                            "literature": summary.get("literature"),
-                            "substage_errors": substage_errors,
-                            "error": summary["error"],
-                        })
+                    expected_partial = {
+                        "global_literature_partial", "global_literature_error",
+                        "global_literature_source_unavailable", "global_literature_timeout",
+                    }
+                    hard_errors = [error for error in substage_errors if error not in expected_partial]
+                    outcome = {
+                        "inn": inn, "probe_status": probe_status, "job": summary["job"],
+                        "literature": summary.get("literature"),
+                        "literature_reason": summary.get("literature_reason"),
+                        "card_projection": summary.get("card_projection"),
+                        "substage_errors": substage_errors,
+                    }
+                    if summary.get("job") != "done" or summary.get("error") or hard_errors:
+                        failed_cases.append(dict(outcome, error=summary.get("error")))
+                    elif probe_status != "done":
+                        partial_cases.append(outcome)
     report("commercial INN probe summary", {
         "cases": list(MOLECULE_CASES),
         "timeout_seconds_per_case": CASE_TIMEOUT_SECONDS,
+        "partial_cases": partial_cases,
         "failed_cases": failed_cases,
-        "finance_ready": False if failed_cases else "inspect_per_case_results",
+        "cards_opened": all(
+            (case.get("card_projection") or {}).get("open_status") == "opened"
+            and (case.get("card_projection") or {}).get("card_count", 0) > 0
+            for case in partial_cases
+        ),
+        "finance_ready": False if failed_cases or partial_cases else "inspect_per_case_results",
         "note": "A completed source job does not imply a verified Russian eligible cohort, registration, access or net price.",
     })
     if failed_cases:
