@@ -829,7 +829,9 @@ def build(store, request, job):
     def load_reference():
         return reference(store, net)
 
+    job.progress("Идентификация нозологии по МКБ-10")
     resolution = resolve(store, net, request, index, load_reference=load_reference)
+    job.progress("Идентификация нозологии завершена")
     s = resolution.get("selected")
     result = engine.build(request.query, index=index, selection=request.selection, discover_missing=False)
     if not s:
@@ -840,6 +842,7 @@ def build(store, request, job):
     else:
         result["resolution"] = resolution
     code = s["code"]
+    job.progress("Подготовка локальной карты и клинических фактов · " + code)
     old = personal_index.get("maps", {}).get(code)
     if old and not net.live and not has_authorized and old.get("version") == version:
         return dict(old, mode="personal_cache", resolution=result["resolution"],
@@ -860,7 +863,9 @@ def build(store, request, job):
             for doc in docs:
                 if doc.get("full_text_status") == "public_full_text_available_pending_runtime_fetch":
                     if request.full_text:
+                        job.progress("Europe PMC fullTextXML · " + str(doc.get("pmcid") or "curated record"))
                         fetch_curated_oa_full_text(doc, net)
+                        job.progress("Europe PMC fullTextXML завершён · " + str(doc.get("pmcid") or "curated record"))
                     else:
                         doc["full_text_status"] = "not_requested"
             for doc in docs:
@@ -962,6 +967,7 @@ def build(store, request, job):
             receipts = found.get("source_receipts") or (found.get("discovery", {}).get("sources", []) if label == "Разрешённые локальные документы" else [])
             if receipts:
                 page.setdefault("source_receipts", []).extend(receipts)
+            job.progress(country + " · " + label + " · этап завершён")
             job.preview(country + " · " + label, found)
     for p in pages.values():
         attach(p, store)
