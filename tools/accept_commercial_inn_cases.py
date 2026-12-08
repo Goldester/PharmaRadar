@@ -56,6 +56,7 @@ def detail_summary(result):
     summary = commerce_summary(result)
     summary["identity_resolution_detail"] = result.get("identity_resolution")
     summary["global_literature_detail"] = result.get("global_literature")
+    summary["literature_budget"] = result.get("literature_budget")
     for index, dossier in enumerate(result.get("indication_dossiers", [])):
         if index >= len(summary.get("indications", [])):
             break

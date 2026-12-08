@@ -113,12 +113,102 @@ function validateEvidence(value:unknown,label:string){
     throw Error(label+": требуется обоснование сценария либо источник и метод.")
   }
 }
+// The preliminary dossier and scenario assumptions are displayed separately from the editable,
+ // signed financial inputs. No source status is promoted and no approval is implied.
+function AutoFinanceIntake({packet}:{packet:Obj}){
+  const intake=record(record(record(packet.candidate).research_context).auto_finance_intake)
+  if(!intake.schema)return null
+  const scenarios=record(intake.scenarios), facts=record(intake.source_inputs)
+  const sourceAvailability=record(intake.source_availability)
+  const rangeSet=record(intake.scenario_ranges), ranges=record(rangeSet.input_ranges)
+  const routeConditions=record(rangeSet.route_conditions), readiness=record(rangeSet.readiness)
+  const titles:Record<string,string>={
+    eligible_patients:"Подходящая когорта РФ",new_eligible_annual:"Новые подходящие пациенты в год",
+    eligible_episodes_annual:"Подходящие эпизоды в год",eligible_due_annual:"Подходящие курсы в год",
+    access_fraction:"Доступ",share_fraction:"Доля назначений",
+    packs_per_treated_patient_year:"Упаковок на пациента за 52 недели",units_per_course:"Упаковок на курс",
+    duration_months:"Длительность курса",monthly_discontinuation_fraction:"Прекращение терапии в месяц",
+    manufacturer_net_rub_per_pack:"Цена нетто производителя",net_rub_per_pack:"Сценарная цена нетто",
+    registered_ceiling:"Зарегистрированная предельная цена",manufacturer_revenue:"Выручка производителя за 52 недели",
+    regulatory:"Регуляторные затраты", "development.clinical_development":"Клиническая разработка",
+    "development.product_cogs":"Себестоимость продукта", "development.commercialization":"Коммерциализация",
+    "licensing.license_upfront":"Первоначальный лицензионный платёж",
+    "licensing.license_milestone":"Лицензионный этапный платёж", "licensing.royalty":"Лицензионное роялти",
+    variable_cost_per_unit:"Переменные затраты на единицу", fixed_annual_cost:"Постоянные затраты в год",
+    "localization.technology_transfer_fee":"Плата за трансфер технологии",
+    "localization.capex":"CAPEX локализации", "localization.manufacturing_service":"Услуга контрактного производства",
+    "localization.production_cogs":"Себестоимость производства партнёра",
+    "rights_acquisition.rights_acquisition":"Приобретение прав",
+    "rights_acquisition.acquisition_milestone":"Этапный платёж за права",
+    "rights_acquisition.royalty":"Роялти по приобретённым правам",
+    "rights_acquisition.product_cogs":"Себестоимость продукта после приобретения",
+    "rights_acquisition.commercialization":"Коммерциализация после приобретения",
+  }
+  const statusLabels:Record<string,string>={verified:"Проверено",estimate:"Оценка",derived_estimate:"Расчётная оценка",scenario:"Сценарное допущение",scenario_range:"Сценарный диапазон",estimate_range:"Диапазон оценки",missing:"Нет данных",reference_only:"Справочно",observed_not_net:"Наблюдаемая цена, не нетто",benchmark:"Ориентир"}
+  const renderValue=(v:unknown)=>string(v)||(v==null?"":JSON.stringify(v))
+  const factRows=(entries:Obj)=>Object.entries(entries).map(([key,value])=>{
+    const row=record(value), valueText=row.value==null?(row.low!=null&&row.high!=null?[row.low,row.base,row.high].map(renderValue).join(" / "):"Нет данных"):renderValue(row.value)
+    const basis=[row.provenance_tier&&("Происхождение: "+renderValue(row.provenance_tier)),row.original_status&&("Исходный статус: "+renderValue(row.original_status)),row.method,row.assumption,row.missing_reason].map(renderValue).filter(Boolean).join(" · ")
+    return <tr key={key}><th scope="row">{titles[key]||key}</th><td>{valueText} {renderValue(row.unit)}</td><td>{statusLabels[string(row.status)]||string(row.status)||"Не указано"}</td><td>{renderValue(row.confidence)||"Не указана"}</td><td>{basis||"—"}{row.source!=null&&<details><summary>Источник {renderValue(row.source_date)}</summary><p style={{overflowWrap:"anywhere"}}>{renderValue(row.source)}</p></details>}</td></tr>
+  })
+  const table=(entries:Obj)=><table><thead><tr><th>Параметр</th><th>Значение</th><th>Статус</th><th>Уверенность</th><th>Основание и источник</th></tr></thead><tbody>{factRows(entries)}</tbody></table>
+  const literature=record(sourceAvailability.global_literature)
+  const literatureDetail=record(sourceAvailability.global_literature_detail)
+  const cohort=record(sourceAvailability.cohort)
+  const protocol=record(cohort.protocol_applicability)
+  const registration=record(sourceAvailability.registration)
+  const evidenceSummary=(value:unknown)=>{
+    const item=record(value)
+    return [item.status,item.missing_reason,item.reason,item.method,item.source_date,item.error,item.recovery_error]
+      .map(renderValue).filter(Boolean).join(" · ") || "Не передано"
+  }
+  const sourceRows=[
+    ["Глобальная литература",[literature.status,literature.source_outcome,literature.error,literature.recovery_error,literatureDetail.source_outcome,literatureDetail.recovery_error].map(renderValue).filter(Boolean).join(" · ")||"Не передан статус"],
+    ["Когорта и применимость протокола",[cohort.status,cohort.scope_status,protocol.status,list(protocol.missing_criteria).join(", ")].map(renderValue).filter(Boolean).join(" · ")||"Не передан статус"],
+    ["Регистрация",evidenceSummary(registration)],
+    ["Доступ",evidenceSummary(sourceAvailability.access)],
+    ["Режим и упаковки",evidenceSummary(sourceAvailability.regimen)],
+    ["Цена нетто",evidenceSummary(sourceAvailability.price)],
+  ]
+  return <section aria-label="Автоматические предпосылки из досье" className="my-4">
+    <h2>Автоматические предпосылки из досье</h2>
+    <h3>Состояние источников</h3>
+    <table><thead><tr><th>Область</th><th>Статус и диагностика</th></tr></thead>
+      <tbody>{sourceRows.map(([name,detail])=><tr key={name}><th scope="row">{name}</th><td>{detail}</td></tr>)}</tbody>
+    </table>
+    <p>Предварительные сведения и сценарные предложения. Не являются подтверждённым финансовым расчётом. Требуются два экспертных подтверждения.</p>
+    <details open><summary>Фактические входы и пробелы</summary>{table(facts)}</details>
+    {Object.keys(ranges).length>0&&<details open><summary>Диапазоны помощника: источники, уверенность и три сценария</summary>
+      <p>Готовность: {renderValue(readiness.status)||"не указана"} · минимальная уверенность: {renderValue(readiness.confidence_floor)||"не указана"} · условный NPV: {readiness.can_calculate_npv===true?"допустим после двух подтверждений":"заблокирован"}.</p>
+      <p>{renderValue(readiness.reason)||"Требуется экспертная проверка."}</p>
+      {list(readiness.calculation_blockers).length>0&&<div role="alert" className="notice warn">
+        <strong>Блокеры условного расчёта</strong>
+        <ul>{list(readiness.calculation_blockers).map((item,index)=>{
+          const blocker=record(item)
+          return <li key={index}>{renderValue(blocker.scenario)} · {renderValue(blocker.field)}: {renderValue(blocker.reason)}</li>
+        })}</ul>
+      </div>}
+      {table(ranges)}
+      <h3>Осуществимость маршрутов</h3>
+      {Object.entries(routeConditions).map(([route,value])=>{
+        const feasibility=record(record(value).feasibility), conditions=record(feasibility.conditions)
+        const blockers=Object.entries(conditions).filter(([,condition])=>record(condition).status!=="verified").map(([name,condition])=>name+": "+(renderValue(record(condition).missing_reason)||"требуется подтверждение"))
+        return <p key={route}>{route}: {renderValue(feasibility.status)||"не указано"}; блокеры: {blockers.join("; ")||"нет заявленных блокеров"}</p>
+      })}
+    </details>}
+    {([["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]] as Option[]).map(([key,label])=>{
+      const scenario=record(scenarios[key])
+      return <details key={key}><summary>{label} сценарий (52 недели)</summary>{table({...record(scenario.inputs),manufacturer_revenue:scenario.manufacturer_revenue})}<h3>Предложения для финансового редактора</h3>{table(record(record(scenario.forecast_prefill).inputs))}<p>Не заменяет многолетний прогноз и NPV.</p></details>
+    })}
+    <p>{renderValue(record(intake.decision).action_text)}</p>
+  </section>
+}
 export function FinanceInputs({text,disabled,apply,onDirty}:{text:string;disabled:boolean;apply:(packet:Obj)=>void;onDirty:(dirty:boolean)=>void}){
   let packet:Obj
   try{packet=record(JSON.parse(text))}catch{return null}
   const candidate=record(packet.candidate)
   if(packet.schema_version!==1||!candidate.nct||!candidate.indication||!packet.patient_forecast||!packet.cashflow_model)return null
-  return <Editor key={text} original={packet} disabled={disabled} apply={apply} onDirty={onDirty}/>
+  return <><AutoFinanceIntake packet={packet}/><Editor key={text} original={packet} disabled={disabled} apply={apply} onDirty={onDirty}/></>
 }
 function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean;apply:(packet:Obj)=>void;onDirty:(dirty:boolean)=>void}){
   const [draft,setDraft]=useState(()=>structuredClone(original))
@@ -136,7 +226,68 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
   const num=(path:Path,label:string,max?:number,min=0)=><NumberField label={label} value={at(path)} change={v=>change(path,v)} min={min} max={max} step="1"/>
   const ev=(path:Path,label:string,max?:number,min=0,step="any")=><EvidenceField label={label} value={at(path)} change={v=>change(path,v)} max={max} min={min} step={step}/>
   const kind=string(at([...d,"kind"])), model=record(at(m)), inputs=record(at(p)), reviews=record(at([...d,"reviews"])), assumptions=record(at([...d,"assumptions"]))
+  const intakePath:Path=["candidate","research_context","auto_finance_intake"]
+  const intake=record(at(intakePath))
+  const selectedScenario=string(intake.selected_forecast_scenario)||"base"
+  const scenarioOptions:Option[]=[["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]]
+  const switchScenario=(name:string)=>{
+    if(!scenarioOptions.some(([key])=>key===name)||name===selectedScenario)return
+    let next=structuredClone(draft)
+    const currentPrefillPath:Path=[...intakePath,"scenarios",selectedScenario,"forecast_prefill","inputs"]
+    const currentPrefill=record(get(next,currentPrefillPath))
+    const currentInputs=record(get(next,p))
+    const storedCurrent={...currentPrefill,...currentInputs}
+    next=put(next,currentPrefillPath,storedCurrent)
+    const targetPrefill=record(get(next,[...intakePath,"scenarios",name,"forecast_prefill"]))
+    if(!kind&&targetPrefill.kind)next=put(next,[...d,"kind"],targetPrefill.kind)
+    const proposed=record(targetPrefill.inputs)
+    const nextInputs:Obj={...currentInputs}
+    for(const key of new Set([...Object.keys(storedCurrent),...Object.keys(proposed)])){
+      if(["base_year","horizon_years"].includes(key)&&!(key in proposed))continue
+      if(key in proposed)nextInputs[key]=proposed[key]
+      else delete nextInputs[key]
+    }
+    next=put(next,p,nextInputs)
+    next=put(next,[...intakePath,"selected_forecast_scenario"],name)
+    setDraft(next);onDirty(JSON.stringify(next)!==JSON.stringify(original));setError("")
+  }
   const events=list(model.events).map(record), flows=list(model.cash_flows).map(record)
+  const activeKind=kind||string(intake.multi_year_forecast&&record(intake.multi_year_forecast).suggested_demand_kind)||"chronic"
+  const inputUnits:Record<string,string>={
+    existing_eligible:"patients",new_eligible_annual:"patients_per_year",
+    eligible_episodes_annual:"episodes_per_year",eligible_due_annual:"courses_per_year",
+    access_fraction:"fraction",share_fraction:"fraction",
+    units_per_month:["chronic","staged"].includes(activeKind)?"packs_per_active_patient_month":"packs_per_course",
+    duration_months:"months",monthly_discontinuation_fraction:"fraction",
+    net_price_per_unit:"RUB_per_pack",variable_cost_per_unit:"RUB_per_treatment_unit",
+    royalty_fraction:"fraction",fixed_annual_cost:"RUB_per_year",
+    base_year:"calendar_year",horizon_years:"years",
+    access_fraction_by_year:"fraction",share_fraction_by_year:"fraction",
+  }
+  const stampEvidence=(value:unknown,scenario:string,unit:string):Obj=>{
+    const row=record(value)
+    if(row.status==="missing"||row.value==null)return row
+    const status=string(row.status)
+    const provenance=string(row.provenance_tier)||(status==="scenario"?"manual_scenario":status==="verified"?"direct":"source_estimate")
+    const confidence=string(row.confidence)||(status==="scenario"?"low":"medium")
+    const method=string(row.method)||(status==="scenario"?"User-entered scenario assumption.":"")
+    return {
+      ...row,
+      ...(string(row.unit)||unit?{unit:string(row.unit)||unit}:{}),
+      confidence,provenance_tier:provenance,
+      usable_in_financial_model:true,scenario_id:scenario,intake_scenario:scenario,
+      ...(method?{method}:{}),
+    }
+  }
+  const stampInputs=(value:Obj,scenario:string):Obj=>{
+    const out:Obj={}
+    for(const [key,raw] of Object.entries(value)){
+      if(Array.isArray(raw))out[key]=raw.map(entry=>stampEvidence(entry,scenario,inputUnits[key]||"fraction"))
+      else if(raw!==null&&typeof raw==="object")out[key]=stampEvidence(raw,scenario,inputUnits[key]||"")
+      else out[key]=raw
+    }
+    return out
+  }
   // The forecast engine accepts one evidence object per year for both annual profiles.
   const profiles=["access_fraction_by_year","share_fraction_by_year"]
   const profileLabels:Record<string,string>={
@@ -177,16 +328,44 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
       for(const [n,row] of events.entries())validateEvidence(row.conditional_probability,"Событие "+(n+1))
       for(const [n,row] of flows.entries())validateEvidence(row.amount,"Денежный поток "+(n+1))
       if(!dirty)return
+      // Stamp only values that passed editor validation; unknown values remain missing.
+      // Persist the active scenario independently before applying the packet.
+      let next=structuredClone(draft)
+      const stampedInputs=stampInputs(inputs,selectedScenario)
+      next=put(next,p,stampedInputs)
+      if(intake.schema){
+        const scenarioInputsPath:Path=[...intakePath,"scenarios",selectedScenario,"forecast_prefill","inputs"]
+        const existing=record(get(next,scenarioInputsPath))
+        next=put(next,scenarioInputsPath,{...existing,...stampedInputs})
+      }
+      const stampedAssumptions:Obj={}
+      for(const [key,value] of Object.entries(assumptions))stampedAssumptions[key]=stampEvidence(value,selectedScenario,inputUnits[key]||"")
+      next=put(next,[...d,"assumptions"],stampedAssumptions)
+      for(const [owner] of owners){
+        const rate=at([...m,"discount_rate",owner])
+        next=put(next,[...m,"discount_rate",owner],stampEvidence(rate,selectedScenario,"fraction"))
+      }
+      for(const [index,event] of events.entries()){
+        next=put(next,[...m,"events",index,"conditional_probability"],stampEvidence(event.conditional_probability,selectedScenario,"fraction"))
+      }
+      for(const [index,flow] of flows.entries()){
+        const currency=string(flow.currency)||string(model.currency)||string(at([...i,"currency"]))||"RUB"
+        next=put(next,[...m,"cash_flows",index,"amount"],stampEvidence(flow.amount,selectedScenario,currency))
+      }
       // The clinical identity bundle is not edited by this form. All changed
       // financial assumptions require a fresh explicit commercial approval.
-      const next=put(draft,["candidate","review"],{status:"pending"})
+      next=put(next,["candidate","review"],{status:"pending"})
       apply(next);onDirty(false)
     }catch(e){setError((e as Error).message)}
   }
   return <section aria-label="Финансовые предпосылки" className="my-4">
     <h2>Финансовые предпосылки</h2>
-    <p className="caption">Заполни только проверенные входы. Доля 0,2 означает 20%. Сценарии не являются рыночным фактом; неизвестное значение оставь пустым. Новые значения не переносятся из предварительного досье. После применения требуется второе подтверждение.</p>
+    <p className="caption">Доля 0,2 означает 20%. Автоматически перенесённые числа имеют статус сценария; проверь источники и допущения. Неизвестное значение остаётся пустым. После применения требуется второе подтверждение.</p>
     <fieldset disabled={disabled}>
+      {!!intake.schema&&<div className="line my-3">
+        <Choice label="Сценарий автоматического заполнения" value={selectedScenario} options={scenarioOptions} change={switchScenario}/>
+        <p className="caption">Правки сохраняются отдельно для выбранного сценария. При переключении загружаются его собственные входы; базовый год и горизонт остаются общими. Это выбор входов одного расчёта, не автоматическое сравнение маршрутов.</p>
+      </div>}
       <details open><summary>Пациенты, доступ, назначения, цена</summary>
         {choice([...d,"kind"],"Тип спроса",kinds)}
         {!kind&&<p className="caption">Выбери тип спроса для соответствующих единиц популяции.</p>}

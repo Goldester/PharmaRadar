@@ -28,6 +28,15 @@ class Snapshot:
 class SourceError(RuntimeError):
     pass
 
+def source_failure_kind(exc):
+    """Stable failure classification, separate from successful zero matches."""
+    kind = getattr(exc, "source_outcome", None)
+    if kind in {"timeout", "source_unavailable", "source_budget_exhausted", "invalid_response"}:
+        return kind
+    if isinstance(exc, TimeoutError) or isinstance(getattr(exc, "reason", None), TimeoutError):
+        return "timeout"
+    return "invalid_response" if isinstance(exc, ValueError) else "source_unavailable"
+
 
 class SourceClient:
     def __init__(self, cache, offline=False, timeout=20):

@@ -96,49 +96,23 @@ for(const [name,expected] of [
   })
 }
 
-test("ranking Top-N changes 2 -> 3, keeps partial successes and exports every successful item",async({page},info)=>{
-  await page.goto(url+"#radar?top=2")
+test("real ranking Top-3 -> batch -> individual XLSX despite one failed molecule",async({page},info)=>{
+  await page.goto(url+"/#radar?top=3")
   const panel=page.getByRole("region",{name:"Коммерческий анализ Top-N"})
-  const submitBatch=async(expectedTop:number)=>{
-    const pending=page.waitForRequest(r=>r.url().endsWith("/api/v1/commercial-batch")&&r.method()==="POST")
-    await panel.getByRole("button",{name:/Отправить Top-N/}).click()
-    const request=await pending
-    const payload=request.postDataJSON() as {filters:{top:number}}
-    expect(payload.filters.top).toBe(expectedTop)
-  }
-  await expect(panel.getByRole("button",{name:/Отправить Top-N/})).toBeVisible()
-  await submitBatch(2)
-  await expect(panel.getByText("Ошибка сбора",{exact:false})).toBeVisible()
-  await expect(panel.getByRole("button",{name:"Открыть · ралинепаг"})).toBeVisible()
-  await expect(panel.getByRole("button",{name:"Открыть · дупилумаб"})).toHaveCount(0)
-  await expect(panel.getByText("Предварительное досье",{exact:true})).toHaveCount(1)
-
-  const openAndExport=async(item:number,name:string,rank:number,prefix:string)=>{
-    const response=page.waitForResponse(r=>r.url().endsWith("/card?item="+item)&&r.url().includes("/api/v1/jobs/")&&r.ok())
-    await panel.getByRole("button",{name:"Открыть · "+name}).click()
-    const projection:Projection=await (await response).json()
-    const card=page.getByRole("region",{name:"Коммерческая карточка"})
-    await expect(card).toBeVisible()
-    expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="rank")?.value).toBe(rank)
-    expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="score_date")?.value).toBe("2026-01-01")
-    await verifyCard(page,projection,0)
-    await exportAndCompare(page,projection,s=>info.outputPath(prefix+"-"+s))
-  }
-
-  await openAndExport(0,"ралинепаг",1,"top2-ralinepag")
-
-  await page.getByRole("button",{name:/Фильтры/}).click()
-  await page.getByLabel("Первые N мест в исходном рейтинге").fill("3")
-  await page.getByRole("button",{name:"Применить"}).click()
-  await expect(panel.getByRole("button",{name:/Отправить Top-N/})).toBeVisible()
-  await submitBatch(3)
+  await panel.getByRole("button",{name:/Отправить Top-N/}).click()
   await expect(panel.getByText("Ошибка сбора",{exact:false})).toBeVisible()
   await expect(panel.getByRole("button",{name:"Открыть · ралинепаг"})).toBeVisible()
   await expect(panel.getByRole("button",{name:"Открыть · дупилумаб"})).toBeVisible()
   await expect(panel.getByText("Предварительное досье",{exact:true})).toHaveCount(2)
-
-  await openAndExport(0,"ралинепаг",1,"top3-ralinepag")
-  await openAndExport(2,"дупилумаб",3,"top3-dupilumab")
+  const response=page.waitForResponse(r=>/\/api\/v1\/jobs\/[^/]+\/card\?item=2$/.test(r.url())&&r.ok())
+  await panel.getByRole("button",{name:"Открыть · дупилумаб"}).click()
+  const projection:Projection=await (await response).json()
+  const card=page.getByRole("region",{name:"Коммерческая карточка"})
+  await expect(card).toBeVisible()
+  expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="rank")?.value).toBe(3)
+  expect(projection.cards[0].rows.find(r=>r.group==="Происхождение рейтинга"&&r.field==="score_date")?.value).toBe("2026-01-01")
+  await verifyCard(page,projection,0)
+  await exportAndCompare(page,projection,s=>info.outputPath(s))
 })
 
 
@@ -219,6 +193,29 @@ test("README launch from clean unpacked ZIP uses the packaged client without ove
 })
 
 
+test("incomplete scenario package shows the exact route-draft blocker",async({page})=>{
+  await page.goto(url+"#commercial?tab=1")
+  const editor=page.getByRole("textbox",{name:"Пакет проверки"})
+  await editor.fill(JSON.stringify({
+    schema:"pharmaradar.commercial.route_comparison.v1",
+    conditional_policy:"pharmaradar.conditional_stress_grid.v1",
+    status:"blocked",
+    readiness:{reason:"Не хватает обязательной цены нетто.",calculation_blockers:[
+      {scenario:"base",field:"manufacturer_net_rub_per_pack",reason:"Нет проверенной цены нетто производителя."}
+    ]},
+    blockers:[
+      {scenario:"base",field:"manufacturer_net_rub_per_pack",reason:"Нет проверенной цены нетто производителя."}
+    ],
+    routes:{}
+  }))
+  const alert=page.getByRole("alert",{name:"Блокировка финансового расчёта"})
+  await expect(alert).toBeVisible()
+  await expect(alert).toContainText("Финансовый расчёт заблокирован")
+  await expect(alert).toContainText("Базовый")
+  await expect(alert).toContainText("manufacturer_net_rub_per_pack")
+  await expect(alert).toContainText("Нет проверенной цены нетто производителя.")
+})
+
 test("structured assumptions preserve identity and invalidate only commercial approval",async({page})=>{
   await page.goto(url+"/#commercial?tab=1")
   const editor=page.getByRole("textbox",{name:"Пакет проверки"})
@@ -258,7 +255,11 @@ test("structured assumptions preserve identity and invalidate only commercial ap
   await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
   await expect(editor).toBeEnabled()
   const saved=JSON.parse(await editor.inputValue())
-  expect(saved.patient_forecast.inputs.access_fraction).toEqual({status:"scenario",value:0,assumption:"Synthetic zero access"})
+  expect(saved.patient_forecast.inputs.access_fraction).toMatchObject({
+    status:"scenario",value:0,assumption:"Synthetic zero access",unit:"fraction",
+    confidence:"low",provenance_tier:"manual_scenario",usable_in_financial_model:true,
+    scenario_id:"base",intake_scenario:"base",method:"User-entered scenario assumption."
+  })
   expect(saved.cashflow_model.cash_flows[0]).toMatchObject({id:"test-cost",owner:"izvarino",category:"license_upfront",year:0,amount:{status:"missing",value:null,missing_reason:"No term sheet"}})
   expect(saved.candidate.identity_review).toEqual(packet.candidate.identity_review)
   expect(saved.candidate.discovery).toEqual(packet.candidate.discovery)

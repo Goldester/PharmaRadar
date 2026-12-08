@@ -23,10 +23,51 @@ def run(client, *, timeout=150, **operation):
         if job["status"] == "done":
             return job["result"]
         if job["status"] in ("failed", "cancelled"):
-            return {"job_status": job["status"], "error": job["error"]}
+            partial = job.get("partial") or {}
+            return {
+                "job_status": job["status"],
+                "error": job["error"],
+                "_acceptance_diagnostics": {
+                    "status": job.get("status"),
+                    "progress": job.get("progress"),
+                    "partial_stages": list(partial),
+                    "active_request": partial.get("Активный запрос к источнику"),
+                    "n18_local_cq": partial.get("N18 · локальные CQ"),
+                    "n18_full_text": partial.get("N18 · curated full text"),
+                    "source_receipts": [
+                        {k: row[k] for k in ("url", "status", "source_outcome", "error", "sha256") if k in row}
+                        for row in (partial.get("Источники") or [])[-12:]
+                        if isinstance(row, dict)
+                    ],
+                },
+            }
         sleep(0.5)
+    # Capture the server snapshot before cancellation. In particular, keep the
+    # last completed progress stage and country/source previews for a timed-out
+    # live acceptance run; otherwise a timeout erases the only useful evidence.
+    snapshot = client.get(url).json()
+    if snapshot.get("status") == "done":
+        return snapshot["result"]
+    partial = snapshot.get("partial") or {}
+    diagnostics = {
+        "status": snapshot.get("status"),
+        "progress": snapshot.get("progress"),
+        "partial_stages": list(partial),
+        "active_request": partial.get("Активный запрос к источнику"),
+        "n18_local_cq": partial.get("N18 · локальные CQ"),
+        "n18_full_text": partial.get("N18 · curated full text"),
+        "source_receipts": [
+            {k: row[k] for k in ("url", "status", "source_outcome", "error", "sha256") if k in row}
+            for row in (partial.get("Источники") or [])[-12:]
+            if isinstance(row, dict)
+        ],
+    }
     client.delete(url, headers={"X-PharmaRadar": "1"}).raise_for_status()
-    return {"job_status": "timeout"}
+    return {
+        "job_status": "timeout",
+        "error": snapshot.get("error"),
+        "_acceptance_diagnostics": diagnostics,
+    }
 
 
 def source_states(rows):

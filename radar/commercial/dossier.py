@@ -1290,6 +1290,10 @@ def build_route_comparison(payload, *, allow_demo=False):
         raise ValueError("demo_profile approvals are valid only in the demo profile")
     if not isinstance(payload, dict) or payload.get("schema") != ROUTE_COMPARISON_SCHEMA:
         raise ValueError("Expected route comparison envelope")
+    from .auto_route_draft import POLICY, NOTICE, validate_conditional_ledger, conditional_threshold
+    conditional = payload.get("conditional_policy") == POLICY
+    if payload.get("conditional_policy") and not conditional:
+        raise ValueError("Unsupported conditional policy")
     options = payload.get("routes")
     if not isinstance(options, dict) or not options or set(options) - set(COMPARISON_ROUTES):
         raise ValueError("Unknown or missing route identifiers")
@@ -1311,6 +1315,15 @@ def build_route_comparison(payload, *, allow_demo=False):
         cases = option.get("cases")
         if not isinstance(cases, dict) or set(cases) != set(SCENARIO_NAMES):
             raise ValueError("Each modelled route requires all three scenarios")
+        for name in SCENARIO_NAMES:
+            case = cases[name]
+            context = ((case.get("candidate") or {}).get("research_context") or {}).get("conditional_model") or {}
+            if conditional or context:
+                if not conditional or context.get("policy_version") != POLICY:
+                    raise ValueError("Conditional case requires matching envelope policy")
+                if "conditional_refusal" not in case or case["conditional_refusal"] != payload.get("refusal"):
+                    raise ValueError("Conditional no-project baseline changed after approval")
+                validate_conditional_ledger(case, route, name)
         # Existing pipeline verifies BOTH digests and all evidence, not merely the envelope.
         try:
             result = build_scenarios(dict(schema=SCENARIO_SCHEMA, cases=cases), allow_demo=allow_demo)
@@ -1404,20 +1417,25 @@ def build_route_comparison(payload, *, allow_demo=False):
         comparable, excluded = _decision_comparables(rankings[name]["izvarino"], rows, name, baseline)
         if comparable:
             scenario_priority[name] = comparable[0]["route"]
-        elif baseline.get("expected_npv") is not None:
+        elif baseline.get("expected_npv") is not None and not conditional:
             scenario_priority[name] = "no_project"
         else:
             scenario_priority[name] = None
         priority_exclusions[name] = excluded
         if name == "base":
             study_order = comparable
-    if not study_order and baseline.get("expected_npv") is not None:
+    if not study_order and baseline.get("expected_npv") is not None and not conditional:
         study_order = [dict(route="no_project", expected_npv=baseline["expected_npv"], delta_to_no_project=0)]
     first_route = scenario_priority.get("base")
     break_even = {
         route: _break_even_thresholds(calculations[route]["cases"]["base"])
         for route in calculations
     }
+    if conditional:
+        for route, calculation in calculations.items():
+            threshold = conditional_threshold(calculation["cases"]["base"])
+            if threshold is not None:
+                break_even[route] = threshold
     for route, row in rows.items():
         if route not in break_even:
             break_even[route] = dict(status="not_modelled", blockers=[row.get("reason") or "Route packet not supplied"],
@@ -1484,7 +1502,35 @@ def build_route_comparison(payload, *, allow_demo=False):
                        "Changed costs, access, price or financing assumptions"],
         note="Expected NPV is probability-weighted only where the cash-flow engine confirms a complete relevant event-probability model. Scenario cases are not probability weights.",
     )
+    if conditional:
+        numerical = {}
+        for name in SCENARIO_NAMES:
+            candidates = []
+            for route, item in rows.items():
+                scenario = item["scenarios"].get(name)
+                if not scenario or scenario["feasibility"]["status"] == "blocked":
+                    continue
+                company = scenario["perspectives"]["izvarino"]
+                partner = scenario["perspectives"]["manufacturing_partner"]
+                if company["status"] != "complete" or company.get("expected_npv") is None:
+                    continue
+                if route == "localization" and partner["status"] != "complete":
+                    continue
+                candidates.append(dict(route=route, expected_npv=company["expected_npv"],
+                    feasibility_status=scenario["feasibility"]["status"],
+                    partner_expected_npv=partner.get("expected_npv"),
+                    blockers=route_blockers[route]["blockers"]))
+            if baseline.get("expected_npv") is not None:
+                candidates.append(dict(route="no_project", expected_npv=baseline["expected_npv"],
+                    feasibility_status="scenario_assumption", partner_expected_npv=None,
+                    blockers=["Confirm no incremental obligations."]))
+            candidates.sort(key=lambda x: (-x["expected_npv"], x["route"]))
+            numerical[name] = dict(first=candidates[0] if candidates else None, order=candidates)
+        decision["conditional_scenario_priority"] = numerical
+        decision["conditional_notice"] = NOTICE
+        decision["next_action"] = "Compare hypothetical economics, then verify the leading route's actual cohort, price, terms, rights and partner economics. No conditional ranking is a feasible-route approval."
     return dict(schema=ROUTE_COMPARISON_SCHEMA, status="reviewed_comparison_not_decision",
+                **({"conditional_policy": POLICY, "conditional_notice": NOTICE} if conditional else {}),
                 **({"demo_profile": True, "demo_disclaimer": payload.get("demo_disclaimer")}
                    if payload.get("demo_profile") is True else {}),
                 basis={**basis, "demand_population_basis": demand_population_basis},
