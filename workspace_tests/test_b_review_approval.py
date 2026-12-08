@@ -91,4 +91,48 @@ class ReviewApprovalTests(unittest.TestCase):
             )
 
 
+    def test_identity_replay_allows_only_same_failed_chembl_query_to_be_offline_miss(self):
+        original = {
+            "schema": "pharmaradar.commercial.identity_resolution.v1",
+            "query": "осимертиниб",
+            "status": "unresolved",
+            "clinical_search_terms": ["osimertinib"],
+            "errors": [
+                {"source": "ChEMBL", "query": "osimertinib",
+                 "error": "www.ebi.ac.uk · истекло время ожидания ответа"},
+                {"source": "ChEMBL", "query": "osimerthinib",
+                 "error": "www.ebi.ac.uk · Повторные сбои поставщика. Повтори этап позднее."},
+            ],
+        }
+        replayed = deepcopy(original)
+        for row in replayed["errors"]:
+            row["error"] = "No cached response; offline mode"
+        self.assertTrue(direct_review._replayed_identity(original, replayed))
+
+        changed_query = deepcopy(replayed)
+        changed_query["errors"][0]["query"] = "other molecule"
+        self.assertFalse(direct_review._replayed_identity(original, changed_query))
+
+        changed_source = deepcopy(replayed)
+        changed_source["errors"][0]["source"] = "ClinicalTrials.gov"
+        self.assertFalse(direct_review._replayed_identity(original, changed_source))
+
+        changed_error_kind = deepcopy(replayed)
+        changed_error_kind["errors"][0]["error"] = "ChEMBL ID did not confirm the crosswalk"
+        self.assertFalse(direct_review._replayed_identity(original, changed_error_kind))
+
+        changed_identity = deepcopy(replayed)
+        changed_identity["clinical_search_terms"] = ["another molecule"]
+        self.assertFalse(direct_review._replayed_identity(original, changed_identity))
+
+        changed_status = deepcopy(replayed)
+        changed_status["status"] = "unique_source_candidate"
+        self.assertFalse(direct_review._replayed_identity(original, changed_status))
+
+        successful_replay = deepcopy(replayed)
+        successful_replay["errors"] = []
+        successful_replay["chembl"] = {"exact": [{"chembl_id": "CHEMBL123"}]}
+        self.assertFalse(direct_review._replayed_identity(original, successful_replay))
+
+
 if __name__=="__main__": unittest.main()
