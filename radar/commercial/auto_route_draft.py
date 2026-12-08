@@ -238,7 +238,8 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         ("base_year", start, "calendar_year", "First conditional launch calendar year."),
         ("horizon_years", horizon, "years", "Explicit multi-year sensitivity horizon."),
     ):
-        raw = deepcopy(manual[field]) if field in manual else _assumption(value, field, detail, tier="stress")
+        raw = (deepcopy(manual[field]) if field in manual and manual[field].get("status") != "missing"
+               else _assumption(value, field, detail + " Default calendar convention; editable before approval.", tier="stress"))
         if (raw.get("status") not in ("verified", "estimate", "scenario")
                 or _number(raw.get("value")) is None
                 or raw.get("usable_in_financial_model") is not True
@@ -455,7 +456,10 @@ def build_route_draft(packet, *, as_of=None):
     manual = _manual_inputs(packet, selected_scenario)
     def accounting_value(field, default, unit):
         record = manual.get(field)
-        if record is None:
+        # Intake deliberately marks the calendar settings missing until a user
+        # chooses them. The conditional model has a visible, editable default
+        # calendar convention; it is not a clinical or source-derived fact.
+        if record is None or record.get("status") == "missing":
             return default
         if (record.get("status") not in ("verified", "estimate", "scenario")
                 or _number(record.get("value")) is None

@@ -58,6 +58,20 @@ def _same_text(left, right):
     )
 
 
+def _same_indication(left, right):
+    """Compare indication labels without treating unrelated indications as aliases."""
+    aliases = {
+        "pah": "pulmonary arterial hypertension",
+        "pulmonary arterial hypertension": "pulmonary arterial hypertension",
+    }
+    def canonical(value):
+        if not isinstance(value, str):
+            return None
+        normalized = " ".join(value.casefold().replace("ё", "е").split())
+        return aliases.get(normalized, normalized)
+    return canonical(left) is not None and canonical(left) == canonical(right)
+
+
 def _number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float, str)):
         return None
@@ -576,7 +590,7 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
     # revenue contract produces missing inputs, never an invented fact.
     contract_scope = _mapping(contract.get("scope"))
     contract_indication = contract_scope.get("indication")
-    if contract_indication is not None and not _same_text(contract_indication, indication):
+    if contract_indication is not None and not _same_indication(contract_indication, indication):
         raise ValueError(
             "Revenue contract indication does not match the selected indication "
             + "(contract=" + repr(contract_indication) + "; selected=" + repr(indication) + ")"
@@ -584,7 +598,7 @@ def build_auto_finance_intake(draft, indication, nct, *, as_of=None):
 
     scope_ok = (
         str(cohort_scope.get("territory") or "").upper() == "RU"
-        and _same_text(cohort_scope.get("indication"), indication)
+        and _same_indication(cohort_scope.get("indication"), indication)
     )
     protocol_ok = _protocol_verified(protocol)
     actual = _mapping(contract.get("actual_estimate"))

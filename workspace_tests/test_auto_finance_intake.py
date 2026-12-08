@@ -281,6 +281,16 @@ class AutoFinanceIntakeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Revenue contract indication does not match"):
             build_auto_finance_intake(draft, INDICATION, NCT, as_of="2026-12-05")
 
+    def test_pah_abbreviation_matches_expanded_revenue_contract_indication(self):
+        draft = _draft()
+        row = draft["indication_dossiers"][0]
+        row["indication"] = "PAH"
+        row["preliminary_potential"]["indication_funnel"]["cohort_estimate"]["scope"]["indication"] = "PAH"
+        row["preliminary_potential"]["revenue_contract"]["scope"]["indication"] = "pulmonary arterial hypertension"
+        intake = build_auto_finance_intake(draft, "PAH", NCT, as_of="2026-12-08")
+        self.assertEqual(intake["scope"]["indication"], "PAH")
+        self.assertEqual(intake["scope"]["contract_scope"]["indication"], "pulmonary arterial hypertension")
+
     def test_scenario_range_contract_is_attached_without_promoting_facts(self):
         draft = _draft()
         actual_before = deepcopy(

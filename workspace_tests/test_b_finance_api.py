@@ -266,6 +266,12 @@ class FinanceApiTests(unittest.TestCase):
                     forecast_inputs["net_price_per_unit"]["value"],
                     {"pessimistic": 1000, "base": 12345, "optimistic": 100000}[name],
                 )
+                for field, unit in (("base_year", "calendar_year"), ("horizon_years", "years")):
+                    record = forecast_inputs[field]
+                    self.assertEqual(record["unit"], unit)
+                    self.assertEqual(record["scenario_id"], name)
+                    self.assertTrue(record["usable_in_financial_model"])
+                    self.assertEqual(record["status"], "scenario")
                 signatures.add((
                     forecast_inputs["existing_eligible"]["value"],
                     forecast_inputs["new_eligible_annual"]["value"],

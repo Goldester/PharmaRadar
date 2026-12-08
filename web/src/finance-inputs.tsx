@@ -227,7 +227,7 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
   const ev=(path:Path,label:string,max?:number,min=0,step="any")=><EvidenceField label={label} value={at(path)} change={v=>change(path,v)} max={max} min={min} step={step}/>
   const kind=string(at([...d,"kind"])), model=record(at(m)), inputs=record(at(p)), reviews=record(at([...d,"reviews"])), assumptions=record(at([...d,"assumptions"]))
   const intakePath:Path=["candidate","research_context","auto_finance_intake"]
-  const intake=record(at(intakePath)), scenarioRows=record(intake.scenarios)
+  const intake=record(at(intakePath))
   const selectedScenario=string(intake.selected_forecast_scenario)||"base"
   const scenarioOptions:Option[]=[["pessimistic","Пессимистичный"],["base","Базовый"],["optimistic","Оптимистичный"]]
   const switchScenario=(name:string)=>{
