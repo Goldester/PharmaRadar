@@ -860,11 +860,38 @@ def build(store, request, job):
     ):
         docs, rows = source.checked_facts(s)
         if country == "JP":
+            if code == "N18":
+                job.preview("N18 · локальные CQ", {
+                    "document_ids": [doc.get("id") for doc in docs],
+                    "rows": [
+                        {
+                            "doc_id": row.get("doc_id"),
+                            "locator": row.get("locator"),
+                            "review_status": row.get("review_status"),
+                            "line_status": row.get("line_status"),
+                        }
+                        for row in rows
+                    ],
+                })
             for doc in docs:
                 if doc.get("full_text_status") == "public_full_text_available_pending_runtime_fetch":
                     if request.full_text:
                         job.progress("Europe PMC fullTextXML · " + str(doc.get("pmcid") or "curated record"))
                         fetch_curated_oa_full_text(doc, net)
+                        job.preview("N18 · curated full text", {
+                            "pmid": doc.get("pmid"),
+                            "pmcid": doc.get("pmcid"),
+                            "status": doc.get("full_text_status"),
+                            "source_outcome": doc.get("full_text_source_outcome"),
+                            "sha256": doc.get("full_text_sha256"),
+                            "license": doc.get("full_text_license"),
+                            "error": doc.get("full_text_error"),
+                            "source": {
+                                key: doc.get("full_text_source", {}).get(key)
+                                for key in ("url", "status", "source_outcome", "error", "sha256", "retrieved_at")
+                                if doc.get("full_text_source", {}).get(key) is not None
+                            },
+                        })
                         job.progress("Europe PMC fullTextXML завершён · " + str(doc.get("pmcid") or "curated record"))
                     else:
                         doc["full_text_status"] = "not_requested"
