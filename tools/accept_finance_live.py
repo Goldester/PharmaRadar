@@ -19,7 +19,8 @@ from openpyxl import load_workbook
 
 from pharmaradar.api import create_app
 from pharmaradar.review_approval import CHECKS
-from radar.commercial.auto_route_draft import ROUTES, ROUTE_NAMES, SCENARIOS, POLICY
+from radar.commercial.auto_route_draft import ROUTES, SCENARIOS, POLICY
+from radar.commercial.xlsx_export import ROUTE_NAMES
 
 HEADERS = {"X-PharmaRadar": "1"}
 CASES = (("осимертиниб", "NCT07363252"), ("ралинепаг", "NCT03626688"))

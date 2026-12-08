@@ -105,7 +105,8 @@ class FinanceApiTests(unittest.TestCase):
     def test_conditional_route_draft_two_approvals_and_standard_xlsx(self):
         from io import BytesIO
         from openpyxl import load_workbook
-        from radar.commercial.auto_route_draft import POLICY, ROUTES, ROUTE_NAMES, SCENARIOS
+        from radar.commercial.auto_route_draft import POLICY, ROUTES, SCENARIOS
+        from radar.commercial.xlsx_export import ROUTE_NAMES
         from radar.commercial.scenario_ranges import FIELD_UNITS, build_scenario_ranges
 
         def attach_complete_intake(packet):
