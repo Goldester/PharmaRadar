@@ -96,7 +96,10 @@ class Network:
         return bool(
             self.europe_pmc_budget
             and parsed.hostname == "www.ebi.ac.uk"
-            and parsed.path.startswith("/europepmc/")
+            # Bound optional search calls together. Curated fullTextXML is a
+            # separately identified, single-document retrieval with its own
+            # bounded three-attempt network timeout; do not starve it behind searches.
+            and parsed.path.rstrip("/").endswith("/search")
         )
 
     def _literature_timeout(self, url, timeout):

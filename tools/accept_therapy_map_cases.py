@@ -144,6 +144,7 @@ def therapy_detail(result):
         ],
     )
     summary["source_diagnostics"] = result.get("_acceptance_diagnostics")
+    summary["literature_budget"] = result.get("literature_budget")
     return summary
 
 

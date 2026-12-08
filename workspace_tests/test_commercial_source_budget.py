@@ -12,6 +12,7 @@ from radar.commercial.sources import source_failure_kind
 
 BASE = "https://www.ebi.ac.uk/europepmc/webservices/rest/search?query="
 EPMC = BASE + "synthetic"
+FULL_TEXT = "https://www.ebi.ac.uk/europepmc/webservices/rest/PMC11116248/fullTextXML"
 CHEMBL = "https://www.ebi.ac.uk/chembl/api/data/molecule.json"
 
 
@@ -64,6 +65,8 @@ class CommercialSourceBudgetTests(unittest.TestCase):
                 self.net._literature_timeout(EPMC, 15)
             self.assertEqual(source_failure_kind(raised.exception), "source_budget_exhausted")
             self.assertEqual(self.net._literature_timeout(CHEMBL, 15), 15)
+            self.assertFalse(self.net._limited_literature(FULL_TEXT))
+            self.assertEqual(self.net._literature_timeout(FULL_TEXT, 40), 40)
         report = self.net.literature_budget_report()
         self.assertEqual(report["attempts"], 2)
         self.assertEqual(report["skipped_budget"], 1)
