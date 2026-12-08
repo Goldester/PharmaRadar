@@ -437,12 +437,90 @@ def build_route_draft(packet, *, as_of=None):
 
 
 def validate_conditional_ledger(case, route, scenario):
-    """Require the signed recurring cost schedule to match the signed demand inputs."""
+    """Require usable signed scenario inputs and the recurring cost schedule to match."""
     context = _mapping(_mapping(case["candidate"].get("research_context")).get("conditional_model"))
     if context.get("policy_version") != POLICY or context.get("route") != route or context.get("scenario") != scenario:
         raise ValueError("Conditional policy, route or scenario mismatch")
     inputs = case["patient_forecast"]["inputs"]
     kind = case["candidate"]["review_decisions"]["kind"]
+    intake = _mapping(_mapping(case["candidate"].get("research_context")).get("auto_finance_intake"))
+    range_set = _mapping(intake.get("scenario_ranges"))
+    readiness = _mapping(range_set.get("readiness"))
+    scenario_set = _mapping(_mapping(range_set.get("scenarios")).get(scenario))
+    if readiness.get("can_calculate_npv") is not True:
+        raise ValueError("Conditional route NPV blocked: scenario-range readiness is incomplete")
+    if scenario_set.get("usable_in_financial_model") is not True:
+        raise ValueError("Conditional route NPV blocked: selected scenario is not usable in the financial model")
+
+    required_inputs = (*REQUIRED[kind], *COMMON, *COSTS)
+    if kind in ("chronic", "staged"):
+        required_inputs += ("monthly_discontinuation_fraction",)
+    unit_by_field = {
+        "existing_eligible": "patients",
+        "new_eligible_annual": "patients_per_year",
+        "eligible_episodes_annual": "episodes_per_year",
+        "eligible_due_annual": "courses_per_year",
+        "access_fraction": "fraction",
+        "share_fraction": "fraction",
+        "units_per_month": "packs_per_active_patient_month" if kind in ("chronic", "staged") else "packs_per_course",
+        "duration_months": "months",
+        "monthly_discontinuation_fraction": "fraction",
+        "net_price_per_unit": "RUB_per_pack",
+        "variable_cost_per_unit": "RUB_per_treatment_unit",
+        "royalty_fraction": "fraction",
+        "fixed_annual_cost": "RUB_per_year",
+    }
+    for field in required_inputs:
+        record = _mapping(inputs.get(field))
+        value = _number(record.get("value"))
+        if value is None:
+            raise ValueError("Conditional route NPV blocked: missing required forecast input " + field)
+        if record.get("usable_in_financial_model") is False:
+            raise ValueError("Conditional route NPV blocked: forecast input is explicitly unusable " + field)
+        if record.get("status") not in {"verified", "estimate", "scenario"}:
+            raise ValueError("Conditional route NPV blocked: unsupported forecast input status " + field)
+        if not record.get("unit") or not record.get("confidence") or not record.get("provenance_tier"):
+            raise ValueError("Conditional route NPV blocked: forecast input lacks unit, confidence or provenance " + field)
+        if record.get("status") == "scenario" and not record.get("assumption"):
+            raise ValueError("Conditional route NPV blocked: scenario rationale missing for " + field)
+        if record.get("status") in {"verified", "estimate"} and not (
+            record.get("source") and record.get("method")
+        ):
+            raise ValueError("Conditional route NPV blocked: source and method missing for " + field)
+        if record.get("intake_scenario") not in (None, scenario):
+            raise ValueError("Conditional route NPV blocked: scenario identifier mismatch for " + field)
+        if record.get("scenario_id") not in (None, scenario):
+            raise ValueError("Conditional route NPV blocked: range scenario identifier mismatch for " + field)
+
+    range_inputs = _mapping(scenario_set.get("inputs"))
+    range_to_forecast = {
+        "eligible_patients": "existing_eligible",
+        "new_eligible_annual": "new_eligible_annual",
+        "eligible_episodes_annual": "eligible_episodes_annual",
+        "eligible_due_annual": "eligible_due_annual",
+        "access_fraction": "access_fraction",
+        "share_fraction": "share_fraction",
+        "duration_months": "duration_months",
+        "monthly_discontinuation_fraction": "monthly_discontinuation_fraction",
+        "manufacturer_net_rub_per_pack": "net_price_per_unit",
+    }
+    if kind in ("chronic", "staged"):
+        range_to_forecast["packs_per_treated_patient_year"] = "units_per_month"
+    else:
+        range_to_forecast["units_per_course"] = "units_per_month"
+    for range_field, forecast_field in range_to_forecast.items():
+        ranged = _mapping(range_inputs.get(range_field))
+        actual = _mapping(inputs.get(forecast_field))
+        if actual.get("prefill_basis") != "scenario_ranges":
+            continue
+        expected = _number(ranged.get("value"))
+        if range_field == "packs_per_treated_patient_year" and expected is not None:
+            expected /= 12
+        if expected is None or actual.get("scenario_id") != scenario or not math.isclose(
+            _v(actual), expected, rel_tol=1e-9, abs_tol=1e-8
+        ):
+            raise ValueError("Conditional route NPV blocked: forecast input no longer matches scenario range " + range_field)
+
     annual = calculate_forecast(kind, inputs)["annual_schedule"]
     model = case["cashflow_model"]
     if (_v(inputs["base_year"]) != model["base_year"] + 1 or
@@ -455,17 +533,9 @@ def validate_conditional_ledger(case, route, scenario):
     expected = {}
     def expect(owner, category, year, amount):
         expected[(owner, category, year)] = amount
-    intake = _mapping(_mapping(case["candidate"].get("research_context")).get("auto_finance_intake"))
-    range_set = _mapping(intake.get("scenario_ranges"))
-    readiness = _mapping(range_set.get("readiness"))
-    scenario_set = _mapping(_mapping(range_set.get("scenarios")).get(scenario))
-    if readiness.get("can_calculate_npv") is not True:
-        raise ValueError("Conditional route NPV blocked: scenario-range readiness is incomplete")
-    if scenario_set.get("usable_in_financial_model") is not True:
-        raise ValueError("Conditional route NPV blocked: selected scenario is not usable in the financial model")
-    if any(_mapping(value).get("usable_in_financial_model") is False for value in inputs.values()):
-        raise ValueError("Conditional route NPV blocked: a forecast input is explicitly marked unusable")
     partner_cost_input = _scenario_range_input(intake, scenario, "localization.production_cogs")
+    if route == "localization" and partner_cost_input is None:
+        raise ValueError("Conditional route NPV blocked: missing localization.production_cogs scenario input")
     for row in annual:
         year = row["year_index"] + 1
         variable = row["variable_manufacturing_cost"]
@@ -473,11 +543,7 @@ def validate_conditional_ledger(case, route, scenario):
         if route == "localization":
             expect("izvarino", "manufacturing_service", year, variable)
             expect("manufacturing_partner", "manufacturing_revenue", year, variable)
-            partner_cost = (
-                row["treatment_units"] * _v(partner_cost_input)
-                if partner_cost_input is not None
-                else variable * GRID["partner_cost_fraction"][SCENARIOS.index(scenario)]
-            )
+            partner_cost = row["treatment_units"] * _v(partner_cost_input)
             expect("manufacturing_partner", "production_cogs", year, partner_cost)
         else:
             expect("izvarino", "product_cogs", year, variable)
@@ -498,7 +564,6 @@ def validate_conditional_ledger(case, route, scenario):
         seen.add(key)
     if seen != set(expected):
         raise ValueError("Conditional recurring cost rows are missing; regenerate the draft")
-
 
 def conditional_threshold(calculated):
     """Analytical threshold for the explicitly linear conditional grid only.
