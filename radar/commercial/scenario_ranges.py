@@ -19,6 +19,8 @@ ROUTES = ("development", "licensing", "localization", "rights_acquisition")
 
 FIELD_UNITS = {
     "eligible_patients": "patients_RU",
+    "new_eligible_annual": "patients_per_year",
+    "monthly_discontinuation_fraction": "fraction",
     "access_fraction": "fraction_of_eligible",
     "share_fraction": "fraction_of_accessible",
     "duration_months": "months_per_patient_course",
@@ -54,9 +56,10 @@ FIELD_UNITS = {
 
 FRACTION_FIELDS = {
     "access_fraction", "share_fraction", "royalty_fraction",
+    "monthly_discontinuation_fraction",
     "licensing.royalty", "rights_acquisition.royalty",
 }
-INTEGER_FIELDS = {"eligible_patients", "duration_months"}
+INTEGER_FIELDS = {"eligible_patients", "new_eligible_annual", "duration_months"}
 COHORT_FIELDS = {"eligible_patients"}
 NO_GENERIC_BENCHMARK = {
     "eligible_patients", "duration_months", "manufacturer_net_rub_per_pack",
