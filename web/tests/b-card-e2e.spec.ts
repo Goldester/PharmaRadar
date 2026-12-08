@@ -232,7 +232,11 @@ test("structured assumptions preserve identity and invalidate only commercial ap
   await panel.getByRole("button",{name:"Применить финансовые предпосылки"}).click()
   await expect(editor).toBeEnabled()
   const saved=JSON.parse(await editor.inputValue())
-  expect(saved.patient_forecast.inputs.access_fraction).toEqual({status:"scenario",value:0,assumption:"Synthetic zero access"})
+  expect(saved.patient_forecast.inputs.access_fraction).toMatchObject({
+    status:"scenario",value:0,assumption:"Synthetic zero access",unit:"fraction",
+    confidence:"low",provenance_tier:"manual_scenario",usable_in_financial_model:true,
+    scenario_id:"base",intake_scenario:"base",method:"User-entered scenario assumption."
+  })
   expect(saved.cashflow_model.cash_flows[0]).toMatchObject({id:"test-cost",owner:"izvarino",category:"license_upfront",year:0,amount:{status:"missing",value:null,missing_reason:"No term sheet"}})
   expect(saved.candidate.identity_review).toEqual(packet.candidate.identity_review)
   expect(saved.candidate.discovery).toEqual(packet.candidate.discovery)
