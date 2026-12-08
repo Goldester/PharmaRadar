@@ -1033,7 +1033,7 @@ def build(store, request, job):
     for p in pages.values():
         attach(p, store)
     context = population_context(store, net, s)
-    job.preview("Когортные публикации · " + code, context["literature"])
+    job.preview("Когортные публикации · " + code, context.get("literature", {}))
     result.update(
         mode="local_and_discovery",
         catalog=links.series(store),
