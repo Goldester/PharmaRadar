@@ -315,7 +315,7 @@ def _valid_candidate(record, field, unit, target, tier):
         return False
     if not _compatible(record, target, tier, field):
         return False
-    if field == "manufacturer_net_rub_per_pack":
+    if field == "manufacturer_net_rub_per_pack" and tier != "stress":
         if record.get("price_basis") != "manufacturer_net":
             return False
         if tier != "direct" and not record.get("same_presentation"):
