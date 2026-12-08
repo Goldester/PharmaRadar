@@ -412,12 +412,17 @@ class FinanceApiTests(unittest.TestCase):
                 threshold_rows=[row for row in threshold_sheet.iter_rows(min_row=2,values_only=True)
                                 if row[0]==ROUTE_NAMES[route]]
                 self.assertTrue(threshold_rows,route)
+                threshold = result["decision"]["break_even"][route]
                 self.assertAlmostEqual(
                     threshold_rows[0][6],
-                    result["decision"]["break_even"][route]["break_even_net_price_per_unit"],
+                    threshold["break_even_net_price_per_unit"],
                     places=4,
                 )
-                self.assertTrue(threshold_rows[0][13],route)
+                self.assertEqual(threshold_rows[0][7], _cell(threshold.get("price_unit")))
+                self.assertEqual(threshold_rows[0][8], _cell(threshold.get("basis")))
+                self.assertEqual(threshold_rows[0][9], _cell(threshold.get("limitation")))
+                self.assertEqual(threshold_rows[0][10], _cell(threshold.get("npv_basis")))
+                self.assertTrue(threshold_rows[0][16],route)
             book.close()
 
             stale=deepcopy(signed)
