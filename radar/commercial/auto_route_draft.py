@@ -538,8 +538,23 @@ def validate_conditional_ledger(case, route, scenario):
             raise ValueError("Conditional route NPV blocked: source and method missing for " + field)
         if record.get("intake_scenario") not in (None, scenario):
             raise ValueError("Conditional route NPV blocked: scenario identifier mismatch for " + field)
-        if record.get("scenario_id") not in (None, scenario):
+        if record.get("status") == "scenario" and record.get("scenario_id") != scenario:
             raise ValueError("Conditional route NPV blocked: range scenario identifier mismatch for " + field)
+        if record.get("status") in {"verified", "estimate"} and record.get("scenario_id") not in (None, scenario):
+            raise ValueError("Conditional route NPV blocked: source input scenario identifier mismatch for " + field)
+
+    model = case["cashflow_model"]
+    for owner, record in _mapping(model.get("discount_rate")).items():
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional route NPV blocked: discount rate is not explicitly admitted for " + owner)
+    for event in model.get("events") or []:
+        probability = _mapping(event).get("conditional_probability")
+        if not isinstance(probability, dict) or probability.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional route NPV blocked: event probability is not explicitly admitted for " + str(_mapping(event).get("id")))
+    for flow in model.get("cash_flows") or []:
+        amount = _mapping(flow).get("amount")
+        if not isinstance(amount, dict) or amount.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional route NPV blocked: cash-flow amount is not explicitly admitted for " + str(_mapping(flow).get("id")))
 
     range_inputs = _mapping(scenario_set.get("inputs"))
     range_to_forecast = {
@@ -585,6 +600,8 @@ def validate_conditional_ledger(case, route, scenario):
     partner_cost_input = _scenario_range_input(intake, scenario, "localization.production_cogs")
     if route == "localization" and partner_cost_input is None:
         raise ValueError("Conditional route NPV blocked: missing localization.production_cogs scenario input")
+    if route == "localization" and partner_cost_input.get("usable_in_financial_model") is not True:
+        raise ValueError("Conditional route NPV blocked: localization.production_cogs is not explicitly admitted")
     for row in annual:
         year = row["year_index"] + 1
         variable = row["variable_manufacturing_cost"]
