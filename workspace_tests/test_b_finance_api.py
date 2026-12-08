@@ -282,6 +282,35 @@ class FinanceApiTests(unittest.TestCase):
                 ))
             self.assertEqual(len(signatures),3)
 
+            # Reproduce the original admission bug directly: keep all 12
+            # scenario forecasts and cash-flow amounts numeric and explicitly
+            # usable, but flip the authoritative readiness flag to false.
+            # Even after both approvals for that exact packet, no NPV/XLSX may
+            # be produced while can_calculate_npv is false.
+            unready_numeric = deepcopy(draft)
+            for route in ROUTES:
+                for name in SCENARIOS:
+                    case = unready_numeric["routes"][route]["cases"][name]
+                    intake = case["candidate"]["research_context"]["auto_finance_intake"]
+                    intake["scenario_ranges"]["readiness"].update(
+                        status="partial", can_calculate_npv=False,
+                        calculation_blockers=[{
+                            "scenario": name,
+                            "field": "manufacturer_net_rub_per_pack",
+                            "reason": "QA: readiness deliberately set false while numeric inputs remain.",
+                        }],
+                    )
+            unready_identity = approve(unready_numeric,"identity")
+            self.assertEqual(unready_identity.status_code,200,unready_identity.text)
+            unready_commercial = approve(unready_identity.json(),"commercial")
+            self.assertEqual(unready_commercial.status_code,200,unready_commercial.text)
+            unready_id,unready_state = calculate_envelope(unready_commercial.json())
+            self.assertEqual(unready_state["status"],"failed",unready_state)
+            self.assertNotEqual(
+                client.get("/api/v1/jobs/"+unready_id+"/result.xlsx").status_code,200,
+                "A numerically populated packet with can_calculate_npv=false must not expose an XLSX.",
+            )
+
             for route in ROUTES:
                 cases=draft["routes"][route]["cases"]
                 self.assertEqual(set(cases),set(SCENARIOS))
