@@ -72,13 +72,48 @@ GRID_UNITS = {
 }
 
 
+FORECAST_UNITS = {
+    "base_year": "calendar_year", "horizon_years": "years",
+    "existing_eligible": "patients", "new_eligible_annual": "patients_per_year",
+    "eligible_episodes_annual": "episodes_per_year", "eligible_due_annual": "courses_per_year",
+    "access_fraction": "fraction", "share_fraction": "fraction",
+    "units_per_month": "packs_per_active_patient_month", "duration_months": "months",
+    "monthly_discontinuation_fraction": "fraction",
+    "net_price_per_unit": "RUB_per_pack", "variable_cost_per_unit": "RUB_per_treatment_unit",
+    "royalty_fraction": "fraction_of_net_sales", "fixed_annual_cost": "RUB_per_year",
+}
+RANGE_FIELDS = {
+    "existing_eligible": ("eligible_patients", "patients"),
+    "new_eligible_annual": ("new_eligible_annual", "patients_per_year"),
+    "access_fraction": ("access_fraction", "fraction"),
+    "share_fraction": ("share_fraction", "fraction"),
+    "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
+    "duration_months": ("duration_months", "months"),
+    "monthly_discontinuation_fraction": ("monthly_discontinuation_fraction", "fraction"),
+    "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
+}
+
+
+def _core_fields(kind):
+    fields = (*REQUIRED[kind], *COMMON)
+    if kind not in ("chronic", "staged"):
+        fields = tuple(field for field in fields if field != "duration_months")
+    else:
+        fields += ("monthly_discontinuation_fraction",)
+    return fields
+
+
 def _assumption(value, field, detail, *, source=None, tier="broad_stress_grid"):
     if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
         raise ValueError("Non-finite conditional input: " + field)
-    return {"value": value, "status": "scenario", "confidence": "low",
-            "provenance_tier": tier, "policy_version": POLICY,
-            "source": deepcopy(source), "method": detail,
-            "assumption": NOTICE + " " + field + ": " + detail}
+    result = {"value": value, "status": "scenario", "confidence": "low",
+              "provenance_tier": tier, "policy_version": POLICY,
+              "source": deepcopy(source), "method": detail,
+              "assumption": NOTICE + " " + field + ": " + detail,
+              "usable_in_financial_model": True, "review_required": True}
+    if field in GRID_UNITS:
+        result["unit"] = GRID_UNITS[field]
+    return result
 
 
 def _grid(field, index):
@@ -105,12 +140,65 @@ def _flow(identifier, owner, category, year, amount, *, conditional=False, trans
 
 
 def _scenario_range_input(intake, scenario_name, field):
+    """Turn a complete helper proposal into a separate review-required model input.
+
+    The range helper's own record remains usable_in_financial_model=False. This
+    copy is admitted only when it has a numeric scenario coordinate, unit,
+    provenance tier, method, assumption, confidence and matching scenario ID.
+    """
     scenarios = _mapping(_mapping(intake.get("scenario_ranges")).get("scenarios"))
     inputs = _mapping(_mapping(scenarios.get(scenario_name)).get("inputs"))
-    record = _mapping(inputs.get(field))
-    if record.get("status") != "scenario" or _number(record.get("value")) is None:
+    source_record = _mapping(inputs.get(field))
+    if source_record.get("status") != "scenario" or _number(source_record.get("value")) is None:
         return None
-    return deepcopy(record)
+    if source_record.get("scenario_id") != scenario_name:
+        return None
+    tier = source_record.get("provenance_tier")
+    if tier not in {"direct", "analog", "benchmark", "stress"}:
+        return None
+    if not source_record.get("unit") or not source_record.get("method") or not source_record.get("assumption"):
+        return None
+    if source_record.get("confidence") not in {"high", "medium", "low", "very_low"}:
+        return None
+    if tier != "stress" and not source_record.get("source"):
+        return None
+    admitted = deepcopy(source_record)
+    admitted.update(
+        usable_in_financial_model=True,
+        review_required=True,
+        admission_basis="selected_explicit_scenario_range",
+        scenario_id=scenario_name,
+    )
+    return admitted
+
+
+def _admit_forecast_input(raw, field, scenario):
+    if not isinstance(raw, dict) or _number(raw.get("value")) is None:
+        return None
+    if raw.get("usable_in_financial_model") is not True:
+        return None
+    if raw.get("status") not in {"verified", "estimate", "scenario"}:
+        return None
+    expected_unit = FORECAST_UNITS.get(field)
+    if expected_unit and raw.get("unit") != expected_unit:
+        return None
+    if raw.get("scenario_id") != scenario:
+        return None
+    tier = raw.get("provenance_tier")
+    if not isinstance(tier, str) or not tier.strip() or tier == "missing":
+        return None
+    if raw.get("status") in {"verified", "estimate"}:
+        if not raw.get("source") or not isinstance(raw.get("method"), str) or not raw["method"].strip():
+            return None
+    elif (not isinstance(raw.get("method"), str) or not raw["method"].strip()
+          or not isinstance(raw.get("assumption"), str) or not raw["assumption"].strip()):
+        return None
+    if raw.get("confidence") not in {"high", "medium", "low", "very_low"}:
+        return None
+    admitted = deepcopy(raw)
+    admitted["review_required"] = True
+    admitted["admission_basis"] = admitted.get("admission_basis") or "explicit_scenario_input"
+    return admitted
 
 
 def _derived_amount(value, field, source_record, detail):
@@ -136,88 +224,76 @@ def _manual_inputs(packet):
     selected = intake.get("selected_forecast_scenario") or "base"
     prior = _mapping(_mapping(_mapping(intake.get("scenarios")).get(selected)).get("forecast_prefill"))
     prior_inputs = _mapping(prior.get("inputs"))
-    # Preserve edits even when the editor retained the prefill provenance metadata.
-    return {k: deepcopy(v) for k, v in source.items()
-            if isinstance(v, dict) and v.get("value") is not None and v != prior_inputs.get(k)}
+    # A user edit belongs to the scenario selected in the editor, not all three.
+    manual = {k: deepcopy(v) for k, v in source.items()
+              if isinstance(v, dict) and v.get("value") is not None and v != prior_inputs.get(k)}
+    return selected, manual
+
+
+def _forecast_input_for(packet, intake, scenario, field):
+    selected, manual = _manual_inputs(packet)
+    if scenario == selected and field in manual:
+        return _admit_forecast_input(manual[field], field, scenario)
+    preferred = _mapping(_mapping(_mapping(intake.get("scenarios")).get(scenario)).get("forecast_prefill"))
+    raw = _mapping(preferred.get("inputs")).get(field)
+    admitted = _admit_forecast_input(raw, field, scenario)
+    if admitted is not None:
+        return admitted
+    mapping = RANGE_FIELDS.get(field)
+    if not mapping:
+        return None
+    range_field, unit = mapping
+    ranged = _scenario_range_input(intake, scenario, range_field)
+    if ranged is None:
+        return None
+    value = _number(ranged.get("value"))
+    if field == "units_per_month" and value is not None:
+        value /= 12
+    ranged.update(
+        value=value, unit=unit, status="scenario",
+        assumption="Conditional scenario input from PR35 ranges; expert review required. "
+                   + str(ranged.get("assumption") or ""),
+        prefill_basis="scenario_ranges", intake_scenario=scenario,
+        scenario_id=scenario, usable_in_financial_model=True,
+        review_required=True, admission_basis="selected_explicit_scenario_range",
+    )
+    return _admit_forecast_input(ranged, field, scenario)
+
+
+def _scenario_blockers(packet, intake, kind):
+    blockers = []
+    for scenario in SCENARIOS:
+        for field in _core_fields(kind):
+            if _forecast_input_for(packet, intake, scenario, field) is None:
+                range_field = RANGE_FIELDS.get(field, (None, None))[0]
+                raw = _mapping(_mapping(_mapping(_mapping(intake.get("scenario_ranges")).get("scenarios")).get(scenario)).get("inputs")).get(range_field) if range_field else None
+                reason = _mapping(raw).get("missing_reason") or _mapping(raw).get("assumption")
+                blockers.append(scenario + "." + field + ": " + str(reason or
+                    "нужно конечное число, единица, основание, уверенность и явный допуск к финансовой модели"))
+    return blockers
 
 
 def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
-    scenario = _mapping(_mapping(intake.get("scenarios")).get(name))
-    preferred = _mapping(_mapping(scenario.get("forecast_prefill")).get("inputs"))
-    manual = _manual_inputs(packet)
     fields = (*REQUIRED[kind], *COMMON, *COSTS)
     if kind in ("chronic", "staged"):
         fields += ("monthly_discontinuation_fraction",)
-    range_fields = {
-        "existing_eligible": ("eligible_patients", "patients"),
-        "access_fraction": ("access_fraction", "fraction"),
-        "share_fraction": ("share_fraction", "fraction"),
-        "units_per_month": ("packs_per_treated_patient_year", "packs_per_active_patient_month"),
-        "duration_months": ("duration_months", "months"),
-        "net_price_per_unit": ("manufacturer_net_rub_per_pack", "RUB_per_pack"),
-    }
+    core = set(_core_fields(kind))
     inputs = {}
     for field in fields:
         if field in ("variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost"):
             continue
-        if field in manual:
-            raw = manual[field]
-            if raw.get("status") not in ("verified", "estimate", "scenario"):
-                raise ValueError("Unsupported manual forecast evidence: " + field)
+        raw = _forecast_input_for(packet, intake, name, field)
+        if raw is not None:
             inputs[field] = raw
-            continue
-        raw = preferred.get(field)
-        if not isinstance(raw, dict):
-            mapping = range_fields.get(field)
-            if mapping:
-                range_field, unit = mapping
-                raw = _scenario_range_input(intake, name, range_field)
-                if raw:
-                    value = _number(raw.get("value"))
-                    if field == "units_per_month" and value is not None:
-                        value /= 12
-                    raw.update(
-                        value=value, unit=unit, status="scenario",
-                        assumption="Conditional scenario input from PR35 ranges; expert review required. "
-                                   + str(raw.get("assumption") or ""),
-                        prefill_basis="scenario_ranges", intake_scenario=name,
-                    )
-        if isinstance(raw, dict) and (field in ("access_fraction", "share_fraction") or kind == "chronic"):
-            inputs[field] = deepcopy(raw)
             continue
         if field == "duration_months" and kind not in ("chronic", "staged"):
             inputs[field] = _assumption(1, field, "Single course accounting period, not clinical duration.", tier="stress")
             inputs[field]["unit"] = "months"
-        else:
-            inputs[field] = _grid(field, index)
-    # A comparable foreign exposure is only a price anchor. Apply explicit
-    # low-confidence realization factors and the SAME model annual exposure;
-    # never copy foreign list/payer price into observed Russian net.
-    if kind == "chronic" and "net_price_per_unit" not in manual and "net_price_per_unit" not in inputs:
-        price_context = _mapping(intake.get("price_context"))
-        band = _mapping(price_context.get("foreign_comparator_reference_band"))
-        comparable = [row for row in band.get("observations", [])
-                      if isinstance(row, dict) and row.get("basis") == "52_week_equivalents"
-                      and row.get("status") == "reference_only"
-                      and row.get("unit") == "RUB_per_exposure"
-                      and _number(row.get("value")) is not None
-                      and _number(row.get("value")) > 0 and row.get("source")]
-        if comparable:
-            values = sorted(_number(row["value"]) for row in comparable)
-            anchor = (values[0], (values[0] + values[-1]) / 2, values[-1])[index]
-            factor = (.35, .55, .75)[index]
-            annual_units = 12 * _v(inputs["units_per_month"])
-            if annual_units > 0:
-                inputs["net_price_per_unit"] = _assumption(
-                    anchor * factor / annual_units, "net_price_per_unit",
-                    "Comparable foreign full-year exposure in RUB × hypothetical local net realization "
-                    + str(factor) + " / (12 × model monthly dispensing units). Not Russian net.",
-                    source=comparable, tier="comparable_reference",
-                )
-                inputs["net_price_per_unit"].update(
-                    unit="RUB_per_pack", confidence="very_low",
-                    provenance_tier="comparable_reference",
-                )
+            continue
+        if field in core:
+            raise ValueError(name + "." + field + ": required explicit scenario input is missing or unusable")
+        inputs[field] = _grid(field, index)
+
     inputs.update(
         base_year=_assumption(start, "base_year", "First conditional launch calendar year.", tier="stress"),
         horizon_years=_assumption(horizon, "horizon_years", "Explicit multi-year sensitivity horizon.", tier="stress"),
@@ -225,18 +301,25 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
     inputs["base_year"]["unit"] = "calendar_year"
     inputs["horizon_years"]["unit"] = "years"
 
+    selected, manual = _manual_inputs(packet)
     variable_field = {
         "development": "development.product_cogs",
         "localization": "localization.manufacturing_service",
         "rights_acquisition": "rights_acquisition.product_cogs",
     }.get(route, "variable_cost_per_unit")
-    variable = manual.get("variable_cost_per_unit") or _scenario_range_input(intake, name, variable_field)
+    variable_manual = manual.get("variable_cost_per_unit") if name == selected else None
+    variable = _admit_forecast_input(variable_manual, "variable_cost_per_unit", name) if variable_manual else None
+    if variable_manual is not None and variable is None:
+        raise ValueError(name + ".variable_cost_per_unit: manual input is not admissible")
+    if variable is None:
+        variable = _scenario_range_input(intake, name, variable_field)
     if variable is None:
         variable = _scenario_range_input(intake, name, "variable_cost_per_unit")
     if variable is not None:
         variable = deepcopy(variable)
         variable.update(unit="RUB_per_treatment_unit", status="scenario",
-                        prefill_basis="scenario_ranges", intake_scenario=name)
+                        prefill_basis="scenario_ranges", intake_scenario=name,
+                        scenario_id=name, usable_in_financial_model=True, review_required=True)
         inputs["variable_cost_per_unit"] = variable
     else:
         price = _v(inputs["net_price_per_unit"])
@@ -255,7 +338,12 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         "licensing": "licensing.royalty",
         "rights_acquisition": "rights_acquisition.royalty",
     }.get(route, "royalty_fraction")
-    royalty = manual.get("royalty_fraction") or _scenario_range_input(intake, name, royalty_field)
+    royalty_manual = manual.get("royalty_fraction") if name == selected else None
+    royalty = _admit_forecast_input(royalty_manual, "royalty_fraction", name) if royalty_manual else None
+    if royalty_manual is not None and royalty is None:
+        raise ValueError(name + ".royalty_fraction: manual input is not admissible")
+    if royalty is None:
+        royalty = _scenario_range_input(intake, name, royalty_field)
     if royalty is None:
         if route in ("licensing", "rights_acquisition"):
             royalty = _grid("royalty_fraction", index)
@@ -271,8 +359,19 @@ def _forecast_inputs(packet, intake, name, index, kind, start, horizon, route):
         "development": "development.commercialization",
         "rights_acquisition": "rights_acquisition.commercialization",
     }.get(route, "fixed_annual_cost")
-    fixed = manual.get("fixed_annual_cost") or _scenario_range_input(intake, name, fixed_field)
+    fixed_manual = manual.get("fixed_annual_cost") if name == selected else None
+    fixed = _admit_forecast_input(fixed_manual, "fixed_annual_cost", name) if fixed_manual else None
+    if fixed_manual is not None and fixed is None:
+        raise ValueError(name + ".fixed_annual_cost: manual input is not admissible")
+    if fixed is None:
+        fixed = _scenario_range_input(intake, name, fixed_field)
     inputs["fixed_annual_cost"] = deepcopy(fixed or _grid("fixed_annual_cost", index))
+
+    for field, record in inputs.items():
+        if isinstance(record, dict):
+            record.setdefault("scenario_id", name)
+            record.setdefault("usable_in_financial_model", True)
+            record.setdefault("review_required", True)
     return inputs
 
 def _case(packet, intake, name, index, kind, route, base_year, horizon):
@@ -402,15 +501,26 @@ def build_route_draft(packet, *, as_of=None):
     kind = decisions.get("kind") or _mapping(intake.get("multi_year_forecast")).get("suggested_demand_kind") or "chronic"
     if kind not in REQUIRED:
         raise ValueError("Unknown demand kind")
-    manual = _manual_inputs(packet)
-    start = manual.get("base_year", {}).get("value")
-    years = manual.get("horizon_years", {}).get("value")
+    selected, manual = _manual_inputs(packet)
+    blockers = _scenario_blockers(packet, intake, kind)
+    if blockers:
+        raise ValueError("NPV заблокирован: для каждого сценария нужны полные явные входы. " + "; ".join(blockers))
+    start = manual.get("base_year", {}).get("value") if selected == (intake.get("selected_forecast_scenario") or "base") else None
+    years = manual.get("horizon_years", {}).get("value") if selected == (intake.get("selected_forecast_scenario") or "base") else None
     base_year = int(start) - 1 if start is not None and isinstance(start, (int, float)) and int(start) == start else (date.fromisoformat(as_of).year + 1 if as_of else date.today().year + 1)
     horizon = int(years) if years is not None and isinstance(years, (int, float)) and int(years) == years else 5
     if not 1900 <= base_year <= 2199 or not 1 <= horizon <= 29:
         raise ValueError("Недопустимый год или горизонт условного прогноза.")
     return {"schema": ROUTE_COMPARISON_SCHEMA, "conditional_policy": POLICY, "conditional_notice": NOTICE,
             "molecule": candidate.get("label"), "indication": candidate.get("indication"),
+            "financial_admission": {
+                "status": "ready_for_two_expert_approvals",
+                "can_calculate_npv": False,
+                "scenario_inputs_complete": True,
+                "mode": "explicit_conditional_sensitivity",
+                "required_gates": ["identity", "commercial"],
+                "note": "The range helper does not approve NPV. A conditional calculation is allowed only after both independent approvals and a fresh ledger validation; source facts remain unchanged.",
+            },
             "routes": {route: {"cases": {name: _case(packet, intake, name, index, kind, route, base_year, horizon)
                         for index, name in enumerate(SCENARIOS)}} for route in ROUTES}}
 
@@ -422,6 +532,24 @@ def validate_conditional_ledger(case, route, scenario):
         raise ValueError("Conditional policy, route or scenario mismatch")
     inputs = case["patient_forecast"]["inputs"]
     kind = case["candidate"]["review_decisions"]["kind"]
+    for field in _core_fields(kind):
+        if _admit_forecast_input(inputs.get(field), field, scenario) is None:
+            raise ValueError("Conditional forecast input is missing or unusable: " + scenario + "." + field)
+    for field, record in inputs.items():
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional forecast consumed an unusable input: " + scenario + "." + str(field))
+    model = case["cashflow_model"]
+    for owner, record in _mapping(model.get("discount_rate")).items():
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional cash flow consumed an unusable discount rate: " + owner)
+    for event in model.get("events") or []:
+        record = _mapping(event).get("conditional_probability")
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional cash flow consumed an unusable event probability: " + str(_mapping(event).get("id")))
+    for flow in model.get("cash_flows") or []:
+        record = _mapping(flow).get("amount")
+        if not isinstance(record, dict) or record.get("usable_in_financial_model") is not True:
+            raise ValueError("Conditional cash flow consumed an unusable amount: " + str(_mapping(flow).get("id")))
     annual = calculate_forecast(kind, inputs)["annual_schedule"]
     model = case["cashflow_model"]
     if (_v(inputs["base_year"]) != model["base_year"] + 1 or
