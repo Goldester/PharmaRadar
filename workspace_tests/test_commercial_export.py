@@ -510,7 +510,10 @@ class CommercialExportTest(unittest.TestCase):
                 "status": "conditional_calculated",
                 "current_net_price_per_unit": 5000,
                 "break_even_net_price_per_unit": 10000,
-                "price_unit": "RUB/pack",
+                "price_unit": "RUB/scenario_pack_equivalent",
+                "basis": "Conditional model: fixed unit cost, royalty proportional to sales, fixed annual and initial costs; launch-weighted PV.",
+                "limitation": "Stress-test only; not an observed Russian price, actual patient count or feasible contract.",
+                "npv_basis": "probability_weighted_event_paths",
                 "blockers": [],
                 "next_action": "Verify territorial rights and freedom to operate.",
             }
@@ -542,12 +545,16 @@ class CommercialExportTest(unittest.TestCase):
                 if row[0] == label
             )
             self.assertEqual(row[1], "Условно рассчитано · стресс-допущения")
-            self.assertIn("Нужны доказательства", str(row[13]))
-            self.assertIn("Статус полного допуска маршрута: Заблокировано", str(row[13]))
-            self.assertIn("Территориальные права", str(row[13]))
-            self.assertIn("Свобода действий", str(row[13]))
-            self.assertIn("Verify territorial rights", str(row[14]))
-            self.assertIn("Resolve route evidence before comparison.", str(row[14]))
+            self.assertEqual(row[7], "руб./эквивалент сценарной упаковки")
+            self.assertIn("Conditional model: fixed unit cost", str(row[8]))
+            self.assertIn("Stress-test only", str(row[9]))
+            self.assertEqual(row[10], "Вероятностно-взвешенные сценарии событий")
+            self.assertIn("Нужны доказательства", str(row[16]))
+            self.assertIn("Статус полного допуска маршрута: Заблокировано", str(row[16]))
+            self.assertIn("Территориальные права", str(row[16]))
+            self.assertIn("Свобода действий", str(row[16]))
+            self.assertIn("Verify territorial rights", str(row[17]))
+            self.assertIn("Resolve route evidence before comparison.", str(row[17]))
 
     def test_xlsx_summary_is_human_readable_and_numeric_units_are_formatted(self):
         workbook = load_workbook(BytesIO(render(preliminary_with_revenue_contract())), data_only=True)
