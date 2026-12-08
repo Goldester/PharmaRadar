@@ -28,7 +28,6 @@ class Snapshot:
 class SourceError(RuntimeError):
     pass
 
-
 def source_failure_kind(exc):
     """Stable failure classification, separate from successful zero matches."""
     kind = getattr(exc, "source_outcome", None)
