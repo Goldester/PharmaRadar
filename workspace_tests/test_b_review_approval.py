@@ -91,6 +91,44 @@ class ReviewApprovalTests(unittest.TestCase):
             )
 
 
+    def test_direct_selection_rejects_molecule_nct_indication_and_evidence_changes(self):
+        source = {"url": "https://example.org/receipt", "sha256": "a" * 64}
+        candidate = {
+            "label": "osimertinib", "nct": "NCT07363252", "indication": "EGFR-mutated NSCLC",
+            "molecule_id": None, "ranking_provenance": None,
+            "selection_provenance": {
+                "schema": direct_review.SCHEMA, "source": "user_query",
+                "query": "osimertinib", "search_terms": ["osimertinib"],
+                "nct": "NCT07363252", "indication": "EGFR-mutated NSCLC",
+                "draft_sha256": "b" * 64, "registry_source": deepcopy(source),
+                "cohort_source": deepcopy(source),
+            },
+            "identity_resolution": {
+                "review_status": "pending", "clinical_search_terms": ["osimertinib"],
+            },
+            "registry_match": {
+                "exact_match": True, "nct": "NCT07363252", "source": deepcopy(source),
+                "matched_search_terms": ["osimertinib"], "matched_interventions": ["osimertinib"],
+                "matched_intervention_types": ["DRUG"],
+            },
+            "discovery": {"cohort": {
+                "nct": "NCT07363252", "source": deepcopy(source),
+                "interventions": [{"type": "DRUG", "name": "osimertinib"}],
+            }},
+        }
+        direct_review.validate_direct_selection(candidate)
+        for mutate in (
+            lambda item: item.update(label="gefitinib"),
+            lambda item: item.update(nct="NCT00000001"),
+            lambda item: item.update(indication="Small-cell lung cancer"),
+            lambda item: item["registry_match"]["source"].update(sha256="c" * 64),
+            lambda item: item["identity_resolution"].update(clinical_search_terms=["gefitinib"]),
+        ):
+            changed = deepcopy(candidate)
+            mutate(changed)
+            with self.assertRaises(ValueError):
+                direct_review.validate_direct_selection(changed)
+
     def test_identity_replay_allows_only_same_failed_chembl_query_to_be_offline_miss(self):
         original = {
             "schema": "pharmaradar.commercial.identity_resolution.v1",
@@ -108,6 +146,12 @@ class ReviewApprovalTests(unittest.TestCase):
         for row in replayed["errors"]:
             row["error"] = "No cached response; offline mode"
         self.assertTrue(direct_review._replayed_identity(original, replayed))
+
+        # SourceClient may decorate the same offline miss with the ChEMBL host.
+        prefixed_offline = deepcopy(original)
+        for row in prefixed_offline["errors"]:
+            row["error"] = "www.ebi.ac.uk · No cached response; offline mode"
+        self.assertTrue(direct_review._replayed_identity(original, prefixed_offline))
 
         changed_query = deepcopy(replayed)
         changed_query["errors"][0]["query"] = "other molecule"

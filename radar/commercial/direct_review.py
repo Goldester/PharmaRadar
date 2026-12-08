@@ -60,6 +60,17 @@ def _replayed_searches(original, replayed):
     return True
 
 
+def _is_chembl_offline_cache_miss(error):
+    """Recognize only the canonical offline miss, with SourceClient's host prefix."""
+    if not isinstance(error, str):
+        return False
+    return error.strip() in {
+        "No cached response; offline mode",
+        "www.ebi.ac.uk · No cached response; offline mode",
+        "ebi.ac.uk · No cached response; offline mode",
+    }
+
+
 def _replayed_identity(original, replayed):
     """Compare identity evidence while preserving failed ChEMBL cache semantics.
 
@@ -83,7 +94,7 @@ def _replayed_identity(original, replayed):
             and old.get("source") == new.get("source") == "ChEMBL"
             and old.get("query") == new.get("query")
             and isinstance(old.get("error"), str) and old.get("error").strip()
-            and new.get("error") == "No cached response; offline mode"
+            and _is_chembl_offline_cache_miss(new.get("error"))
             and {key: value for key, value in old.items() if key != "error"}
                 == {key: value for key, value in new.items() if key != "error"}
         ):
