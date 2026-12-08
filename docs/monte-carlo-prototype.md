@@ -9,7 +9,7 @@
 From the repository root:
 
 \`\`\`bash
-python -m radar.commercial.monte_carlo_example
+python examples/monte_carlo_synthetic.py
 \`\`\`
 
 The command prints a JSON result for four synthetic routes and a second result after increasing the full net-price distribution by 20%. It uses \`seed=20261208\` and 2,500 simulations. The JSON contains expected NPV, P(NPV > 0), empirical P10/P50/P90, successful simulation count, event attempt/success rates, paired route differences and runtime.
