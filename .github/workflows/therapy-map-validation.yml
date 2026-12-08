@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - "pharmaradar/therapy.py"
+      - "pharmaradar/network.py"
       - "radar/jp_guideline_facts.py"
       - "radar/cn_guideline_facts.py"
       - "radar/ru_guideline_facts.py"
