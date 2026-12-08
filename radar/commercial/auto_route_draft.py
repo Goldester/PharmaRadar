@@ -116,7 +116,9 @@ def _scenario_range_input(intake, scenario_name, field):
         or _number(record.get("value")) is None
     ):
         return None
-    return deepcopy(record)
+    result = deepcopy(record)
+    result.update(scenario_id=scenario_name, intake_scenario=scenario_name)
+    return result
 
 
 def _derived_amount(value, field, source_record, detail):
@@ -614,8 +616,11 @@ def validate_conditional_ledger(case, route, scenario):
             raise ValueError("Conditional route NPV blocked: event probability lacks explicit usable approval " + str(event.get("id")))
     for flow in model.get("cash_flows") or []:
         amount = _mapping(flow.get("amount"))
-        if amount.get("status") != "missing" and amount.get("usable_in_financial_model") is not True:
-            raise ValueError("Conditional route NPV blocked: cash-flow amount lacks explicit usable approval " + str(flow.get("id")))
+        if amount.get("status") != "missing":
+            if amount.get("usable_in_financial_model") is not True:
+                raise ValueError("Conditional route NPV blocked: cash-flow amount lacks explicit usable approval " + str(flow.get("id")))
+            if amount.get("scenario_id") != scenario or amount.get("intake_scenario") != scenario:
+                raise ValueError("Conditional route NPV blocked: cash-flow amount belongs to a different scenario " + str(flow.get("id")))
     if (_v(inputs["base_year"]) != model["base_year"] + 1 or
             _v(inputs["horizon_years"]) + 1 != model["horizon_years"]):
         raise ValueError("Conditional forecast and ledger horizons differ; regenerate the draft")
