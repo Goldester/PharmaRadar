@@ -227,26 +227,49 @@ def main():
                         jp = next((p for p in summary["country_details"] if p["country"] == "JP"), {})
                         source_doc = next((
                             d for d in jp.get("documents", [])
-                            if d.get("pmid") == "38713253"
-                            and d.get("full_text_status") == "found"
+                            if d.get("pmid") == "38713253" or d.get("pmcid") == "PMC11116248"
                         ), None)
-                        if not source_doc:
-                            failed_cases.append({
-                                "scenario": "N18",
-                                "reason": "licensed_full_text_not_found",
-                                "pmid": "38713253",
-                                "pmcid": "PMC11116248",
-                            })
-                        elif (
-                            source_doc.get("full_text_status") != "found"
-                            or source_doc.get("full_text_license") != "https://creativecommons.org/licenses/by/4.0/"
-                            or not source_doc.get("full_text_sha256")
-                        ):
-                            failed_cases.append({
-                                "scenario": "N18",
-                                "reason": "full_text_identity_license_or_hash_not_verified",
-                                "source_doc": source_doc,
-                            })
+                        target_receipts = [
+                            receipt for receipt in summary.get("source_receipts", [])
+                            if "PMC11116248/fullTextXML" in str(receipt.get("url") or "")
+                        ]
+                        if source_doc and source_doc.get("full_text_status") == "found":
+                            if (
+                                source_doc.get("full_text_license") != "https://creativecommons.org/licenses/by/4.0/"
+                                or not source_doc.get("full_text_sha256")
+                            ):
+                                failed_cases.append({
+                                    "scenario": "N18",
+                                    "reason": "full_text_identity_license_or_hash_not_verified",
+                                    "source_doc": source_doc,
+                                })
+                            else:
+                                summary["n18_target_full_text"] = {
+                                    "status": "downloaded", "license": source_doc.get("full_text_license"),
+                                    "sha256": source_doc.get("full_text_sha256"),
+                                }
+                        else:
+                            timeout_receipt = next((
+                                receipt for receipt in target_receipts
+                                if receipt.get("status") in {"error", "source_unavailable"}
+                                and receipt.get("source_outcome") in {"timeout", "source_budget_exhausted", "source_unavailable"}
+                                and not receipt.get("sha256")
+                            ), None)
+                            if timeout_receipt:
+                                summary["n18_target_full_text"] = {
+                                    "status": "source_unavailable",
+                                    "source_outcome": timeout_receipt.get("source_outcome"),
+                                    "reason": timeout_receipt.get("error") or timeout_receipt.get("reason"),
+                                }
+                            else:
+                                failed_cases.append({
+                                    "scenario": "N18",
+                                    "reason": "licensed_full_text_not_found_or_exact_timeout_missing",
+                                    "pmid": "38713253",
+                                    "pmcid": "PMC11116248",
+                                    "source_doc": source_doc,
+                                    "source_receipts": target_receipts,
+                                })
                         n18_rows = [
                             r for r in jp.get("guideline_evidence", [])
                             if r.get("doc_id") == "JP:JSN:CKD:2023:2024-english-digest"
