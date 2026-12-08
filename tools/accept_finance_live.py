@@ -74,6 +74,11 @@ def close(a, b):
     assert isinstance(a, (int, float)) and isinstance(b, (int, float)) and math.isclose(a, b, rel_tol=1e-8, abs_tol=1e-4), (a, b)
 
 
+def _blank_as_empty(value):
+    """openpyxl reads a saved empty string cell back as None."""
+    return "" if value is None else value
+
+
 def assert_parity(client, ident, result, source_facts=None):
     summary = {}
     scenario_signatures = {}
@@ -246,12 +251,27 @@ def assert_parity(client, ident, result, source_facts=None):
                 else:
                     assert partner is None
         threshold_sheet = book["Приоритет и пороги"]
+        decision = result.get("decision") or {}
+        route_feasibility = decision.get("route_blockers") or {}
+        break_even = decision.get("break_even") or {}
         for route in ROUTES:
             threshold_rows = [row for row in threshold_sheet.iter_rows(min_row=2, values_only=True)
                               if row[0] == ROUTE_NAMES[route]]
             assert threshold_rows, "XLSX omitted route threshold: " + route
             close(threshold_rows[0][6], summary[route]["threshold"])
-            assert threshold_rows[0][13], "XLSX omitted concrete route blocker: " + route
+            threshold = break_even.get(route) or {}
+            assert threshold_rows[0][1] == _cell(threshold.get("status"))
+            feasibility = route_feasibility.get(route) or {}
+            expected_blockers = list(feasibility.get("blockers") or [])
+            assert expected_blockers, "QA fixture omitted route feasibility blockers: " + route
+            blocker_cell = str(threshold_rows[0][13] or "")
+            if feasibility.get("status"):
+                status_label = _cell("Статус осуществимости маршрута: " + str(feasibility["status"]))
+                assert status_label in blocker_cell, "XLSX omitted route feasibility status: " + route
+            for blocker in expected_blockers:
+                assert _cell(blocker) in blocker_cell, (
+                    "XLSX omitted route feasibility blocker: " + str((route, blocker, blocker_cell))
+                )
         evidence_rows = list(book["Доказательства"].values)
         for route in ROUTES:
             for scenario in SCENARIOS:
@@ -290,14 +310,15 @@ def assert_parity(client, ident, result, source_facts=None):
                     assert row[20] == _cell(flow["amount"].get("provenance_tier"))
                     assert row[21] == _cell(flow["amount"].get("confidence"))
                     expected_provenance = _provenance_label(flow["amount"].get("provenance_tier"))
-                    assert row[22] == expected_provenance, (
+                    assert _blank_as_empty(row[22]) == _blank_as_empty(expected_provenance), (
                         "XLSX cashflow provenance label mismatch: "
                         + str((route, scenario, flow["id"], flow["amount"].get("provenance_tier"), row[22], expected_provenance))
                     )
-                    expected_confidence = _label_token(flow["amount"].get("confidence"))
-                    assert row[23] == expected_confidence, (
+                    confidence = flow["amount"].get("confidence")
+                    expected_confidence = _label_token(confidence) if confidence not in (None, "") else ""
+                    assert _blank_as_empty(row[23]) == _blank_as_empty(expected_confidence), (
                         "XLSX cashflow confidence label mismatch: "
-                        + str((route, scenario, flow["id"], flow["amount"].get("confidence"), row[23], expected_confidence))
+                        + str((route, scenario, flow["id"], confidence, row[23], expected_confidence))
                     )
         approvals = [row for row in book["Подтверждения"].values if row[3] == "Подтверждено"]
         assert len(approvals) == 24
