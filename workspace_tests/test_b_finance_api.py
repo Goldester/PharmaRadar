@@ -380,7 +380,7 @@ class FinanceApiTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError,"explicit usable approval"):
                     validate_conditional_ledger(unmarked_case,"development","base")
 
-            response=client.get("/api/v1/jobs/"+ident+"/result.xlsx")
+            response=client.get("/api/v1/jobs/"+ident+"/result.xlsx",timeout=30)
             self.assertEqual(response.status_code,200,response.text if response.status_code!=200 else "")
             book=load_workbook(BytesIO(response.content),data_only=True)
             for i,route in enumerate(ROUTES,start=2):
