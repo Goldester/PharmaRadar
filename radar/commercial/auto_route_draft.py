@@ -339,7 +339,7 @@ def _case(packet, intake, name, index, kind, route, base_year, horizon):
         if amount is None:
             raise ValueError("Conditional scenario blocked: missing required route cost " + str(range_field or field))
         flows.append(_flow(field, owner, category or field, year, amount, conditional=conditional))
-    upfront("regulatory", range_field=("development.regulatory" if route == "development" else "regulatory"))
+    upfront("regulatory", range_field="regulatory")
     if route == "development":
         upfront("clinical_development", range_field="development.clinical_development")
     elif route == "licensing":
