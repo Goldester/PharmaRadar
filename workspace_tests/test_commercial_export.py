@@ -514,12 +514,24 @@ class CommercialExportTest(unittest.TestCase):
                 "blockers": [],
                 "next_action": "Verify territorial rights and freedom to operate.",
             }
+        route_decisions = {
+            route: {
+                "status": "blocked",
+                "blockers": ["route_evidence.territorial_rights", "route_evidence.freedom_to_operate"],
+                "next_action": "Resolve route evidence before comparison.",
+            }
+            for route in route_labels
+        }
         result = {
             "schema": "pharmaradar.commercial.route_comparison.v1",
             "status": "reviewed_comparison_not_decision",
             "basis": {"currency": "RUB"},
             "routes": routes,
-            "decision": {"break_even": break_even, "first_route_to_study": None},
+            "decision": {
+                "break_even": break_even,
+                "first_route_to_study": None,
+                "route_blockers": route_decisions,
+            },
             "calculations": {},
         }
         workbook = load_workbook(BytesIO(render(result)), data_only=True)
@@ -529,9 +541,12 @@ class CommercialExportTest(unittest.TestCase):
                 row for row in sheet.iter_rows(min_row=2, values_only=True)
                 if row[0] == label
             )
-            self.assertIn("territorial_rights", str(row[13]))
-            self.assertIn("freedom_to_operate", str(row[13]))
+            self.assertEqual(row[1], "Условно рассчитано · стресс-допущения")
+            self.assertIn("Нужны доказательства", str(row[13]))
+            self.assertIn("Территориальные права", str(row[13]))
+            self.assertIn("Свобода действий", str(row[13]))
             self.assertIn("Verify territorial rights", str(row[14]))
+            self.assertIn("Resolve route evidence before comparison.", str(row[14]))
 
     def test_xlsx_summary_is_human_readable_and_numeric_units_are_formatted(self):
         workbook = load_workbook(BytesIO(render(preliminary_with_revenue_contract())), data_only=True)
