@@ -252,7 +252,8 @@ def assert_parity(client, ident, result, source_facts=None):
                     assert partner is None
         threshold_sheet = book["Приоритет и пороги"]
         decision = result.get("decision") or {}
-        route_feasibility = decision.get("route_blockers") or {}
+        route_records = result.get("routes") or {}
+        route_decisions = decision.get("route_blockers") or {}
         break_even = decision.get("break_even") or {}
         for route in ROUTES:
             threshold_rows = [row for row in threshold_sheet.iter_rows(min_row=2, values_only=True)
@@ -261,8 +262,13 @@ def assert_parity(client, ident, result, source_facts=None):
             close(threshold_rows[0][6], summary[route]["threshold"])
             threshold = break_even.get(route) or {}
             assert threshold_rows[0][1] == _cell(threshold.get("status"))
-            feasibility = route_feasibility.get(route) or {}
-            expected_blockers = list(feasibility.get("blockers") or [])
+            route_record = route_records.get(route) or {}
+            route_scenarios = route_record.get("scenarios") or {}
+            feasibility = (route_scenarios.get("base") or {}).get("feasibility") or {}
+            expected_blockers = (
+                list(feasibility.get("missing_evidence") or [])
+                + list(feasibility.get("blocking_evidence") or [])
+            )
             assert expected_blockers, "QA fixture omitted route feasibility blockers: " + route
             blocker_cell = str(threshold_rows[0][13] or "")
             if feasibility.get("status"):
@@ -271,6 +277,11 @@ def assert_parity(client, ident, result, source_facts=None):
             for blocker in expected_blockers:
                 assert _cell(blocker) in blocker_cell, (
                     "XLSX omitted route feasibility blocker: " + str((route, blocker, blocker_cell))
+                )
+            route_action = (route_decisions.get(route) or {}).get("next_action")
+            if route_action:
+                assert route_action in str(threshold_rows[0][14]), (
+                    "XLSX omitted route feasibility next action: " + str((route, route_action))
                 )
         evidence_rows = list(book["Доказательства"].values)
         for route in ROUTES:
