@@ -584,8 +584,8 @@ def _scenario_input(range_record, field, scenario):
             if value is None else
             str(range_record.get("assumption") or "") + " Scenario coordinate: " + scenario + "."
         ),
-        usable_in_financial_model=value is not None and _text(range_record.get("method")) and _text(
-            range_record.get("assumption")
+        usable_in_financial_model=bool(
+            value is not None and _text(range_record.get("method")) and _text(range_record.get("assumption"))
         ),
     )
     return result
