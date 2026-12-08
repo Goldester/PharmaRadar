@@ -119,9 +119,31 @@ function AutoFinanceIntake({packet}:{packet:Obj}){
   const intake=record(record(record(packet.candidate).research_context).auto_finance_intake)
   if(!intake.schema)return null
   const scenarios=record(intake.scenarios), facts=record(intake.source_inputs)
+  const sourceAvailability=record(intake.source_availability)
   const rangeSet=record(intake.scenario_ranges), ranges=record(rangeSet.input_ranges)
   const routeConditions=record(rangeSet.route_conditions), readiness=record(rangeSet.readiness)
-  const titles:Record<string,string>={eligible_patients:"Подходящая когорта РФ",access_fraction:"Доступ",share_fraction:"Доля назначений",packs_per_treated_patient_year:"Упаковок на пациента за 52 недели",manufacturer_net_rub_per_pack:"Цена нетто производителя",net_rub_per_pack:"Сценарная цена нетто",registered_ceiling:"Зарегистрированная предельная цена",manufacturer_revenue:"Выручка производителя за 52 недели"}
+  const titles:Record<string,string>={
+    eligible_patients:"Подходящая когорта РФ",new_eligible_annual:"Новые подходящие пациенты в год",
+    eligible_episodes_annual:"Подходящие эпизоды в год",eligible_due_annual:"Подходящие курсы в год",
+    access_fraction:"Доступ",share_fraction:"Доля назначений",
+    packs_per_treated_patient_year:"Упаковок на пациента за 52 недели",units_per_course:"Упаковок на курс",
+    duration_months:"Длительность курса",monthly_discontinuation_fraction:"Прекращение терапии в месяц",
+    manufacturer_net_rub_per_pack:"Цена нетто производителя",net_rub_per_pack:"Сценарная цена нетто",
+    registered_ceiling:"Зарегистрированная предельная цена",manufacturer_revenue:"Выручка производителя за 52 недели",
+    regulatory:"Регуляторные затраты", "development.clinical_development":"Клиническая разработка",
+    "development.product_cogs":"Себестоимость продукта", "development.commercialization":"Коммерциализация",
+    "licensing.license_upfront":"Первоначальный лицензионный платёж",
+    "licensing.license_milestone":"Лицензионный этапный платёж", "licensing.royalty":"Лицензионное роялти",
+    variable_cost_per_unit:"Переменные затраты на единицу", fixed_annual_cost:"Постоянные затраты в год",
+    "localization.technology_transfer_fee":"Плата за трансфер технологии",
+    "localization.capex":"CAPEX локализации", "localization.manufacturing_service":"Услуга контрактного производства",
+    "localization.production_cogs":"Себестоимость производства партнёра",
+    "rights_acquisition.rights_acquisition":"Приобретение прав",
+    "rights_acquisition.acquisition_milestone":"Этапный платёж за права",
+    "rights_acquisition.royalty":"Роялти по приобретённым правам",
+    "rights_acquisition.product_cogs":"Себестоимость продукта после приобретения",
+    "rights_acquisition.commercialization":"Коммерциализация после приобретения",
+  }
   const statusLabels:Record<string,string>={verified:"Проверено",estimate:"Оценка",derived_estimate:"Расчётная оценка",scenario:"Сценарное допущение",scenario_range:"Сценарный диапазон",estimate_range:"Диапазон оценки",missing:"Нет данных",reference_only:"Справочно",observed_not_net:"Наблюдаемая цена, не нетто",benchmark:"Ориентир"}
   const renderValue=(v:unknown)=>string(v)||(v==null?"":JSON.stringify(v))
   const factRows=(entries:Obj)=>Object.entries(entries).map(([key,value])=>{
@@ -130,8 +152,30 @@ function AutoFinanceIntake({packet}:{packet:Obj}){
     return <tr key={key}><th scope="row">{titles[key]||key}</th><td>{valueText} {renderValue(row.unit)}</td><td>{statusLabels[string(row.status)]||string(row.status)||"Не указано"}</td><td>{renderValue(row.confidence)||"Не указана"}</td><td>{basis||"—"}{row.source!=null&&<details><summary>Источник {renderValue(row.source_date)}</summary><p style={{overflowWrap:"anywhere"}}>{renderValue(row.source)}</p></details>}</td></tr>
   })
   const table=(entries:Obj)=><table><thead><tr><th>Параметр</th><th>Значение</th><th>Статус</th><th>Уверенность</th><th>Основание и источник</th></tr></thead><tbody>{factRows(entries)}</tbody></table>
+  const literature=record(sourceAvailability.global_literature)
+  const literatureDetail=record(sourceAvailability.global_literature_detail)
+  const cohort=record(sourceAvailability.cohort)
+  const protocol=record(cohort.protocol_applicability)
+  const registration=record(sourceAvailability.registration)
+  const evidenceSummary=(value:unknown)=>{
+    const item=record(value)
+    return [item.status,item.missing_reason,item.reason,item.method,item.source_date,item.error,item.recovery_error]
+      .map(renderValue).filter(Boolean).join(" · ") || "Не передано"
+  }
+  const sourceRows=[
+    ["Глобальная литература",[literature.status,literature.source_outcome,literature.error,literature.recovery_error,literatureDetail.source_outcome,literatureDetail.recovery_error].map(renderValue).filter(Boolean).join(" · ")||"Не передан статус"],
+    ["Когорта и применимость протокола",[cohort.status,cohort.scope_status,protocol.status,list(protocol.missing_criteria).join(", ")].map(renderValue).filter(Boolean).join(" · ")||"Не передан статус"],
+    ["Регистрация",evidenceSummary(registration)],
+    ["Доступ",evidenceSummary(sourceAvailability.access)],
+    ["Режим и упаковки",evidenceSummary(sourceAvailability.regimen)],
+    ["Цена нетто",evidenceSummary(sourceAvailability.price)],
+  ]
   return <section aria-label="Автоматические предпосылки из досье" className="my-4">
     <h2>Автоматические предпосылки из досье</h2>
+    <h3>Состояние источников</h3>
+    <table><thead><tr><th>Область</th><th>Статус и диагностика</th></tr></thead>
+      <tbody>{sourceRows.map(([name,detail])=><tr key={name}><th scope="row">{name}</th><td>{detail}</td></tr>)}</tbody>
+    </table>
     <p>Предварительные сведения и сценарные предложения. Не являются подтверждённым финансовым расчётом. Требуются два экспертных подтверждения.</p>
     <details open><summary>Фактические входы и пробелы</summary>{table(facts)}</details>
     {Object.keys(ranges).length>0&&<details open><summary>Диапазоны помощника: источники, уверенность и три сценария</summary>
