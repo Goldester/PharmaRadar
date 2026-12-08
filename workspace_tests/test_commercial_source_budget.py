@@ -99,6 +99,7 @@ class CommercialSourceBudgetTests(unittest.TestCase):
         self.assertEqual(self.net.europe_pmc_full_text_attempts, 1)
         self.assertEqual(self.net.europe_pmc_full_text_skips, 1)
         raw = b"<article/>"
+        self.net.europe_pmc_full_text_deadline = None
         self.net.read(FULL_TEXT + "?cached=1", load=lambda: (raw, FULL_TEXT + "?cached=1"))
         self.net.europe_pmc_full_text_deadline = 0
         with patch("pharmaradar.network.urlopen") as request:
