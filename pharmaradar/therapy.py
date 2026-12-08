@@ -16,7 +16,7 @@ from radar import (
 )
 from radar.registries.regulatory_refresh import atomic
 from . import credentials, connections as links, guidelines, library_files as library, labels as spl
-from .network import Client, Network, now
+from .network import Client, Network, SourceError, now
 from .asia_sources import official_asia
 from radar.authorized_asia import load as load_authorized_asia
 from radar.oa_guideline_rights import checked_article
@@ -253,7 +253,7 @@ def fetch_curated_oa_full_text(doc, net):
         else:
             doc.pop("full_text_error", None)
         return doc
-    except (OSError, ValueError, ParseError) as exc:
+    except (SourceError, OSError, ValueError, ParseError) as exc:
         receipt = dict(net.log.get(key) or {})
         outcome = source_failure_kind(exc)
         doc.update(
