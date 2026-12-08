@@ -44,9 +44,9 @@ def forecast_inputs():
         "units_per_month": evidence(1, "packs_per_patient_course", "One synthetic pack per one-time course."),
         "duration_months": evidence(1, "months", "One-time course accounting period."),
         "net_price_per_unit": evidence(10000, "RUB_per_patient_course", "Synthetic manufacturer net price."),
-        "variable_cost_per_unit": evidence(1000, "RUB_per_patient_course", "Synthetic forecast-only variable cost."),
-        "royalty_fraction": evidence(0.05, "fraction", "Synthetic forecast-only royalty assumption."),
-        "fixed_annual_cost": evidence(1000000, "RUB_per_year", "Synthetic forecast-only fixed cost."),
+        "variable_cost_per_unit": evidence(0, "RUB_per_patient_course", "Zero in this QA fixture; nonzero product COGS must be represented by explicit owner-specific cash-flow lines because the patient-sales adapter transfers revenue only."),
+        "royalty_fraction": evidence(0, "fraction", "Zero in this QA fixture; nonzero royalties must be represented by explicit owner-specific cash-flow lines because the patient-sales adapter transfers revenue only."),
+        "fixed_annual_cost": evidence(0, "RUB_per_year", "Zero in this QA fixture; nonzero fixed operating costs must be represented by explicit owner-specific cash-flow lines because the patient-sales adapter transfers revenue only."),
     }
 
 

@@ -16,7 +16,7 @@ The command prints a JSON result for four synthetic routes and a second result a
 
 ## Engine reuse
 
-Each draw goes through the existing \`patient_forecast.calculate_forecast\`, \`patient_cashflow_adapter.attach_patient_forecast_sales\` and \`cashflow_engine.calculate\`. No second forecast or cash-flow formula is introduced. The route comparison uses the same sampled common market factors and event uniforms for each route (common random numbers).
+Each draw goes through the existing \`patient_forecast.calculate_forecast\`, \`patient_cashflow_adapter.attach_patient_forecast_sales\` and \`cashflow_engine.calculate\`. No second forecast or cash-flow formula is introduced. The route comparison uses the same sampled common market factors and event uniforms for each route (common random numbers). The patient-sales adapter transfers conditional-on-launch sales revenue only; it does not transfer forecast-side product COGS, royalties or fixed operating costs. Accordingly, the synthetic fixture sets `variable_cost_per_unit`, `royalty_fraction` and `fixed_annual_cost` to zero. Any non-zero costs in a real dossier must be represented as explicit cash-flow ledger rows with the correct economic owner before NPV is interpreted.
 
 A cash-flow event is sampled once per simulation and route. Its conditional probability is replaced with the sampled Bernoulli outcome (0 or 1) before calling the existing cash-flow engine. Thus all flows conditioned on the same event share one outcome and the engine cannot probability-weight that event a second time. Parent events gate child-event attempts; sibling event uniforms are independent.
 

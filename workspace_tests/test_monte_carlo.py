@@ -107,6 +107,13 @@ class MonteCarloTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "source"):
                     run_monte_carlo(model)
 
+    def test_synthetic_fixture_zeros_forecast_costs_not_transferred_to_cashflow(self):
+        model = build_synthetic_model(seed=119, simulations=2)
+        for route_id, route in model["routes"].items():
+            for field in ("variable_cost_per_unit", "royalty_fraction", "fixed_annual_cost"):
+                with self.subTest(route=route_id, field=field):
+                    self.assertEqual(route["forecast_inputs"][field]["value"], 0)
+
     def test_seed_reproduces_metrics_and_route_comparisons(self):
         model = build_synthetic_model(seed=91, simulations=250)
         first = run_monte_carlo(model)
