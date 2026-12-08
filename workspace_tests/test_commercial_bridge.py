@@ -723,6 +723,38 @@ class FinanceTest(unittest.TestCase):
         self.assertEqual(len(out["annual_schedule"]), 4)
         self.assertGreater(out["annual_schedule"][0]["gross_net_price_revenue"], 0)
 
+    def test_patient_forecast_sales_preserve_weakest_input_provenance_and_confidence(self):
+        case = payload()
+        ranks = {
+            "existing_eligible": ("direct", "high"),
+            "new_eligible_annual": ("analog", "medium"),
+            "access_fraction": ("benchmark", "low"),
+            "share_fraction": ("benchmark", "low"),
+            "units_per_month": ("benchmark", "low"),
+            "duration_months": ("benchmark", "low"),
+            "net_price_per_unit": ("stress", "very_low"),
+            "monthly_discontinuation_fraction": ("benchmark", "low"),
+        }
+        for field, (provenance_tier, confidence) in ranks.items():
+            case["patient_forecast"]["inputs"][field].update(
+                provenance_tier=provenance_tier, confidence=confidence
+            )
+        _refresh_hashes(case)
+        result = dossier.build_dossier(case)
+        sales = [
+            flow for flow in result["cashflow_model"]["cash_flows"]
+            if flow["category"] == "sales_revenue"
+        ]
+        self.assertTrue(sales)
+        for flow in sales:
+            amount = flow["amount"]
+            self.assertEqual(amount["provenance_tier"], "stress")
+            self.assertEqual(amount["confidence"], "very_low")
+            self.assertTrue(all(
+                "provenance_tier" in item and "confidence" in item
+                for item in amount["input_trace"]
+            ))
+
     def test_three_cases_run_real_financial_pipeline(self):
         cases = {}
         for name, price in zip(dossier.SCENARIO_NAMES, (80, 100, 120)):
