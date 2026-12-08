@@ -306,8 +306,8 @@ function Editor({original,disabled,apply,onDirty}:{original:Obj;disabled:boolean
       for(const [key,value] of Object.entries(inputs)){
         const annual=profiles.includes(key)
         if(annual&&Array.isArray(value)){
-          next=put(next,[...p,key],value.map(entry=>markScenarioInput(key,entry,selectedScenario,
-            JSON.stringify(entry)!==JSON.stringify(record(record(original.patient_forecast).inputs)[key]?.[value.indexOf(entry)]))))
+          const changed=JSON.stringify(value)!==JSON.stringify(record(record(original.patient_forecast).inputs)[key])
+          next=put(next,[...p,key],value.map(entry=>markScenarioInput(key,entry,selectedScenario,changed)))
         }else{
           const changed=JSON.stringify(value)!==JSON.stringify(record(record(original.patient_forecast).inputs)[key])
           next=put(next,[...p,key],markScenarioInput(key,value,selectedScenario,changed))
