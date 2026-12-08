@@ -725,6 +725,9 @@ class FinanceTest(unittest.TestCase):
 
     def test_patient_forecast_sales_preserve_weakest_input_provenance_and_confidence(self):
         case = payload()
+        case["patient_forecast"]["inputs"]["existing_eligible"] = scenario(
+            100, "Synthetic opening eligible cohort for provenance test."
+        )
         ranks = {
             "existing_eligible": ("direct", "high"),
             "new_eligible_annual": ("analog", "medium"),
