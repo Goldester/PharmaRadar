@@ -925,7 +925,7 @@ def forecast_prefill(intake, scenario_name):
             "monthly_discontinuation_fraction": "fraction",
             "net_price_per_unit": "RUB_per_pack",
         }
-        record.update(value=value, unit=raw.get("unit") or units.get(key), status="scenario",
+        record.update(value=value, unit=units.get(key) or raw.get("unit"), status="scenario",
             assumption="Preliminary " + scenario_name + " scenario; expert review required. "
                        + str(raw.get("assumption") or method),
             confidence="low" if status == "scenario" or status == "derived_estimate" else "medium",
