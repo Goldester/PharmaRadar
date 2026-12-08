@@ -98,6 +98,28 @@ def _target_record(route, target, route_id):
     return record, name
 
 
+def _validate_source_reference(source, name):
+    """Reject empty provenance labels that would otherwise be reported as sources."""
+    if source is None:
+        return
+    if isinstance(source, str):
+        _text(source, name)
+        return
+    if not isinstance(source, dict) or not source:
+        raise ValueError(f"{name}: expected a non-empty source reference object or label")
+    if "kind" in source:
+        _text(source.get("kind"), name + ".kind")
+    if source.get("kind") in {"synthetic", "analyst_assumption"}:
+        _text(source.get("label") or source.get("title"), name + ".label")
+        return
+    locator_fields = ("url", "locator", "reference", "title", "label")
+    if not any(isinstance(source.get(field), str) and source[field].strip()
+               for field in locator_fields):
+        raise ValueError(
+            f"{name}: source object requires a non-empty url, locator, reference, title or label"
+        )
+
+
 def _validate_distribution(spec, index):
     name = f"variables[{index}]"
     _text(spec.get("id"), name + ".id")
@@ -105,8 +127,7 @@ def _validate_distribution(spec, index):
     _text(spec.get("assumption"), name + ".assumption")
     if spec.get("source") is None and not spec.get("assumption"):
         raise ValueError(f"{name}: source or analytical assumption is required")
-    if spec.get("source") is not None and not isinstance(spec["source"], (str, dict)):
-        raise ValueError(f"{name}.source: expected a string or object")
+    _validate_source_reference(spec.get("source"), name + ".source")
     distribution = spec.get("distribution")
     if distribution not in DISTRIBUTIONS:
         raise ValueError(f"{name}.distribution: supported values are {sorted(DISTRIBUTIONS)}")

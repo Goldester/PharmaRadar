@@ -94,6 +94,19 @@ class MonteCarloTests(unittest.TestCase):
         self.assertNotIn("source", assumption_record)
         self.assertNotIn("method", assumption_record)
 
+    def test_empty_source_references_cannot_be_mislabeled_as_evidence(self):
+        for source in ("", "   ", {}, {"kind": "primary_source"},
+                       {"kind": "synthetic", "label": "  "}):
+            with self.subTest(source=source):
+                model = build_synthetic_model(seed=118, simulations=2)
+                variable = next(
+                    item for item in model["variables"]
+                    if item["id"] == "net_price_per_unit"
+                )
+                variable["source"] = source
+                with self.assertRaisesRegex(ValueError, "source"):
+                    run_monte_carlo(model)
+
     def test_seed_reproduces_metrics_and_route_comparisons(self):
         model = build_synthetic_model(seed=91, simulations=250)
         first = run_monte_carlo(model)
