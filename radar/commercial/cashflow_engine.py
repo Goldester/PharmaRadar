@@ -23,7 +23,7 @@ ROUTE_CATEGORIES = {
         "license_upfront", "license_milestone", "royalty",
     },
     "rights_acquisition": BASE_IZVARINO_CATEGORIES | {
-        "rights_acquisition", "acquisition_milestone",
+        "rights_acquisition", "acquisition_milestone", "royalty",
     },
 }
 PARTNER_CATEGORIES = {
